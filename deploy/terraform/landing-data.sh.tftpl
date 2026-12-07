@@ -1,0 +1,124 @@
+#!/bin/sh
+# First start of the landing page server (Lightsail, Ubuntu; runs once, as root).
+# Lightsail runs launch scripts with sh after its own lines, so this part is plain sh: it writes the real
+# setup to a file and runs that with bash. Follow it in the browser console: sudo tail -f /var/log/landing-setup.log
+cat > /root/landing-setup.sh <<'SETUP'
+#!/bin/bash
+set -euo pipefail
+exec >>/var/log/landing-setup.log 2>&1
+echo "== landing setup $(date -u +%FT%TZ)"
+
+# Swap: next build needs more than 1 GiB.
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -q
+apt-get install -y -q ca-certificates curl gnupg git debian-keyring debian-archive-keyring apt-transport-https
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+apt-get update -q
+apt-get install -y -q nodejs caddy
+
+id -u landing >/dev/null 2>&1 || useradd --system --create-home --home-dir /var/lib/landing landing
+app=/opt/scraptron
+[ -d "$app/.git" ] || git clone --depth 1 --branch '${repo_ref}' '${repo_url}' "$app"
+chown -R landing "$app"
+mkdir -p /var/www/landing-meta
+chown landing /var/www/landing-meta
+
+# Rebuilds the page when the branch moved (or when asked with --force), then restarts it.
+cat > /usr/local/bin/landing-update <<'SH'
+#!/bin/bash
+set -euo pipefail
+exec 9>/run/landing-update.lock
+flock -n 9 || exit 0
+cd /opt/scraptron
+sudo -u landing git fetch -q --depth 1 origin '${repo_ref}'
+new=$(sudo -u landing git rev-parse FETCH_HEAD)
+old=$(cat /var/www/landing-meta/rev 2>/dev/null || true)
+if [ "$new" = "$old" ] && [ "$${1:-}" != "--force" ]; then exit 0; fi
+echo "== $(date -u +%FT%TZ) building $new"
+sudo -u landing git reset -q --hard FETCH_HEAD
+cd landing
+sudo -u landing npm ci --no-audit --no-fund --loglevel=error
+sudo -u landing env NEXT_TELEMETRY_DISABLED=1 npm run build
+systemctl restart landing
+echo "$new" > /var/www/landing-meta/rev
+echo "== $(date -u +%FT%TZ) live $new"
+SH
+chmod +x /usr/local/bin/landing-update
+
+cat > /etc/systemd/system/landing.service <<UNIT
+[Unit]
+Description=Scraptron landing page
+After=network.target
+
+[Service]
+User=landing
+WorkingDirectory=$app/landing
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
+Environment=SCRAPTRON_SITE_URL=https://${domain}
+Environment=SCRAPTRON_CONTACT_EMAIL=${contact_email}
+ExecStart=/usr/bin/npx next start -H 127.0.0.1 -p 3000
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/systemd/system/landing-update.service <<UNIT
+[Unit]
+Description=Rebuild the landing page when the repository changed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/landing-update
+StandardOutput=append:/var/log/landing-update.log
+StandardError=append:/var/log/landing-update.log
+UNIT
+
+cat > /etc/systemd/system/landing-update.timer <<UNIT
+[Unit]
+Description=Check the repository for a new landing page every 2 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+cat > /etc/caddy/Caddyfile <<CADDY
+${domain} {
+	encode zstd gzip
+	# The deployed commit, so scripts/deploy.sh can tell when a push is live.
+	handle /.well-known/landing-rev {
+		root * /var/www/landing-meta
+		rewrite * /rev
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+www.${domain} {
+	redir https://${domain}{uri} permanent
+}
+CADDY
+
+systemctl daemon-reload
+/usr/local/bin/landing-update --force
+systemctl enable --now landing landing-update.timer
+systemctl reload caddy || systemctl restart caddy
+echo "== landing page is up at https://${domain}"
+SETUP
+nohup bash /root/landing-setup.sh >/dev/null 2>&1 &

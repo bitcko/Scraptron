@@ -111,16 +111,10 @@ variable "landing_domain" {
   default     = ""
 }
 
-variable "landing_power" {
-  description = "The Lightsail container service size for the landing page: nano (512 MB), micro (1 GB), small, ..."
+variable "landing_bundle" {
+  description = "The Lightsail plan for the landing page. micro_3_0 (1 GiB) builds with the swap file it sets up."
   type        = string
-  default     = "nano"
-}
-
-variable "landing_attach_domains" {
-  description = "Serve landing_domain and www. from the container service. Turn on once the certificate is issued (see landing_cert_records)."
-  type        = bool
-  default     = false
+  default     = "micro_3_0"
 }
 
 variable "contact_email" {

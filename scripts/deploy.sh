@@ -44,7 +44,7 @@ say() { printf '\n== %s\n' "$*"; }
 # Registry logins go to a throwaway Docker config, not the macOS keychain (its helper can hang on a hidden
 # prompt). Docker Desktop's socket is named so the throwaway config still finds the engine.
 DOCKER_CONFIG=$(mktemp -d)
-echo '{}' >"$DOCKER_CONFIG/config.json"
+printf '{"cliPluginsExtraDirs": ["%s/.docker/cli-plugins", "/usr/local/lib/docker/cli-plugins"]}\n' "$HOME" >"$DOCKER_CONFIG/config.json"
 export DOCKER_CONFIG
 if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"; fi
 

@@ -797,3 +797,19 @@ html.menu-open { overflow: hidden; }
 .lost-name::after { content: " →"; color: var(--mint); }
 .lost-text { color: var(--muted); font-size: 14.5px; line-height: 1.5; }
 @media (prefers-reduced-motion: reduce) { .lost-links a { transition: none; } }
+
+/* ---- The header's GitHub link and contributor count (app/github-link.tsx), shown at every width ---- */
+.gh-link { display: inline-flex; align-items: center; gap: 8px; flex: none; min-height: 36px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 8px; background: rgb(255 255 255 / 0.03); color: var(--fg); text-decoration: none; font-size: 14px; white-space: nowrap; transition: background 0.15s, border-color 0.15s; }
+.gh-link:not(:has(.gh-count)) { padding-right: 10px; }
+.gh-link:hover { background: rgb(255 255 255 / 0.07); border-color: rgb(241 242 250 / 0.2); }
+.gh-count { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: rgb(92 231 192 / 0.1); color: var(--mint); font: 500 12.5px/1.4 var(--mono); }
+@media (max-width: 1099px) {
+  /* The links hide here, so the GitHub link takes the space and the Menu button sits right after it. */
+  .gh-link { margin-left: auto; }
+  .gh-link + .menu { margin-left: 0; }
+}
+@media (max-width: 699px) {
+  .gh-name { display: none; }
+  .gh-link { padding-left: 8px; }
+}
+@media (prefers-reduced-motion: reduce) { .gh-link { transition: none; } }

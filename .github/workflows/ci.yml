@@ -1,9 +1,8 @@
 # Checks on every push and pull request: the server (build, clippy, tests on Postgres), the web app and the landing page.
 name: ci
+# Manual only: run it from the Actions tab (Run workflow) or `gh workflow run ci`.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:

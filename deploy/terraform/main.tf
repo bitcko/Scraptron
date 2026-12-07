@@ -126,6 +126,19 @@ resource "aws_iam_role_policy" "send_email" {
   })
 }
 
+# Pulling the server image that scripts/deploy.sh pushes (that repository only).
+resource "aws_iam_role_policy" "pull_image" {
+  name = "pull-image"
+  role = aws_iam_role.instance.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
+      { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = aws_ecr_repository.server.arn },
+    ]
+  })
+}
+
 resource "aws_iam_instance_profile" "this" {
   name = "${var.name}-instance"
   role = aws_iam_role.instance.name

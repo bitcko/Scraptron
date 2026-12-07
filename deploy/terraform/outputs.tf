@@ -56,3 +56,12 @@ output "dns_records" {
     ) : [],
   )
 }
+
+output "image_repository" {
+  description = "Where scripts/deploy.sh pushes the server image."
+  value       = aws_ecr_repository.server.repository_url
+}
+
+output "landing_instance" {
+  value = local.landing ? aws_lightsail_instance.landing[0].name : null
+}

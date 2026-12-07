@@ -781,3 +781,19 @@ html.menu-open { overflow: hidden; }
   .screen-machines .load { grid-column: 1 / -1; grid-row: 2; }
   .screen-rows li { flex-wrap: wrap; padding-block: 8px; }
 }
+
+/* ---- Page not found (app/not-found.tsx): a git error for fun, then every page in reach ---- */
+.lost .page-hero { padding-bottom: clamp(24px, 4vw, 40px); }
+.lost-term { margin: 28px 0; max-width: 640px; padding: 16px 18px; background: #12142a; border: 1px solid var(--line); border-radius: 8px; font: 13.5px/1.7 var(--mono); color: #d4d7ea; }
+.lost-term code { background: none; padding: 0; font-size: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.lost-prompt { color: var(--mint); }
+.lost-err { color: #ff8f9c; }
+.lost-links { padding-bottom: clamp(56px, 8vw, 96px); }
+.lost-links h2 { font-size: clamp(20px, 2vw, 24px); }
+.lost-links ul { list-style: none; margin: 20px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.lost-links a { display: flex; flex-direction: column; gap: 6px; height: 100%; padding: 18px 20px; border: 1px solid var(--line); border-radius: 8px; background: rgb(255 255 255 / 0.02); color: var(--fg); text-decoration: none; transition: border-color 0.15s, background 0.15s; }
+.lost-links a:hover { border-color: rgb(92 231 192 / 0.5); background: rgb(92 231 192 / 0.05); }
+.lost-name { font-weight: 600; }
+.lost-name::after { content: " →"; color: var(--mint); }
+.lost-text { color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { .lost-links a { transition: none; } }

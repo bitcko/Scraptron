@@ -1,0 +1,171 @@
+@import "tailwindcss";
+@import "./ui/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: var(--sans);
+  --font-mono: var(--mono);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-danger: var(--danger);
+  --color-danger-fg: var(--danger-fg);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  /* Smaller corners than Tailwind's defaults, everywhere at once: a tool, not a toy. */
+  --radius-md: 6px;
+  --radius-lg: 7px;
+  --radius-xl: 10px;
+  --radius-2xl: 12px;
+  /* Quiet shadows that follow the theme. */
+  --shadow-sm: 0 1px 2px rgb(16 18 35 / 0.06);
+  --shadow-md: var(--elevation-float);
+  --shadow-lg: var(--elevation-float);
+  --shadow-xl: var(--elevation-float);
+  --shadow-2xl: var(--elevation-dialog);
+}
+
+/* Small, dimmed monospace for facts about a thing: branch, model, cost, time, ids. */
+@utility meta {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: color-mix(in srgb, var(--muted) 85%, transparent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  letter-spacing: -0.003em;
+  font-feature-settings: "cv11", "ss01";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Scrollbars everywhere: thin, rounded, in the theme's colours, and scrolling that glides (unless motion is reduced).
+   Chrome and Firefox use the standard properties; Safari the -webkit- ones. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 40%, transparent) transparent;
+}
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--muted) 40%, transparent);
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html,
+  * {
+    scroll-behavior: smooth;
+  }
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.015em;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+}
+
+/* A working agent: a soft pulse that draws the eye (the one moving thing in the sidebar). */
+@keyframes scraptron-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--ok) 55%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--ok) 0%, transparent); }
+}
+.scraptron-live {
+  animation: scraptron-pulse 1.8s ease-in-out infinite;
+}
+
+/* In the base layer, so a component's own focus style (`focus:outline-none` + a ring) wins over it.
+   Unlayered, it beat every utility and drew a second outline around inputs that already show a ring. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* 3D office labels (CSS2D elements created by features/office/scene) */
+.office-tag { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+.office-name {
+  display: flex; flex-direction: column; align-items: center; white-space: nowrap; border-radius: 10px; padding: 2px 8px 3px 6px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--fg); border: 1px solid var(--line);
+  font: 600 11.5px/1.4 var(--font-sans); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
+}
+.office-name > div { display: flex; align-items: center; gap: 5px; }
+.office-name i { width: 7px; height: 7px; border-radius: 50%; background: #8d86a8; }
+.office-name small { display: block; font-weight: 500; font-size: 10px; line-height: 1.25; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.office-tag.working .office-name { border-color: var(--ok); }
+.office-tag.working .office-name i { background: var(--ok); }
+.office-tag.selected .office-name { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent); }
+.office-bubble {
+  position: relative; max-width: 220px; width: max-content; border-radius: 10px; padding: 5px 9px; background: var(--surface); color: var(--fg);
+  border: 1px solid var(--line); box-shadow: 0 4px 14px rgb(0 0 0 / 0.14); font: 11.5px/1.35 var(--font-sans);
+}
+.office-bubble b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.office-bubble span { display: block; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.office-bubble::after {
+  content: ""; position: absolute; left: 50%; bottom: -6px; width: 10px; height: 10px; margin-left: -5px; transform: rotate(45deg);
+  background: var(--surface); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line);
+}
+.office-far .office-tag:not(.selected) .office-bubble { display: none; }
+.office-space .office-tag { display: none; }
+.office-planet {
+  border-radius: 999px; padding: 3px 10px; white-space: nowrap; font: 600 12px/1.3 var(--font-sans); color: #f1eefe;
+  background: rgb(18 18 42 / 0.72); border: 1px solid rgb(168 154 255 / 0.45); box-shadow: 0 4px 14px rgb(0 0 0 / 0.3);
+}
+.office-name em {
+  font-style: normal; font-weight: 700; font-size: 10px; line-height: 1; padding: 2px 5px; border-radius: 999px;
+  background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn);
+}
+.office-name em[hidden] { display: none; }

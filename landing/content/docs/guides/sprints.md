@@ -1,0 +1,33 @@
+# Stories, sprints and retrospectives
+
+The Product Owner turns features into stories, the Scrum Master plans sprints from them, and when a sprint closes the team looks back together.
+
+::video sprint-flow | A feature becomes stories, a sprint, three agents at work, a review and a retrospective
+
+## Stories from the Product Owner
+
+On a project's page, **Describe a feature** opens a chat with your Product Owner. It reads the project, its agents and its backlog, asks up to three questions if it must, and proposes **user stories**: each with "done when" criteria, points and steps with a suggested agent.
+
+The proposal waits on the project page. Untick what you don't want, then **Add to the backlog**. Nothing starts yet.
+
+::shot po-stories | The Product Owner's proposed stories waiting to be added to the backlog
+
+> **Tip:** **Import from GitHub** brings a repository's issues in, as they are or refined into stories by the Product Owner.
+
+## A sprint from the Scrum Master
+
+**Plan a sprint** opens a chat with your Scrum Master. It reads the board (open work, points, what waits on what) and the team (each agent's work, how much room your machines have) and proposes a sprint: a name, a goal, its days, the backlog items it takes and **who does each**.
+
+Untick what you don't want and **Start the sprint**. Its items move to **To do**, and items nobody had go to the agents it suggested. Start them from the board; the sprint card shows points done against the total, live.
+
+::shot sprint-card | A running sprint with its goal, end date and points done
+
+## Close and look back
+
+**Close sprint** (or it closes itself the day after its last day). Unfinished items leave the sprint and stay on the board.
+
+Then the Scrum Master runs a **retrospective** in its chat: it asks each agent who worked on the sprint what went well, what got in the way and what to change, then writes the report: a summary, actions with who does them, and what each agent said. New work it found comes as stories for your approval, and when work is left over it proposes the next sprint.
+
+## Schedules and stand-ups
+
+The same card can queue a task each day or week, or send you a **stand-up summary**: done in the last day, running, in review, failed, blocked, and the sprint's points.

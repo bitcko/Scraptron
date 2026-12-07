@@ -1,0 +1,25 @@
+// Route constants (no string-literal paths in features).
+export const routes = {
+  dashboard: '/',
+  projects: '/projects',
+  project: (id: string) => `/projects/${id}`,
+  teams: '/teams',
+  agents: '/agents',
+  agent: (id: string) => `/agents/${id}`,
+  /** One chat on its agent's page. */
+  agentChat: (id: string, projectId: string, chatId: string) => `/agents/${id}?project=${projectId}&chat=${chatId}`,
+  tasks: '/tasks',
+  ceo: '/ceo',
+  office: '/office',
+  projectOffice: (id: string) => `/office?project=${id}`,
+  workers: '/workers',
+  tools: '/tools',
+  usage: '/usage',
+  people: '/people',
+  notifications: '/notifications',
+  account: '/account',
+  security: '/account/security',
+  forgot: '/forgot',
+  signup: '/signup',
+  invite: (token: string) => `/invite/${token}`,
+} as const

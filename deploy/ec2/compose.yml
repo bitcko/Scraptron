@@ -1,0 +1,74 @@
+# Scraptron on one server: Postgres + scraptron (hosted mode) + Caddy (HTTPS with automatic certificates).
+# Optionally a second, demo server on the same machine (COMPOSE_PROFILES=demo): its own database and data,
+# open sign-up by email, and accounts that close and are deleted after SCRAPTRON_DEMO_DAYS.
+# On the instance: cp deploy/ec2/env.example deploy/ec2/.env, fill it in, then
+#   docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env up -d --build
+# Only Caddy is published (80 for the certificate check and redirect, 443 for everything else).
+
+x-server: &server
+  build:
+    context: ../..
+  image: scraptron-server:local
+  restart: unless-stopped
+  depends_on:
+    db:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: scraptron
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: scraptron
+    volumes:
+      - ${SCRAPTRON_DATA:-/srv/scraptron}/postgres:/var/lib/postgresql/data
+      # Makes the demo server's database on the first start.
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scraptron -d scraptron"]
+      interval: 5s
+      retries: 20
+
+  scraptron:
+    <<: *server
+    environment:
+      DATABASE_URL: postgres://scraptron:${POSTGRES_PASSWORD}@db:5432/scraptron
+      SCRAPTRON_PUBLIC_URL: https://${SCRAPTRON_DOMAIN:?set SCRAPTRON_DOMAIN in .env}
+      # Email through Amazon SES (empty: no email). Credentials come from the instance's role.
+      SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}
+      SCRAPTRON_SES_REGION: ${SCRAPTRON_SES_REGION:-eu-north-1}
+      SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}
+    volumes:
+      # The setup code, the local token and the worker binaries (worker-binaries/scraptron-Darwin-arm64, ...).
+      - ${SCRAPTRON_DATA:-/srv/scraptron}/scraptron:/data
+
+  demo:
+    <<: *server
+    profiles: [demo]
+    environment:
+      DATABASE_URL: postgres://scraptron:${POSTGRES_PASSWORD}@db:5432/scraptron_demo
+      SCRAPTRON_PUBLIC_URL: https://${SCRAPTRON_DEMO_DOMAIN:-demo.invalid}
+      SCRAPTRON_DEMO_DAYS: ${SCRAPTRON_DEMO_DAYS:-7}
+      SCRAPTRON_DEMO_MAX: ${SCRAPTRON_DEMO_MAX:-200}
+      SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}
+      SCRAPTRON_SES_REGION: ${SCRAPTRON_SES_REGION:-eu-north-1}
+      SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}
+    volumes:
+      - ${SCRAPTRON_DATA:-/srv/scraptron}/demo:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [scraptron]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SCRAPTRON_DOMAIN: ${SCRAPTRON_DOMAIN}
+      SCRAPTRON_DEMO_DOMAIN: ${SCRAPTRON_DEMO_DOMAIN:-}
+    volumes:
+      # Caddyfile.demo also serves the demo server.
+      - ./${SCRAPTRON_CADDYFILE:-Caddyfile}:/etc/caddy/Caddyfile:ro
+      - ${SCRAPTRON_DATA:-/srv/scraptron}/caddy:/data

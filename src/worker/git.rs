@@ -1,0 +1,1150 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Workspaces on a worker: one clone per project, one git worktree (and branch) per session.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use tokio::process::Command;
+use uuid::Uuid;
+
+use crate::protocol::WorkspaceSpec;
+
+fn repo_lock(repo: &Path) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: OnceLock<Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    LOCKS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .entry(repo.to_path_buf())
+        .or_default()
+        .clone()
+}
+
+/// `owner/repo` for a GitHub remote URL (https or ssh), else empty.
+pub fn github_slug(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/').trim_end_matches(".git");
+    for prefix in ["https://github.com/", "http://github.com/", "git@github.com:", "ssh://git@github.com/"] {
+        if let Some(rest) = u.strip_prefix(prefix) {
+            if rest.split('/').count() == 2 && !rest.contains(' ') {
+                return rest.to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+fn is_url(r: &str) -> bool {
+    r.starts_with("https://") || r.starts_with("http://") || r.starts_with("ssh://") || r.starts_with("git@")
+}
+
+/// The GitHub CLI (`SCRAPTRON_GH` overrides it, e.g. for tests).
+fn gh_cmd() -> Command {
+    let mut c = Command::new(std::env::var_os("SCRAPTRON_GH").unwrap_or_else(|| "gh".into()));
+    super::guard::scrub(&mut c);
+    c.env("GH_PROMPT_DISABLED", "1").env("GIT_TERMINAL_PROMPT", "0").kill_on_drop(true);
+    c
+}
+
+/// Runs `gh` with an argument list; stdout, or the last line of stderr as the error.
+async fn gh(args: &[&str], dir: Option<&Path>, secs: u64) -> Result<String, String> {
+    let mut c = gh_cmd();
+    c.args(args);
+    if let Some(d) = dir {
+        c.current_dir(d);
+    }
+    let out = tokio::time::timeout(Duration::from_secs(secs), c.output())
+        .await
+        .map_err(|_| "the GitHub CLI took too long".to_string())?
+        .map_err(|e| format!("the GitHub CLI (gh) is not installed on this machine: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(err.trim().lines().last().unwrap_or("gh failed").to_string())
+    }
+}
+
+async fn gh_ready() -> bool {
+    let mut c = gh_cmd();
+    c.args(["auth", "status"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    matches!(tokio::time::timeout(Duration::from_secs(10), c.status()).await, Ok(Ok(st)) if st.success())
+}
+
+/// Checks a repository from this machine: a folder must be a git repository; a URL must answer
+/// `git ls-remote` with this machine's credentials. Also reports the branch, the remote and `gh`.
+pub async fn check_repo(repo_url: &str, branch: &str) -> crate::protocol::RepoInfo {
+    use crate::protocol::RepoInfo;
+    let url = expand(repo_url.trim());
+    let mut info = RepoInfo { local: !is_url(&url), gh_ready: gh_ready().await, ..Default::default() };
+    if url.is_empty() {
+        info.error = "No repository set.".into();
+        return info;
+    }
+    if info.local {
+        let path = Path::new(&url);
+        if !path.exists() {
+            info.error = format!("{url} does not exist on this machine.");
+            return info;
+        }
+        if git(Some(path), &["rev-parse", "--git-dir"]).await.is_err() {
+            info.error = format!("{url} is not a git repository (run `git init` there, or pick the right folder).");
+            return info;
+        }
+        info.ok = true;
+        info.default_branch = git(Some(path), &["symbolic-ref", "--short", "HEAD"]).await.unwrap_or_default();
+        info.branch_found = git(Some(path), &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).await.is_ok();
+        info.remote_url = git(Some(path), &["remote", "get-url", "origin"]).await.unwrap_or_default();
+    } else {
+        match git(None, &["ls-remote", "--symref", "--", &url, "HEAD"]).await {
+            Ok(out) => {
+                info.ok = true;
+                info.remote_url = url.clone();
+                info.default_branch = out
+                    .lines()
+                    .find_map(|l| l.strip_prefix("ref: refs/heads/").and_then(|x| x.split_whitespace().next()))
+                    .unwrap_or_default()
+                    .to_string();
+                info.branch_found = git(None, &["ls-remote", "--heads", "--", &url, branch]).await.map(|o| !o.trim().is_empty()).unwrap_or(false);
+            }
+            Err(e) => {
+                info.error = format!("This machine can't read {url}: {e}. Check the URL and that its git credentials (SSH key or credential helper) can reach it.");
+                return info;
+            }
+        }
+    }
+    info.github = github_slug(&info.remote_url);
+    // Local only and gh signed in: where could a GitHub repository be created?
+    if info.ok && info.local && info.remote_url.is_empty() && info.gh_ready {
+        info.gh_user = gh(&["api", "user", "--jq", ".login"], None, 15).await.unwrap_or_default();
+        info.gh_orgs = gh(&["api", "user/orgs", "--jq", ".[].login"], None, 15)
+            .await
+            .map(|o| o.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect())
+            .unwrap_or_default();
+    }
+    info
+}
+
+/// A GitHub owner or repository name: letters, digits, `-`, `_`, `.`; not starting with `-` or `.`.
+pub fn valid_gh_name(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && !s.starts_with(['-', '.']) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Creates `owner/name` on GitHub for a local folder that has no remote yet, sets it as `origin` and
+/// pushes the current branch. Returns the new remote URL.
+pub async fn link_repo(folder: &str, owner: &str, name: &str, private: bool) -> Result<String, String> {
+    if !valid_gh_name(owner) || !valid_gh_name(name) {
+        return Err("Owner and name may use letters, digits, - _ . only.".into());
+    }
+    let path = expand(folder.trim());
+    if is_url(&path) {
+        return Err("This project's repository is already a URL.".into());
+    }
+    let dir = Path::new(&path);
+    if git(Some(dir), &["rev-parse", "--git-dir"]).await.is_err() {
+        return Err(format!("{path} is not a git repository on this machine."));
+    }
+    if let Ok(origin) = git(Some(dir), &["remote", "get-url", "origin"]).await {
+        return Err(format!("It is already linked to {origin}."));
+    }
+    if git(Some(dir), &["rev-parse", "--verify", "--quiet", "HEAD"]).await.is_err() {
+        return Err("The repository has no commits yet: commit something first, then link it.".into());
+    }
+    if !gh_ready().await {
+        return Err("The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again.".into());
+    }
+    let full = format!("{owner}/{name}");
+    let visibility = if private { "--private" } else { "--public" };
+    gh(&["repo", "create", &full, visibility, "--source", &path, "--remote", "origin", "--push"], Some(dir), 180).await?;
+    git(Some(dir), &["remote", "get-url", "origin"]).await.map_err(|_| "GitHub created the repository, but the folder has no origin remote.".to_string())
+}
+
+/// The GitHub `owner/name` of a project's repository: a GitHub URL, or a local folder whose `origin` is one.
+async fn github_repo_of(repo_url: &str) -> Result<String, String> {
+    let url = expand(repo_url.trim());
+    let remote = if is_url(&url) { url } else { git(Some(Path::new(&url)), &["remote", "get-url", "origin"]).await.unwrap_or_default() };
+    let slug = github_slug(&remote);
+    if slug.is_empty() {
+        return Err("This project's repository isn't on GitHub, so it has no issues to import.".into());
+    }
+    Ok(slug)
+}
+
+/// A filter value that goes onto gh's command line: short, one line, never an option.
+fn filter_value(v: &str) -> Result<&str, String> {
+    let v = v.trim();
+    if v.starts_with('-') || v.chars().any(char::is_control) || v.len() > 100 {
+        return Err("That filter isn't valid.".into());
+    }
+    Ok(v)
+}
+
+/// The repository's issues, with this machine's GitHub sign-in (`gh issue list`), newest first, at most 200.
+pub async fn list_issues(repo_url: &str, f: &crate::protocol::IssueFilter) -> Result<(String, Vec<crate::protocol::Issue>), String> {
+    let slug = github_repo_of(repo_url).await?;
+    let state = match f.state.trim() {
+        "" | "open" => "open",
+        "closed" => "closed",
+        "all" => "all",
+        _ => return Err("State is open, closed or all.".into()),
+    };
+    let mut args: Vec<String> = ["issue", "list", "--repo", &slug, "--state", state, "--limit", "200", "--json", "number,title,body,labels,state,url,milestone,assignees"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    for (flag, v) in [("--label", &f.label), ("--milestone", &f.milestone), ("--assignee", &f.assignee)] {
+        let v = filter_value(v)?;
+        if !v.is_empty() {
+            args.push(flag.into());
+            args.push(v.into());
+        }
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = gh(&refs, None, 60).await.map_err(|e| {
+        if e.contains("auth login") || e.contains("not logged") {
+            "The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again.".to_string()
+        } else {
+            format!("gh couldn't list the issues: {e}")
+        }
+    })?;
+    let raw: Vec<serde_json::Value> = serde_json::from_str(&out).map_err(|e| format!("gh answered something unexpected: {e}"))?;
+    let names = |v: &serde_json::Value, key: &str| -> Vec<String> { v.as_array().map(|a| a.iter().filter_map(|x| x[key].as_str().map(String::from)).collect()).unwrap_or_default() };
+    let issues = raw
+        .iter()
+        .filter_map(|i| {
+            Some(crate::protocol::Issue {
+                number: i["number"].as_u64()?,
+                title: i["title"].as_str()?.to_string(),
+                body: i["body"].as_str().unwrap_or("").chars().take(20_000).collect(),
+                labels: names(&i["labels"], "name"),
+                state: i["state"].as_str().unwrap_or("").to_lowercase(),
+                url: i["url"].as_str().unwrap_or("").to_string(),
+                milestone: i["milestone"]["title"].as_str().unwrap_or("").to_string(),
+                assignees: names(&i["assignees"], "login"),
+            })
+        })
+        .collect();
+    Ok((slug, issues))
+}
+
+/// Comments on an issue with this machine's GitHub sign-in (`gh issue comment`).
+pub async fn comment_issue(repo: &str, number: u64, body: &str) -> Result<(), String> {
+    let ok = |p: &str| !p.is_empty() && !p.starts_with('-') && p.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !repo.split_once('/').is_some_and(|(o, n)| ok(o) && ok(n)) || number == 0 {
+        return Err("That isn't a GitHub issue.".into());
+    }
+    let n = number.to_string();
+    let body_arg = format!("--body={body}");
+    gh(&["issue", "comment", &n, "--repo", repo, &body_arg], None, 60).await.map(|_| ()).map_err(|e| {
+        if e.contains("auth login") || e.contains("not logged") {
+            "The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again.".to_string()
+        } else {
+            format!("gh couldn't comment on {repo}#{number}: {e}")
+        }
+    })
+}
+
+/// What an agent should know about git in its worktree: its branch, the remotes it can use, and
+/// whether it may push and open pull requests. With git access off (the agent's setting, or a share of
+/// someone's machine), its git commands are refused. A Codex agent (`sandboxed`) can never commit here: its
+/// sandbox keeps a worktree's git data (in the clone) read-only, whatever it is allowed, and has no network.
+/// Each is told what it can do, and that the person commits what is left.
+pub async fn guide(ws: &WorkspaceSpec, branch: &str, may_push: bool, sandboxed: bool) -> String {
+    let url = expand(ws.repo_url.trim());
+    let mut g = format!("\n\nGit: you work in your own worktree on branch `{branch}` (base: `{}`).", ws.branch);
+    if sandboxed {
+        g.push_str(" Your sandbox keeps git's own data read-only, so you can read the history (git status, diff, log) but can't commit, pull or push: don't try. Leave your changes in the worktree and say what you changed; the person sees them under Changes, commits them and merges.");
+        return g;
+    }
+    if may_push {
+        g.push_str(" Commit your work there with clear messages.");
+    }
+    let upstream = if is_url(&url) { url.clone() } else { git(Some(Path::new(&url)), &["remote", "get-url", "origin"]).await.unwrap_or_default() };
+    if !is_url(&url) {
+        g.push_str(&format!(" `origin` is the project's folder on this machine ({url}): `git push origin {branch}` puts your branch there."));
+        if !upstream.is_empty() {
+            g.push_str(&format!(" `upstream` is its remote ({upstream})."));
+        }
+    }
+    if may_push && !upstream.is_empty() {
+        let remote = if is_url(&url) { "origin" } else { "upstream" };
+        g.push_str(&format!(" You may pull, merge and push: `git pull {remote} {}`, `git push {remote} {branch}`.", ws.branch));
+        if !github_slug(&upstream).is_empty() {
+            g.push_str(" It is on GitHub: when the work is ready, open a pull request with `gh pr create --fill` (if `gh` is signed in), and report its link.");
+        }
+        g.push_str(" Never force-push and never push to the base branch directly.");
+        // Seen live: agents chained git with `cd`, pipes or `echo`, which needs an approval nobody can give
+        // in a headless run, and one skipped `gh pr create` thinking it would be refused.
+        g.push_str(" `git` and `gh` commands run without asking, `gh pr create` included, when each is a command of its own: run them one per call, in your worktree, without `cd`, `&&`, pipes or `echo` around them.");
+    } else if may_push {
+        g.push_str(" This repository is not linked to a remote yet, so there is nothing to push to.");
+    } else {
+        g.push_str(" Git access is off in this chat (the agent's setting, or the share of this machine), so git and gh commands are refused: don't run them. Leave your changes in the worktree and say what you changed; the person sees them under Changes and commits them.");
+    }
+    g
+}
+
+pub async fn current_branch(dir: &Path) -> String {
+    if genuine(dir).is_err() {
+        return String::new();
+    }
+    git(Some(dir), &["branch", "--show-current"]).await.unwrap_or_default()
+}
+
+pub struct Worktree {
+    pub path: PathBuf,
+    pub branch: String,
+    pub base: String,
+}
+
+/// Runs git with an argument list (no shell), never prompting for credentials.
+pub(super) async fn git(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
+    let mut cmd = super::guard::git();
+    if let Some(d) = dir {
+        cmd.arg("-C").arg(d);
+    }
+    cmd.args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .kill_on_drop(true);
+    let out = tokio::time::timeout(Duration::from_secs(600), cmd.output())
+        .await
+        .map_err(|_| format!("git {} took too long", args.first().unwrap_or(&"")))?
+        .map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(format!(
+            "git {}: {}",
+            args.first().unwrap_or(&""),
+            err.trim().lines().last().unwrap_or("failed")
+        ))
+    }
+}
+
+pub(crate) fn expand(url: &str) -> String {
+    match url.strip_prefix("~/") {
+        Some(rest) => crate::os::home()
+            .map(|h| h.join(rest).to_string_lossy().into_owned())
+            .unwrap_or_else(|| url.to_string()),
+        None => url.to_string(),
+    }
+}
+
+fn slug(s: &str) -> String {
+    let out: String = s
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let out = out.trim_matches('-');
+    if out.is_empty() {
+        "agent".into()
+    } else {
+        out.into()
+    }
+}
+
+/// Clones the project once (or fetches), then adds a worktree on a new branch for this session.
+pub async fn create_worktree(
+    root: &Path,
+    ws: &WorkspaceSpec,
+    agent: &str,
+    session: Uuid,
+) -> Result<Worktree, String> {
+    // Paths come from validated values plus our own ids; the slug never contains a separator.
+    if ws.slug.contains('/') || ws.slug.contains("..") {
+        return Err("bad workspace name".into());
+    }
+    let dir = root.join(&ws.slug);
+    let repo = dir.join("repo");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // One git operation per project clone at a time (sessions of a project often start together).
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    let fresh = !repo.join(".git").exists();
+    if !fresh {
+        git(Some(&repo), &["fetch", "--quiet", "origin"]).await?;
+    } else {
+        // Clone next to it and move it into place, so a failed clone never leaves a broken repo.
+        let url = expand(&ws.repo_url);
+        let tmp = dir.join(format!("repo.clone-{}", std::process::id()));
+        let _ = tokio::fs::remove_dir_all(&tmp).await;
+        if let Err(e) = git(None, &["clone", "--quiet", "--", &url, &tmp.to_string_lossy()]).await {
+            let _ = tokio::fs::remove_dir_all(&tmp).await;
+            return Err(e);
+        }
+        tokio::fs::rename(&tmp, &repo)
+            .await
+            .map_err(|e| format!("cannot move the clone into place: {e}"))?;
+    }
+    // A local folder linked to a remote: give the workspace that remote too (as `upstream`), so
+    // agents can pull from it and push their branches there.
+    let src = expand(ws.repo_url.trim());
+    if !is_url(&src) {
+        if let Ok(remote) = git(Some(Path::new(&src)), &["remote", "get-url", "origin"]).await {
+            if git(Some(&repo), &["remote", "set-url", "upstream", &remote]).await.is_err() {
+                let _ = git(Some(&repo), &["remote", "add", "upstream", &remote]).await;
+            }
+            let _ = git(Some(&repo), &["fetch", "--quiet", "upstream"]).await;
+        }
+    }
+    let _ = fresh;
+    let base = match git(
+        Some(&repo),
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("origin/{}^{{commit}}", ws.branch),
+        ],
+    )
+    .await
+    {
+        Ok(c) if !c.is_empty() => c,
+        _ => git(Some(&repo), &["rev-parse", "HEAD"]).await?,
+    };
+    let short = session.simple().to_string()[..8].to_string();
+    let branch = format!("scraptron/{}/{}", slug(agent), short);
+    let path = dir.join("wt").join(&short);
+    // Made by an earlier attempt that couldn't tell the server.
+    if path.is_dir() && genuine(&path).is_ok() {
+        let branch = git(Some(&path), &["branch", "--show-current"]).await?;
+        return Ok(Worktree { path, branch, base });
+    }
+    git(
+        Some(&repo),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            &branch,
+            &path.to_string_lossy(),
+            &base,
+        ],
+    )
+    .await?;
+    Ok(Worktree { path, branch, base })
+}
+
+/// A session's worktree as this worker lays them out: `<root>/<project>/wt/<session>`. Returns the
+/// project's clone and the worktree's name.
+fn clone_of(root: &Path, worktree: &Path) -> Result<(PathBuf, String), String> {
+    let outside = || format!("{} is not a worktree of this worker", worktree.display());
+    let rest = worktree.strip_prefix(root).map_err(|_| outside())?;
+    let parts: Vec<&str> = rest.components().map(|c| match c {
+        std::path::Component::Normal(s) => s.to_str().unwrap_or(""),
+        _ => "",
+    }).collect();
+    match parts[..] {
+        [project, "wt", name] if !project.is_empty() && name.len() == 8 && name.chars().all(|c| c.is_ascii_hexdigit()) => Ok((root.join(project).join("repo"), name.to_string())),
+        _ => Err(outside()),
+    }
+}
+
+/// Makes a session's worktree again (it was removed as old, or by hand), on its branch if that still exists.
+pub async fn restore_worktree(root: &Path, ws: &WorkspaceSpec, worktree: &Path, session: Uuid) -> Result<(), String> {
+    let (repo, name) = clone_of(root, worktree)?;
+    if name != session.simple().to_string()[..8] || !repo.join(".git").exists() {
+        return Err("it isn't this session's, or the project's clone is gone".into());
+    }
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    git(Some(&repo), &["worktree", "prune"]).await?;
+    let path = worktree.to_string_lossy().into_owned();
+    let branches = git(Some(&repo), &["branch", "--list", "--format=%(refname:short)", &format!("scraptron/*/{name}"), &format!("hq/*/{name}")]).await?;
+    match branches.lines().next() {
+        Some(b) => git(Some(&repo), &["worktree", "add", "--quiet", &path, b]).await?,
+        None => {
+            let base = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("origin/{}^{{commit}}", ws.branch)]).await?;
+            git(Some(&repo), &["worktree", "add", "--quiet", "-b", &format!("scraptron/restored/{name}"), &path, &base]).await?
+        }
+    };
+    Ok(())
+}
+
+/// The worktree still belongs to this worker's clone: an agent can rewrite its `.git` file to point at a
+/// repository of its own, whose settings git would then follow.
+fn genuine(worktree: &Path) -> Result<(), String> {
+    let moved = || format!("{} no longer points at this worker's clone", worktree.display());
+    let text = std::fs::read_to_string(worktree.join(".git")).map_err(|_| moved())?;
+    let to = text.trim().strip_prefix("gitdir: ").ok_or_else(moved)?;
+    let want = worktree.parent().and_then(Path::parent).ok_or_else(moved)?.join("repo/.git/worktrees");
+    let (to, want) = (Path::new(to).canonicalize().map_err(|_| moved())?, want.canonicalize().map_err(|_| moved())?);
+    if to.parent() == Some(want.as_path()) { Ok(()) } else { Err(moved()) }
+}
+
+/// Folders tools fill and can fill again.
+const BUILD_OUTPUT: &[&str] = &["node_modules", "target", "dist", "build", "out", ".next", ".turbo", ".cache", ".gradle", ".dart_tool", "Pods", "DerivedData", ".venv", "__pycache__", "coverage"];
+
+/// Nothing in the worktree but committed files and build output.
+async fn nothing_to_lose(worktree: &Path) -> Result<bool, String> {
+    let all = git(Some(worktree), &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored", "--untracked-files=all"]).await?;
+    Ok(all.lines().all(|l| l.strip_prefix("!! ").is_some_and(|p| p.trim_matches('"').split('/').any(|part| BUILD_OUTPUT.contains(&part)))))
+}
+
+/// Removes an old session's worktree, if nothing in it would be lost: no uncommitted, new or
+/// ignored files (build output aside), and every commit is in the project's branch. Its branch stays. True when it was removed.
+pub async fn clean_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<bool, String> {
+    let (repo, _) = clone_of(root, worktree)?;
+    if !worktree.exists() {
+        return Ok(true);
+    }
+    if !worktree.join(".git").exists() || !repo.join(".git").exists() {
+        return Ok(false);
+    }
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    git(Some(&repo), &["fetch", "--quiet", "origin"]).await?;
+    genuine(worktree)?;
+    if !nothing_to_lose(worktree).await? {
+        return Ok(false);
+    }
+    if git(Some(worktree), &["merge-base", "--is-ancestor", "HEAD", &format!("refs/remotes/origin/{branch}")]).await.is_err() {
+        return Ok(false);
+    }
+    // Commits only this worktree's own log knows of (made on no branch, or replaced) go with it.
+    let log = git(Some(worktree), &["reflog", "--format=%H"]).await?;
+    let mut known: Vec<&str> = log.lines().collect();
+    known.sort_unstable();
+    known.dedup();
+    if known.len() > 1000 {
+        return Ok(false);
+    }
+    let mut ask = vec!["rev-list", "--count"];
+    ask.extend(&known);
+    ask.extend(["--not", "--branches", "--remotes"]);
+    if known.is_empty() || git(Some(worktree), &ask).await? != "0" {
+        return Ok(false);
+    }
+    // Without --force: git itself refuses when there is something to lose.
+    git(Some(&repo), &["worktree", "remove", &worktree.to_string_lossy()]).await?;
+    Ok(true)
+}
+
+/// Why a merge or pull request didn't happen. `conflict`: the branch conflicts with the base branch.
+#[derive(Debug)]
+pub struct Refused {
+    pub conflict: bool,
+    pub message: String,
+}
+
+fn refused(message: impl Into<String>) -> Refused {
+    Refused { conflict: false, message: message.into() }
+}
+
+/// git in a project's clone with its hooks off: the clone's settings are the agents' to write.
+async fn git_nohooks(root: &Path, dir: &Path, args: &[&str]) -> Result<String, String> {
+    let hooks = format!("core.hooksPath={}", root.join(".no-hooks").display());
+    let mut all = vec!["-c", hooks.as_str()];
+    all.extend_from_slice(args);
+    git(Some(dir), &all).await
+}
+
+/// The chat's worktree, checked: this worker's, still pointing at its clone, on `branch`, with
+/// everything committed. Returns the project's clone and the worktree's name.
+async fn ready_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<(PathBuf, String), Refused> {
+    let (repo, name) = clone_of(root, worktree).map_err(refused)?;
+    if !worktree.join(".git").exists() {
+        return Err(refused("The chat's worktree is gone. Send it a message to bring it back, then try again."));
+    }
+    genuine(worktree).map_err(refused)?;
+    let on = git(Some(worktree), &["branch", "--show-current"]).await.map_err(refused)?;
+    if on != branch {
+        return Err(refused(format!("The chat's worktree is on {on:?}, not {branch}. Ask the agent to switch back to its branch.")));
+    }
+    let open = git(Some(worktree), &["status", "--porcelain", "--untracked-files=normal"]).await.map_err(refused)?;
+    if !open.trim().is_empty() {
+        return Err(refused("The chat has changes that aren't committed yet. Commit them (Commit changes), or ask the agent to, then try again."));
+    }
+    Ok((repo, name))
+}
+
+/// Commits everything in a chat's worktree on its branch, for a person who reviewed it: the agent couldn't
+/// (Codex's sandbox, git off) or didn't. Hooks are off (the clone's settings are the agent's to write), and
+/// the person is its author. Returns what happened.
+pub async fn commit_all(root: &Path, worktree: &Path, branch: &str, message: &str, name: &str, email: &str) -> Result<String, Refused> {
+    let (repo, _) = clone_of(root, worktree).map_err(refused)?;
+    if !worktree.join(".git").exists() {
+        return Err(refused("The chat's worktree is gone. Send it a message to bring it back, then try again."));
+    }
+    genuine(worktree).map_err(refused)?;
+    let on = git(Some(worktree), &["branch", "--show-current"]).await.map_err(refused)?;
+    if on != branch {
+        return Err(refused(format!("The chat's worktree is on {on:?}, not {branch}. Ask the agent to switch back to its branch.")));
+    }
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    git_nohooks(root, worktree, &["add", "-A", "."]).await.map_err(refused)?;
+    let staged = git(Some(worktree), &["diff", "--cached", "--name-only"]).await.map_err(refused)?;
+    let files = staged.lines().filter(|l| !l.trim().is_empty()).count();
+    if files == 0 {
+        return Err(refused("Nothing to commit: everything in the chat's worktree is committed already."));
+    }
+    let (who, mail) = (format!("user.name={name}"), format!("user.email={email}"));
+    git_nohooks(root, worktree, &["-c", &who, "-c", &mail, "commit", "--quiet", "--no-verify", "-m", message]).await.map_err(refused)?;
+    Ok(format!("Committed {files} file{} on {branch}.", if files == 1 { "" } else { "s" }))
+}
+
+/// Merges a chat's branch into the project's base branch and hands the result to the project: pushed to
+/// its remote, or into its folder on this machine (fast-forward only; a folder with uncommitted changes on
+/// that branch is left alone). A conflict changes nothing. Afterwards the chat's worktree is removed if
+/// nothing in it would be lost. Returns what happened and whether the worktree was removed.
+pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &WorkspaceSpec) -> Result<(String, bool), Refused> {
+    let (repo, name) = ready_worktree(root, worktree, branch).await?;
+    let base = ws.branch.as_str();
+    let message = {
+        let lock = repo_lock(&repo);
+        let _held = lock.lock().await;
+        git(Some(&repo), &["fetch", "--quiet", "origin"]).await.map_err(refused)?;
+        let target = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/origin/{base}^{{commit}}")])
+            .await
+            .map_err(|_| refused(format!("The project has no branch {base} to merge into.")))?;
+        let ahead = git(Some(&repo), &["rev-list", "--count", &format!("{target}..refs/heads/{branch}")]).await.map_err(refused)?;
+        if ahead == "0" {
+            return Err(refused(format!("Nothing to merge: {branch} has no commits that {base} doesn't have.")));
+        }
+        // Merge in a worktree of our own, so neither the chat's nor anyone's checkout changes.
+        let tmp = repo.parent().unwrap_or(&repo).join(format!("merge-{name}"));
+        let tmp_s = tmp.to_string_lossy().into_owned();
+        let _ = git(Some(&repo), &["worktree", "remove", "--force", &tmp_s]).await;
+        let _ = tokio::fs::remove_dir_all(&tmp).await;
+        git(Some(&repo), &["worktree", "add", "--quiet", "--detach", &tmp_s, &target]).await.map_err(refused)?;
+        let merged = merge_in(root, &tmp, branch, base).await;
+        let _ = git(Some(&repo), &["worktree", "remove", "--force", &tmp_s]).await;
+        let (commit, ff) = merged?;
+        // A name for the result while it is handed over.
+        let mref = format!("refs/scraptron/merges/{name}");
+        git(Some(&repo), &["update-ref", &mref, &commit]).await.map_err(refused)?;
+        let handed = hand_over(root, &repo, ws, &mref, &commit).await;
+        let _ = git(Some(&repo), &["update-ref", "-d", &mref]).await;
+        handed?;
+        format!("Merged {branch} into {base}{}.", if ff { " (fast-forward)" } else { " with a merge commit" })
+    };
+    let cleaned = clean_worktree(root, worktree, base).await.unwrap_or(false);
+    Ok((message, cleaned))
+}
+
+/// Merges `branch` in the scratch worktree `tmp`; the new head and whether it was a fast-forward.
+async fn merge_in(root: &Path, tmp: &Path, branch: &str, base: &str) -> Result<(String, bool), Refused> {
+    let before = git(Some(tmp), &["rev-parse", "HEAD"]).await.map_err(refused)?;
+    let mut args: Vec<String> = vec![];
+    // Someone must author a merge commit: this machine's git identity, or Scraptron's.
+    if git(Some(tmp), &["config", "user.email"]).await.unwrap_or_default().is_empty() {
+        args.extend(["-c", "user.name=Scraptron", "-c", "user.email=scraptron@localhost"].map(String::from));
+    }
+    args.extend(["merge", "--no-edit", "-m"].map(String::from));
+    args.push(format!("Merge {branch} into {base}"));
+    args.push(format!("refs/heads/{branch}"));
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    if let Err(e) = git_nohooks(root, tmp, &args).await {
+        let files = git(Some(tmp), &["diff", "--name-only", "--diff-filter=U"]).await.unwrap_or_default();
+        let _ = git(Some(tmp), &["merge", "--abort"]).await;
+        if files.trim().is_empty() {
+            return Err(refused(format!("The merge failed: {e}")));
+        }
+        let list: Vec<&str> = files.lines().take(10).collect();
+        return Err(Refused {
+            conflict: true,
+            message: format!("{branch} conflicts with {base} in {}. Ask the agent to merge {base} into its branch and resolve them, then merge again.", list.join(", ")),
+        });
+    }
+    let head = git(Some(tmp), &["rev-parse", "HEAD"]).await.map_err(refused)?;
+    let parents = git(Some(tmp), &["rev-list", "--parents", "-n", "1", "HEAD"]).await.map_err(refused)?;
+    Ok((head.clone(), head != before && parents.split_whitespace().count() <= 2))
+}
+
+/// Gives the project the merged commit: pushed to its remote, or brought into its folder.
+async fn hand_over(root: &Path, repo: &Path, ws: &WorkspaceSpec, mref: &str, commit: &str) -> Result<(), Refused> {
+    let base = ws.branch.as_str();
+    let src = expand(ws.repo_url.trim());
+    if is_url(&src) {
+        return git_nohooks(root, repo, &["push", "--quiet", "origin", &format!("{commit}:refs/heads/{base}")])
+            .await
+            .map(|_| ())
+            .map_err(|e| refused(format!("Couldn't push to {base}: {e}. If {base} moved on meanwhile, merge again.")));
+    }
+    let folder = Path::new(&src);
+    let repo_s = repo.to_string_lossy().into_owned();
+    let current = git(Some(folder), &["branch", "--show-current"]).await.unwrap_or_default();
+    if current == base {
+        // Checked out: move it forward only when nothing there would be overwritten.
+        let open = git(Some(folder), &["status", "--porcelain", "--untracked-files=no"]).await.map_err(refused)?;
+        if !open.trim().is_empty() {
+            return Err(refused(format!("{src} has uncommitted changes on {base}. Commit or stash them there, then merge again.")));
+        }
+        git(Some(folder), &["fetch", "--quiet", &repo_s, mref]).await.map_err(refused)?;
+        git(Some(folder), &["merge", "--ff-only", "--quiet", "FETCH_HEAD"])
+            .await
+            .map(|_| ())
+            .map_err(|e| refused(format!("{base} in {src} moved on meanwhile ({e}). Merge again.")))
+    } else {
+        // Not checked out: update the branch, fast-forward only.
+        git(Some(folder), &["fetch", "--quiet", &repo_s, &format!("{mref}:refs/heads/{base}")])
+            .await
+            .map(|_| ())
+            .map_err(|e| refused(format!("Couldn't update {base} in {src}: {e}. Merge again.")))
+    }
+}
+
+/// Pushes a chat's branch to the project's GitHub repository and opens a pull request for it with `gh`
+/// (or finds the one already open). Returns its address.
+pub async fn open_pull_request(root: &Path, worktree: &Path, branch: &str, ws: &WorkspaceSpec, title: &str, body: &str) -> Result<String, Refused> {
+    let (repo, _) = ready_worktree(root, worktree, branch).await?;
+    let base = ws.branch.as_str();
+    let src = expand(ws.repo_url.trim());
+    let remote = if is_url(&src) { "origin" } else { "upstream" };
+    // The address as configured (not rewritten), to tell where it is.
+    let url = git(Some(&repo), &["config", "--get", &format!("remote.{remote}.url")]).await.unwrap_or_default();
+    if url.is_empty() {
+        return Err(refused("This project's folder isn't on GitHub yet: give it a GitHub remote (`git remote add origin git@github.com:you/app.git` in the folder, then push), and open the pull request again."));
+    }
+    let slug = github_slug(&url);
+    if slug.is_empty() {
+        return Err(refused(format!("Pull requests need a GitHub repository; this project is at {url}.")));
+    }
+    if !gh_ready().await {
+        return Err(refused("The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again."));
+    }
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    let _ = git(Some(&repo), &["fetch", "--quiet", remote]).await;
+    if let Ok(target) = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/{remote}/{base}^{{commit}}")]).await {
+        if git(Some(&repo), &["rev-list", "--count", &format!("{target}..refs/heads/{branch}")]).await.map_err(refused)? == "0" {
+            return Err(refused(format!("Nothing to propose: {branch} has no commits that {base} doesn't have.")));
+        }
+    }
+    git_nohooks(root, &repo, &["push", "--quiet", remote, &format!("refs/heads/{branch}:refs/heads/{branch}")])
+        .await
+        .map_err(|e| refused(format!("Couldn't push {branch} to GitHub: {e}")))?;
+    let title_arg = format!("--title={title}");
+    let body_arg = format!("--body={body}");
+    match gh(&["pr", "create", "--repo", &slug, "--head", branch, "--base", base, &title_arg, &body_arg], Some(&repo), 60).await {
+        Ok(out) => Ok(out.lines().last().unwrap_or_default().trim().to_string()),
+        Err(e) if e.contains("already exists") => gh(&["pr", "view", branch, "--repo", &slug, "--json", "url", "-q", ".url"], Some(&repo), 30)
+            .await
+            .map_err(|e| refused(format!("A pull request for {branch} exists, but it couldn't be found: {e}"))),
+        Err(e) => Err(refused(format!("gh couldn't open the pull request: {e}"))),
+    }
+}
+
+const MAX_PATCH: usize = 400_000;
+const MAX_STAT: usize = 100_000;
+
+/// Changes in the worktree since the session started (committed or not, new files included).
+pub async fn diff(worktree: &Path, base: &str) -> Result<(String, String), String> {
+    if !worktree.join(".git").exists() {
+        return Err("The worktree is gone.".into());
+    }
+    genuine(worktree)?;
+    let base = if base.is_empty() { "HEAD" } else { base };
+    if !base.chars().all(|c| c.is_ascii_hexdigit()) && base != "HEAD" {
+        return Err("bad base commit".into());
+    }
+    let base = if base == "HEAD" { base.to_string() } else { work_base(worktree, base).await };
+    let base = base.as_str();
+    // Show new files too (marks them "intent to add"; nothing is committed).
+    git(Some(worktree), &["add", "--all", "--intent-to-add", "."]).await?;
+    let mut stat = git(Some(worktree), &["diff", "--stat", base]).await?;
+    if stat.len() > MAX_STAT {
+        let mut cut = MAX_STAT;
+        while !stat.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        stat.truncate(cut);
+        stat.push_str("\n… (list cut)");
+    }
+    let mut patch = git(Some(worktree), &["diff", base]).await?;
+    if patch.len() > MAX_PATCH {
+        let mut cut = MAX_PATCH;
+        while !patch.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        patch.truncate(cut);
+        patch.push_str("\n… (diff cut at 400 KB)");
+    }
+    Ok((stat, patch))
+}
+
+/// Where a chat's own work starts: its base commit or, once it took in newer work of the project's default
+/// branch (merged it into its own), the last point it took in. Teammates' changes it merged aren't its work.
+/// A branch merged whole into the default branch keeps its base, so its work still shows.
+async fn work_base(worktree: &Path, base: &str) -> String {
+    if base.is_empty() {
+        return String::new();
+    }
+    let Ok(taken) = git(Some(worktree), &["merge-base", "HEAD", "refs/remotes/origin/HEAD"]).await else {
+        return base.to_string();
+    };
+    let head = git(Some(worktree), &["rev-parse", "HEAD"]).await.unwrap_or_default();
+    if taken.is_empty() || taken == head || taken == base || git(Some(worktree), &["merge-base", "--is-ancestor", base, &taken]).await.is_err() {
+        return base.to_string();
+    }
+    taken
+}
+
+/// Where the work in `worktree` stands: commits since `base`, changes not committed, and whether its commits are
+/// on a remote.
+pub async fn work_state(worktree: &Path, base: &str) -> Result<crate::protocol::WorkState, String> {
+    if !worktree.join(".git").exists() {
+        return Err("The worktree is gone.".into());
+    }
+    genuine(worktree)?;
+    if !base.is_empty() && !base.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err("bad base commit".into());
+    }
+    let dirty = !git(Some(worktree), &["status", "--porcelain"]).await?.is_empty();
+    let base = work_base(worktree, base).await;
+    let commits = if base.is_empty() { 0 } else { git(Some(worktree), &["rev-list", "--count", &format!("{base}..HEAD")]).await?.parse().unwrap_or(0) };
+    let remote = !git(Some(worktree), &["remote"]).await?.is_empty();
+    let pushed = if commits == 0 || !remote {
+        None
+    } else {
+        Some(git(Some(worktree), &["rev-list", "--count", "HEAD", "--not", "--remotes"]).await?.parse::<u32>().unwrap_or(1) == 0)
+    };
+    Ok(crate::protocol::WorkState { commits, dirty, pushed })
+}
+
+#[cfg(test)]
+mod repo_tests {
+    use super::*;
+
+    /// The tests that set `SCRAPTRON_GH` take turns.
+    static GH_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[test]
+    fn gh_names() {
+        assert!(valid_gh_name("myapp"));
+        assert!(valid_gh_name("my-org.io"));
+        assert!(!valid_gh_name("-x"));
+        assert!(!valid_gh_name("a b"));
+        assert!(!valid_gh_name("a/b"));
+        assert!(!valid_gh_name(""));
+    }
+
+    /// A fake `gh` that notes the comment it was asked to make.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn comments_on_an_issue_with_a_fake_gh() {
+        let _env = GH_ENV.lock().await;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("scraptron-comment-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (fake, asked) = (dir.join("gh"), dir.join("asked"));
+        std::fs::write(&fake, format!("#!/bin/sh\n[ \"$1 $2\" = 'issue comment' ] || exit 1\nprintf '%s|' \"$@\" > {}\n", asked.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: the tests that set SCRAPTRON_GH hold GH_ENV.
+        unsafe { std::env::set_var("SCRAPTRON_GH", &fake) };
+        comment_issue("me/app", 42, "-- Done; \"really\"").await.unwrap();
+        assert_eq!(std::fs::read_to_string(&asked).unwrap(), "issue|comment|42|--repo|me/app|--body=-- Done; \"really\"|");
+        for (repo, n) in [("-x/app", 1), ("me/app/x", 1), ("me", 1), ("me/app", 0)] {
+            assert!(comment_issue(repo, n, "x").await.is_err(), "{repo}#{n}");
+        }
+        unsafe { std::env::remove_var("SCRAPTRON_GH") };
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A fake `gh` that answers `issue list` with two issues and notes what it was asked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn lists_issues_with_a_fake_gh() {
+        let _env = GH_ENV.lock().await;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("scraptron-issues-{}", Uuid::new_v4()));
+        let work = dir.join("app");
+        std::fs::create_dir_all(&work).unwrap();
+        git(Some(&work), &["init", "-q", "-b", "main"]).await.unwrap();
+        let fake = dir.join("gh");
+        let asked = dir.join("asked");
+        let answer = r#"[{"number":12,"title":"Sign up","body":"Users need accounts.","labels":[{"name":"auth"},{"name":"UI"}],"state":"OPEN","url":"https://github.com/me/app/issues/12","milestone":{"title":"v1"},"assignees":[{"login":"sam"}]},{"number":13,"title":"Logout","body":null,"labels":[],"state":"OPEN","url":"https://github.com/me/app/issues/13","milestone":null,"assignees":[]}]"#;
+        std::fs::write(&fake, format!("#!/bin/sh\n# Other tests may run gh meanwhile: only the issue list is noted.\ncase \"$1 $2\" in\n  'issue list') echo \"$@\" > {asked}; echo '{answer}' ;;\n  *) exit 1 ;;\nesac\n", asked = asked.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: the tests that set SCRAPTRON_GH hold GH_ENV.
+        unsafe { std::env::set_var("SCRAPTRON_GH", &fake) };
+        let f = |state: &str, label: &str| crate::protocol::IssueFilter { state: state.into(), label: label.into(), ..Default::default() };
+        // A folder without a GitHub origin has no issues to import.
+        let folder = work.to_string_lossy().to_string();
+        assert!(list_issues(&folder, &f("", "")).await.unwrap_err().contains("isn't on GitHub"));
+        git(Some(&work), &["remote", "add", "origin", "git@github.com:me/app.git"]).await.unwrap();
+        let (repo, issues) = list_issues(&folder, &f("", "auth")).await.unwrap();
+        assert_eq!(repo, "me/app");
+        assert_eq!(issues.len(), 2);
+        assert_eq!((issues[0].number, issues[0].labels.clone(), issues[0].milestone.as_str(), issues[0].assignees.clone(), issues[0].state.as_str()), (12, vec!["auth".to_string(), "UI".to_string()], "v1", vec!["sam".to_string()], "open"));
+        assert_eq!(issues[1].body, "");
+        let args = std::fs::read_to_string(&asked).unwrap();
+        assert!(args.contains("--repo me/app --state open") && args.contains("--label auth") && !args.contains("--milestone"), "{args}");
+        // A GitHub URL works too; bad filters never reach gh.
+        assert_eq!(list_issues("https://github.com/me/app.git", &f("all", "")).await.unwrap().0, "me/app");
+        assert!(list_issues("https://github.com/me/app", &f("sometimes", "")).await.is_err());
+        assert!(list_issues("https://github.com/me/app", &f("", "--web")).await.is_err());
+        unsafe { std::env::remove_var("SCRAPTRON_GH") };
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A fake `gh` that "creates" the repository as a bare repo next to the folder and pushes to it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn links_a_folder_with_a_fake_gh() {
+        let _env = GH_ENV.lock().await;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("scraptron-link-{}", Uuid::new_v4()));
+        let work = dir.join("app");
+        let remote = dir.join("remote.git");
+        std::fs::create_dir_all(&work).unwrap();
+        git(None, &["init", "-q", "--bare", &remote.to_string_lossy()]).await.unwrap();
+        git(Some(&work), &["init", "-q", "-b", "main"]).await.unwrap();
+        let fake = dir.join("gh");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\ncase \"$1 $2\" in\n  'auth status') exit 0 ;;\n  'repo create') git remote add origin {remote} && git push -q origin HEAD ;;\n  *) exit 1 ;;\nesac\n",
+                remote = remote.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: the tests that set SCRAPTRON_GH hold GH_ENV.
+        unsafe { std::env::set_var("SCRAPTRON_GH", &fake) };
+        let folder = work.to_string_lossy().to_string();
+        assert!(link_repo(&folder, "me", "app", true).await.unwrap_err().contains("no commits"));
+        git(Some(&work), &["-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"]).await.unwrap();
+        assert!(link_repo(&folder, "-bad", "app", true).await.is_err());
+        let url = link_repo(&folder, "me", "app", true).await.unwrap();
+        assert_eq!(url, remote.to_string_lossy());
+        assert!(git(Some(&remote), &["rev-parse", "--verify", "main"]).await.is_ok(), "pushed");
+        assert!(link_repo(&folder, "me", "app", true).await.unwrap_err().contains("already linked"));
+        unsafe { std::env::remove_var("SCRAPTRON_GH") };
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const ID: [&str; 4] = ["-c", "user.email=a@b.c", "-c", "user.name=t"];
+
+    async fn commit(dir: &Path, file: &str, text: &str) {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(Some(dir), &["add", "."]).await.unwrap();
+        let mut a = ID.to_vec();
+        a.extend(["commit", "-q", "-m", file]);
+        git(Some(dir), &a).await.unwrap();
+    }
+
+    /// A project folder on `main` with one commit, and a chat's worktree of it with one commit of its own.
+    async fn project_with_chat() -> (PathBuf, PathBuf, WorkspaceSpec, Worktree) {
+        let dir = std::env::temp_dir().join(format!("scraptron-merge-{}", Uuid::new_v4()));
+        let folder = dir.join("app");
+        let root = dir.join("workspaces");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        git(Some(&folder), &["init", "-q", "-b", "main"]).await.unwrap();
+        commit(&folder, "README.md", "hello\n").await;
+        let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        commit(&wt.path, "feature.txt", "new\n").await;
+        (dir, root, ws, wt)
+    }
+
+    #[tokio::test]
+    async fn tells_agents_how_git_runs_without_asking() {
+        let ws = WorkspaceSpec { slug: "app-1".into(), repo_url: "https://github.com/me/app.git".into(), branch: "main".into(), ..Default::default() };
+        let g = guide(&ws, "scraptron/dev/1", true, false).await;
+        assert!(g.contains("gh pr create --fill") && g.contains("one per call") && g.contains("without `cd`"), "{g}");
+        let g = guide(&ws, "scraptron/dev/1", true, false).await;
+        assert!(g.contains("Commit your work") && g.contains("gh pr create --fill"), "{g}");
+        // Git off: Claude Code and Gemini have git refused, so they aren't told to commit.
+        let g = guide(&ws, "scraptron/dev/1", false, false).await;
+        assert!(g.contains("git and gh commands are refused") && !g.contains("Commit your work") && !g.contains("one per call"), "{g}");
+        // Codex never commits from its sandbox, git access or not: the person does.
+        for may_push in [true, false] {
+            let g = guide(&ws, "scraptron/dev/1", may_push, true).await;
+            assert!(g.contains("can't commit, pull or push") && g.contains("commits them") && !g.contains("Commit your work") && !g.contains("gh pr create"), "{g}");
+        }
+    }
+
+    #[tokio::test]
+    async fn says_where_a_chats_work_stands() {
+        use crate::protocol::WorkState;
+        let (dir, _root, _ws, wt) = project_with_chat().await;
+        // One commit, not on the remote yet.
+        assert_eq!(work_state(&wt.path, &wt.base).await.unwrap(), WorkState { commits: 1, dirty: false, pushed: Some(false) });
+        // More work, not committed.
+        std::fs::write(wt.path.join("draft.txt"), "wip").unwrap();
+        assert_eq!(work_state(&wt.path, &wt.base).await.unwrap(), WorkState { commits: 1, dirty: true, pushed: Some(false) });
+        std::fs::remove_file(wt.path.join("draft.txt")).unwrap();
+        // Pushed.
+        git(Some(&wt.path), &["push", "-q", "origin", "HEAD"]).await.unwrap();
+        assert_eq!(work_state(&wt.path, &wt.base).await.unwrap(), WorkState { commits: 1, dirty: false, pushed: Some(true) });
+        // Nothing since the start.
+        let head = git(Some(&wt.path), &["rev-parse", "HEAD"]).await.unwrap();
+        assert_eq!(work_state(&wt.path, &head).await.unwrap(), WorkState { commits: 0, dirty: false, pushed: None });
+        assert!(work_state(&wt.path, "--all").await.is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_chats_work_leaves_out_what_it_merged_from_main() {
+        use crate::protocol::WorkState;
+        let (dir, _root, _ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        // A teammate's work lands on main; the chat merges main into its branch.
+        commit(&folder, "teammate.txt", "theirs\n").await;
+        git(Some(&wt.path), &["fetch", "-q", "origin"]).await.unwrap();
+        let mut a = ID.to_vec();
+        a.extend(["merge", "-q", "--no-edit", "origin/main"]);
+        git(Some(&wt.path), &a).await.unwrap();
+        // Its own commit and the merge; not the teammate's file.
+        assert_eq!(work_state(&wt.path, &wt.base).await.unwrap(), WorkState { commits: 2, dirty: false, pushed: Some(false) });
+        let (stat, _) = diff(&wt.path, &wt.base).await.unwrap();
+        assert!(stat.contains("feature.txt") && !stat.contains("teammate.txt"), "{stat}");
+        // Once main has all of it, its whole work still shows.
+        git(Some(&folder), &["fetch", "-q", &wt.path.to_string_lossy(), "HEAD"]).await.unwrap();
+        git(Some(&folder), &["merge", "-q", "--ff-only", "FETCH_HEAD"]).await.unwrap();
+        git(Some(&wt.path), &["fetch", "-q", "origin"]).await.unwrap();
+        let (stat, _) = diff(&wt.path, &wt.base).await.unwrap();
+        assert!(stat.contains("feature.txt"), "{stat}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn merges_a_chat_into_the_project_folder() {
+        // Fast-forward into a folder that has main checked out; the chat's worktree is then removed.
+        let (dir, root, ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        let (msg, cleaned) = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        assert!(msg.contains("fast-forward"), "{msg}");
+        assert!(cleaned && !wt.path.exists());
+        assert_eq!(std::fs::read_to_string(folder.join("feature.txt")).unwrap(), "new\n");
+        assert!(git(Some(&folder), &["status", "--porcelain"]).await.unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+
+        // main moved on meanwhile, without conflicts: a merge commit, and main not checked out is updated too.
+        let (dir, root, ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        commit(&folder, "other.txt", "x\n").await;
+        git(Some(&folder), &["checkout", "-q", "-b", "elsewhere"]).await.unwrap();
+        let (msg, _) = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        assert!(msg.contains("merge commit"), "{msg}");
+        let files = git(Some(&folder), &["ls-tree", "--name-only", "main"]).await.unwrap();
+        assert!(files.contains("feature.txt") && files.contains("other.txt"), "{files}");
+        assert_eq!(git(Some(&folder), &["branch", "--show-current"]).await.unwrap(), "elsewhere", "the folder's checkout is left alone");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn refuses_conflicts_and_work_that_would_be_lost() {
+        let (dir, root, ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        // Uncommitted work in the chat.
+        std::fs::write(wt.path.join("draft.txt"), "wip").unwrap();
+        let r = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap_err();
+        assert!(!r.conflict && r.message.contains("aren't committed"), "{r:?}");
+        std::fs::remove_file(wt.path.join("draft.txt")).unwrap();
+        // A conflict: nothing changes anywhere.
+        commit(&folder, "feature.txt", "theirs\n").await;
+        let before = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
+        let r = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap_err();
+        assert!(r.conflict && r.message.contains("feature.txt"), "{r:?}");
+        assert_eq!(git(Some(&folder), &["rev-parse", "main"]).await.unwrap(), before);
+        assert!(wt.path.exists(), "the chat keeps its worktree");
+        assert!(!root.join("app-1234abcd").join(format!("merge-{}", wt.path.file_name().unwrap().to_string_lossy())).exists(), "no scratch worktree left");
+        // The folder has uncommitted changes on main: left alone.
+        git(Some(&folder), &["reset", "-q", "--hard", "HEAD~1"]).await.unwrap();
+        std::fs::write(folder.join("README.md"), "edited\n").unwrap();
+        let r = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap_err();
+        assert!(r.message.contains("uncommitted changes on main"), "{r:?}");
+        assert_eq!(std::fs::read_to_string(folder.join("README.md")).unwrap(), "edited\n");
+        // Nothing new on the branch.
+        git(Some(&folder), &["checkout", "-q", "--", "README.md"]).await.unwrap();
+        merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        let (_, root2, ws2, wt2) = (dir.clone(), root.clone(), ws.clone(), create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap());
+        let r = merge_branch(&root2, &wt2.path, &wt2.branch, &ws2).await.unwrap_err();
+        assert!(r.message.starts_with("Nothing to merge"), "{r:?}");
+        // Not a worktree of this worker, or on another branch.
+        assert!(merge_branch(&root, &folder, "main", &ws).await.is_err());
+        let r = merge_branch(&root, &wt2.path, "scraptron/dev/other", &ws).await.unwrap_err();
+        assert!(r.message.contains("not scraptron/dev/other"), "{r:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A stand-in `gh`: signed in, and `pr create` answers with an address (once; then "already exists").
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn opens_a_pull_request_with_a_fake_gh() {
+        let _env = GH_ENV.lock().await;
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, root, ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        // Not on GitHub yet.
+        let r = open_pull_request(&root, &wt.path, &wt.branch, &ws, "t", "b").await.unwrap_err();
+        assert!(r.message.contains("isn't on GitHub"), "{r:?}");
+        // On GitHub (pushes really go to a bare repo).
+        let remote = dir.join("remote.git");
+        git(None, &["init", "-q", "--bare", &remote.to_string_lossy()]).await.unwrap();
+        git(Some(&folder), &["remote", "add", "origin", "git@github.com:me/app.git"]).await.unwrap();
+        let repo = root.join("app-1234abcd/repo");
+        git(Some(&repo), &["remote", "add", "upstream", "git@github.com:me/app.git"]).await.unwrap();
+        git(Some(&repo), &["config", &format!("url.{}.insteadOf", remote.display()), "git@github.com:me/app.git"]).await.unwrap();
+        let fake = dir.join("gh");
+        let log = dir.join("gh.log");
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {log}\ncase \"$1 $2\" in\n  'auth status') exit 0 ;;\n  'pr create') if [ -f {done} ]; then echo 'a pull request for branch already exists' >&2; exit 1; fi; touch {done}; echo 'https://github.com/me/app/pull/7' ;;\n  'pr view') echo 'https://github.com/me/app/pull/7' ;;\n  *) exit 1 ;;\nesac\n",
+                log = log.display(),
+                done = dir.join("made").display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: the tests that set SCRAPTRON_GH hold GH_ENV.
+        unsafe { std::env::set_var("SCRAPTRON_GH", &fake) };
+        let url = open_pull_request(&root, &wt.path, &wt.branch, &ws, "-Add feature", "Body").await.unwrap();
+        assert_eq!(url, "https://github.com/me/app/pull/7");
+        assert!(git(Some(&remote), &["rev-parse", "--verify", &wt.branch]).await.is_ok(), "the branch was pushed");
+        let args = std::fs::read_to_string(&log).unwrap();
+        assert!(args.contains("--repo me/app") && args.contains("--base main") && args.contains("--title=-Add feature"), "{args}");
+        // Again: the open one is found.
+        assert_eq!(open_pull_request(&root, &wt.path, &wt.branch, &ws, "t", "b").await.unwrap(), "https://github.com/me/app/pull/7");
+        unsafe { std::env::remove_var("SCRAPTRON_GH") };
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn only_this_workers_worktrees() {
+        let root = Path::new("/h/workspaces");
+        let ok = |p: &str| clone_of(root, Path::new(p));
+        assert_eq!(ok("/h/workspaces/app-1/wt/0123abcd").unwrap(), (PathBuf::from("/h/workspaces/app-1/repo"), "0123abcd".into()));
+        for bad in ["/etc", "/h/workspaces/app/repo", "/h/workspaces/app/wt", "/h/workspaces/../wt/0123abcd", "/h/workspaces/app/wt/../../x", "/h/workspaces/app/wt/0123abcd/x", "/h/manager"] {
+            assert!(ok(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn github_slugs() {
+        assert_eq!(github_slug("git@github.com:me/myapp.git"), "me/myapp");
+        assert_eq!(github_slug("https://github.com/me/myapp"), "me/myapp");
+        assert_eq!(github_slug("https://gitlab.com/a/b.git"), "");
+        assert_eq!(github_slug(""), "");
+    }
+
+    #[tokio::test]
+    async fn checks_a_local_folder() {
+        let dir = std::env::temp_dir().join(format!("scraptron-repo-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.to_string_lossy().to_string();
+        let info = check_repo(&p, "main").await;
+        assert!(!info.ok && info.error.contains("not a git repository"), "{info:?}");
+        git(Some(&dir), &["init", "-q", "-b", "main"]).await.unwrap();
+        git(Some(&dir), &["-c", "user.email=a@b.c", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "x"]).await.unwrap();
+        let info = check_repo(&p, "main").await;
+        assert!(info.ok && info.local && info.branch_found && info.remote_url.is_empty(), "{info:?}");
+        git(Some(&dir), &["remote", "add", "origin", "git@github.com:me/app.git"]).await.unwrap();
+        let info = check_repo(&p, "dev").await;
+        assert_eq!(info.github, "me/app");
+        assert!(!info.branch_found);
+        assert!(!check_repo("/no/such/folder", "main").await.ok);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

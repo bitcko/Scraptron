@@ -1,0 +1,9 @@
+target/
+node_modules/
+web/dist/
+.env
+.DS_Store
+*.log
+/dist/
+deploy/ec2/.env
+.claude/settings.local.json

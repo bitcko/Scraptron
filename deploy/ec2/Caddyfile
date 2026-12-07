@@ -1,0 +1,13 @@
+# HTTPS for Scraptron. Caddy gets and renews a Let's Encrypt certificate for SCRAPTRON_DOMAIN by itself
+# (the DNS name must point at this server and ports 80 and 443 must be open).
+{$SCRAPTRON_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy scraptron:4780 {
+		# Live updates (server-sent events) must not wait in a buffer; WebSockets pass through as they are.
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}

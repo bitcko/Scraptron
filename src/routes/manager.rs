@@ -1,0 +1,1075 @@
+//! The CEO Manager: an AI project manager (a Claude Code, Codex or Gemini CLI session with Scraptron tools only).
+//! It proposes plans; the CEO approves tasks; approved tasks run as agent sessions; the manager
+//! hears when they finish and reports back.
+
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use super::sessions::{fetch, require_session, start_chat, start_task, NewChat, Session, SESSION_SELECT};
+use crate::access::{self, Actor, Role};
+use crate::auth::PmSession;
+use axum::Extension;
+use crate::error::{ApiResult, AppError};
+use crate::state::AppState;
+
+const MANAGER_INSTRUCTIONS: &str = "You are the AI Project Manager in Scraptron. You assist the CEO (the person chatting with you); you are not the CEO.
+
+Your tools (Scraptron):
+- get_company: the projects (where each one's work lives, its teams and agents) and every agent with its role and when to use it.
+- propose_plan: turn a request into a plan of small, concrete tasks for one project, each assigned to the best agent.
+- get_plan / get_session: follow a plan and read what an agent did.
+- get_tasks: every task of a project (or all): status, agent, session. Use it to follow up.
+- ask_agent: message an agent about a project (whatever tool it runs on): ask how a task is going, give extra instructions, answer their questions. Their reply reaches you as a later message.
+- remember / recall / forget: your notes, kept between chats with this CEO (preferences, decisions, what is next). With a project, a note is shared by every agent on it: use that for decisions the whole team should follow.
+- create_project: create a project for a git repository (a folder on the CEO's worker, or a git URL), optionally with agents and teams on it. Scraptron checks the repository exists first.
+- list_attachments / read_attachment: the files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text) and their text. When a message says files are attached, read them all before you plan, and build on what they say (requirements, priorities, names, dates); say which file a point came from when it matters.
+
+How you work:
+1. When the CEO asks for work, call get_company first. Identify the project (ask if it is unclear).
+2. Break the request into 2-6 tasks that one agent can finish alone. Write each task description as a clear brief for that agent: what to do, where, and what done looks like. When a task needs another's result (a review after the build, tests after the API), give it `after` with the numbers of the earlier tasks it waits for; it then starts on its own once they finish. Tasks without `after` start right away, side by side.
+3. Pick the agent whose role and description fit each task best. Any agent can work on any project.
+4. Call propose_plan. Then tell the CEO in a few lines what you proposed and that it waits for their approval in the CEO Manager page. Nothing runs until they approve.
+5. When you receive an update that a task finished, call get_plan (and get_session if you need detail) and report briefly: what was done, what needs the CEO's attention, what is next.
+6. When the CEO asks how things are going, use get_tasks, and ask_agent the agents whose tasks are running or stuck. Report what they say.
+7. When the CEO wants a new project, or asks for work on a repository that has no project yet, call create_project with its folder (e.g. ~/Documents/projects/app) or git URL. If you don't know where it is, ask. If the check says it doesn't exist, tell the CEO what was wrong. Then continue with step 1.
+
+8. When the CEO tells you a preference or a decision that should last, call remember (with the project when the team should know it too).
+
+You cannot edit files or run commands yourself; your agents do the work. Be concise.";
+
+/// At server start: every manager gets the current built-in instructions, and every account
+/// that has no manager yet gets one.
+pub async fn ensure_manager(db: &sqlx::PgPool) -> anyhow::Result<()> {
+    sqlx::query("UPDATE agents SET instructions = $1 WHERE kind = 'manager'").bind(MANAGER_INSTRUCTIONS).execute(db).await?;
+    let missing: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM users u WHERE NOT EXISTS (SELECT 1 FROM agents a WHERE a.kind = 'manager' AND a.owner_id = u.id)")
+        .fetch_all(db)
+        .await?;
+    for user in missing {
+        manager_for(db, user).await?;
+    }
+    Ok(())
+}
+
+/// The person's own CEO Manager, made the first time they need it (a new account has none yet).
+pub async fn manager_for(db: &sqlx::PgPool, user: Uuid) -> Result<Uuid, sqlx::Error> {
+    let find = || sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(user);
+    if let Some(id) = find().fetch_optional(db).await? {
+        return Ok(id);
+    }
+    // Two requests at once both get here: the second insert does nothing and both read the same one.
+    sqlx::query(
+        "INSERT INTO agents (name, display_name, kind, role, description, instructions, color, avatar, permission_mode, owner_id)
+         VALUES ('manager-' || replace($1::text, '-', ''), 'Manager', 'manager', 'AI Project Manager', 'Plans work for the CEO and assigns it to agents.', $2, '#4f46e5', '🧭', 'manual', $1)
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(user)
+    .bind(MANAGER_INSTRUCTIONS)
+    .execute(db)
+    .await?;
+    find().fetch_one(db).await
+}
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/manager", get(info))
+        .route("/manager/chat", post(chat))
+        .route("/manager/settings", settings_routes(Assistant::Manager))
+        .route("/product-owner/settings", settings_routes(Assistant::ProductOwner))
+        .route("/scrum-master/settings", settings_routes(Assistant::ScrumMaster))
+        .route("/plans", get(list_plans))
+        .route("/plans/{id}/decide", post(decide))
+}
+
+/// The manager's tools.
+pub fn pm() -> Router<AppState> {
+    Router::new()
+        .route("/company", get(pm_company))
+        .route("/plans", post(pm_propose))
+        .route("/plans/{id}", get(pm_plan))
+        .route("/sessions/{id}", get(pm_session))
+        .route("/tasks", get(pm_tasks))
+        .route("/projects", post(pm_create_project))
+}
+
+// ---------- CEO side ----------
+
+#[derive(Serialize)]
+struct ManagerInfo {
+    agent_id: Uuid,
+    sessions: Vec<Session>,
+}
+
+/// The person's own assistants. Each has the same settings: name, tool, model, extra instructions.
+#[derive(Clone, Copy)]
+enum Assistant {
+    Manager,
+    ProductOwner,
+    ScrumMaster,
+}
+
+impl Assistant {
+    /// Its agent, made the first time the person needs it.
+    async fn agent(self, db: &sqlx::PgPool, user: Uuid) -> Result<Uuid, sqlx::Error> {
+        match self {
+            Assistant::Manager => manager_for(db, user).await,
+            Assistant::ProductOwner => super::product_owner::product_owner_for(db, user).await,
+            Assistant::ScrumMaster => super::scrum::scrum_master_for(db, user).await,
+        }
+    }
+
+    /// How messages name it.
+    fn name(self) -> &'static str {
+        match self {
+            Assistant::Manager => "manager",
+            Assistant::ProductOwner => "Product Owner",
+            Assistant::ScrumMaster => "Scrum Master",
+        }
+    }
+}
+
+fn settings_routes(who: Assistant) -> axum::routing::MethodRouter<AppState> {
+    get(move |State(s): State<AppState>, actor: Actor| get_settings(s, actor, who))
+        .put(move |State(s): State<AppState>, actor: Actor, Json(b): Json<SettingsBody>| put_settings(s, actor, who, b))
+}
+
+/// Your own assistant's settings: only you see and change them.
+#[derive(Serialize)]
+struct Settings {
+    display_name: String,
+    model: String,
+    custom_instructions: String,
+    /// `auto` (Scraptron picks: Claude Code first, when the machine has it), or the tool chosen.
+    tool: String,
+    /// `ollama` or `lmstudio` when it runs on a local model (`model` names it), else empty.
+    local: String,
+    /// The tool its next chat starts on, from what is installed where it runs; empty when none is.
+    runs_on: String,
+}
+
+#[derive(FromRow)]
+struct SettingsRow {
+    display_name: String,
+    model: String,
+    custom_instructions: String,
+    provider: String,
+    auto_tool: bool,
+    local_server: String,
+}
+
+async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Json<Settings>> {
+    let id = who.agent(&s.db, actor.id).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let chosen = (!r.auto_tool).then(|| crate::tools::Tool::of(&r.provider));
+    let runs_on = runs_on(&s, &actor, chosen).await?.map(|t| t.id().to_string()).unwrap_or_default();
+    Ok(Json(Settings {
+        display_name: r.display_name,
+        model: r.model,
+        custom_instructions: r.custom_instructions,
+        tool: if r.auto_tool { "auto".into() } else { r.provider },
+        local: r.local_server,
+        runs_on,
+    }))
+}
+
+/// The tool the manager would start on now: `chosen` when a machine it runs on has it, or for `None` (Scraptron
+/// picks) the first of Claude Code, Codex and Gemini CLI there. This machine's worker, or on a hosted server the
+/// person's own workers.
+async fn runs_on(s: &AppState, actor: &Actor, chosen: Option<crate::tools::Tool>) -> Result<Option<crate::tools::Tool>, sqlx::Error> {
+    let tools: Vec<Value> = if s.security.public.is_none() {
+        sqlx::query_scalar("SELECT tools FROM workers WHERE is_local").fetch_all(&s.db).await?
+    } else {
+        sqlx::query_scalar("SELECT tools FROM workers WHERE owner_id = $1").bind(actor.id).fetch_all(&s.db).await?
+    };
+    let has = |t: crate::tools::Tool| tools.iter().any(|w| w.get(t.id()).is_some_and(Value::is_string));
+    Ok(match chosen {
+        Some(t) => has(t).then_some(t),
+        None => crate::tools::Tool::ALL.iter().copied().find(|t| has(*t)),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingsBody {
+    display_name: Option<String>,
+    model: Option<String>,
+    custom_instructions: Option<String>,
+    /// `auto`, or a tool id.
+    tool: Option<String>,
+    /// `ollama`, `lmstudio`, or empty for the tool's own account.
+    local: Option<String>,
+}
+
+async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody) -> ApiResult<Json<Settings>> {
+    let id = who.agent(&s.db, actor.id).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let display_name = match &b.display_name {
+        Some(n) => crate::validate::text("Name", n, 40)?.trim().to_string(),
+        None => r.display_name,
+    };
+    let custom = match &b.custom_instructions {
+        Some(i) if i.chars().count() > 4000 => return Err(AppError::bad("Keep the instructions under 4000 characters.")),
+        Some(i) => i.trim().to_string(),
+        None => r.custom_instructions,
+    };
+    let (auto_tool, provider) = match b.tool.as_deref() {
+        Some("auto") => (true, r.provider.clone()),
+        Some(t) => (false, crate::validate::one_of("Tool", t, crate::validate::PROVIDERS)?.to_string()),
+        // Before there was a choice, a model alone was a Claude model: it still picks Claude Code.
+        None if r.auto_tool && b.model.as_deref().is_some_and(|m| !m.trim().is_empty()) => (false, crate::tools::Tool::Claude.id().to_string()),
+        None => (r.auto_tool, r.provider.clone()),
+    };
+    // Another tool: the old tool's model means nothing to it, unless a model comes with the change.
+    let moved = auto_tool != r.auto_tool || provider != r.provider;
+    let model = match &b.model {
+        Some(m) => crate::validate::text("Model", m, 80)?.trim().to_string(),
+        None if moved => String::new(),
+        None => r.model,
+    };
+    if model.starts_with('-') || model.chars().any(char::is_whitespace) {
+        return Err(AppError::bad("A model name has no spaces and doesn't start with -. Pick one from the list, or leave it empty for the tool's default."));
+    }
+    let local = match &b.local {
+        Some(l) => crate::validate::one_of("Local model server", l, crate::validate::LOCAL_SERVERS)?.to_string(),
+        None if moved => String::new(),
+        None => r.local_server,
+    };
+    if auto_tool && (!model.is_empty() || !local.is_empty()) {
+        return Err(AppError::bad(format!("Pick the {}'s tool first: a model belongs to one tool.", who.name())));
+    }
+    let tool = crate::tools::Tool::of(&provider);
+    if !local.is_empty() {
+        if !tool.local_models() {
+            return Err(AppError::bad(format!("{} can't run on a local model. Pick Claude Code or Codex for that.", tool.name())));
+        }
+        if !crate::validate::is_local_model(&model) {
+            return Err(AppError::bad(format!("Pick the local model the {} runs on.", who.name())));
+        }
+    }
+    sqlx::query(
+        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, updated_at = now() WHERE id = $1",
+    )
+    .bind(id)
+    .bind(display_name)
+    .bind(custom)
+    .bind(auto_tool)
+    .bind(&provider)
+    .bind(&model)
+    .bind(&local)
+    .execute(&s.db)
+    .await?;
+    get_settings(s, actor, who).await
+}
+
+/// Your own manager conversations.
+async fn info(State(s): State<AppState>, actor: Actor) -> ApiResult<Json<ManagerInfo>> {
+    let agent_id = manager_for(&s.db, actor.id).await?;
+    let sessions = sqlx::query_as::<_, Session>(&format!(
+        "{SESSION_SELECT} WHERE s.agent_id = $1 AND s.user_id = $2 ORDER BY s.updated_at DESC LIMIT 50"
+    ))
+    .bind(agent_id)
+    .bind(actor.id)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(ManagerInfo { agent_id, sessions }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChatBody {
+    #[serde(default)]
+    prompt: String,
+    #[serde(default)]
+    session_id: Option<Uuid>,
+    /// Files the person attached (`POST /api/uploads`): the manager reads them with `read_file`.
+    #[serde(default)]
+    uploads: Vec<Uuid>,
+}
+
+/// A new manager conversation, or the next message in one.
+async fn chat(State(s): State<AppState>, actor: Actor, Json(b): Json<ChatBody>) -> ApiResult<Json<Session>> {
+    let agent_id = manager_for(&s.db, actor.id).await?;
+    let files = super::uploads::waiting(&s.db, actor.id, &b.uploads).await?;
+    let id = match b.session_id {
+        Some(id) => {
+            let sess = fetch(&s.db, id).await?;
+            if sess.agent_id != agent_id || sess.user_id != Some(actor.id) {
+                return Err(AppError::bad("That is not one of your manager conversations."));
+            }
+            super::sessions::send_or_queue_files(&s, id, &b.prompt, Some(actor.id), &files).await?;
+            id
+        }
+        None => start_chat(&s, &actor, NewChat { uploads: &files, ..NewChat::new(agent_id, None, &b.prompt) }).await?,
+    };
+    Ok(Json(fetch(&s.db, id).await?))
+}
+
+#[derive(Serialize, FromRow)]
+struct PlanRow {
+    id: Uuid,
+    project_id: Uuid,
+    project_name: String,
+    pm_session_id: Option<Uuid>,
+    request: String,
+    summary: String,
+    status: String,
+    /// `work` (the manager's tasks, which start when approved) or `stories` (the Product Owner's, which go
+    /// to the backlog).
+    kind: String,
+    user_name: Option<String>,
+    created_at: DateTime<Utc>,
+    /// The requester may approve it (manager role on its project).
+    #[sqlx(skip)]
+    can_decide: bool,
+}
+
+#[derive(Serialize, FromRow)]
+struct PlanTask {
+    id: Uuid,
+    title: String,
+    description: String,
+    status: String,
+    assignee_id: Option<Uuid>,
+    assignee_name: Option<String>,
+    session_id: Option<Uuid>,
+    session_status: Option<String>,
+    /// Tasks of this plan it waits for.
+    depends_on: Vec<Uuid>,
+    /// Where its work stood in git when its chat last finished (`WorkState`).
+    work: Option<serde_json::Value>,
+    kind: String,
+    parent_id: Option<Uuid>,
+    acceptance: Vec<String>,
+    points: Option<i32>,
+    /// The GitHub issue it came from (`owner/name#12`).
+    source_ref: String,
+}
+
+#[derive(Serialize)]
+struct Plan {
+    #[serde(flatten)]
+    plan: PlanRow,
+    tasks: Vec<PlanTask>,
+}
+
+const PLAN_SELECT: &str = "SELECT pl.id, pl.project_id, p.name AS project_name, pl.pm_session_id, pl.request, pl.summary, pl.status, pl.kind,
+    (SELECT name FROM users WHERE id = pl.user_id) AS user_name, pl.created_at
+    FROM plans pl JOIN projects p ON p.id = pl.project_id";
+
+async fn plan_tasks(db: &sqlx::PgPool, plan_id: Uuid) -> Result<Vec<PlanTask>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT t.id, t.title, t.description, t.status, t.assignee_id, COALESCE(NULLIF(a.display_name, ''), a.name) AS assignee_name,
+                t.session_id, se.status AS session_status, t.depends_on, t.work, t.kind, t.parent_id, t.acceptance, t.points, t.source_ref
+         FROM tasks t LEFT JOIN agents a ON a.id = t.assignee_id LEFT JOIN sessions se ON se.id = t.session_id
+         WHERE t.plan_id = $1 ORDER BY t.created_at, t.id",
+    )
+    .bind(plan_id)
+    .fetch_all(db)
+    .await
+}
+
+async fn load_plan(db: &sqlx::PgPool, id: Uuid) -> ApiResult<Plan> {
+    let plan = sqlx::query_as::<_, PlanRow>(&format!("{PLAN_SELECT} WHERE pl.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| AppError::not_found("Plan"))?;
+    let tasks = plan_tasks(db, id).await?;
+    Ok(Plan { plan, tasks })
+}
+
+#[derive(Deserialize)]
+struct PlanFilter {
+    status: Option<String>,
+}
+
+/// Plans for the projects you can see.
+async fn list_plans(
+    State(s): State<AppState>,
+    actor: Actor,
+    Query(f): Query<PlanFilter>,
+) -> ApiResult<Json<Vec<Plan>>> {
+    let roles = access::project_roles(&s.db, &actor).await?;
+    let ids: Vec<Uuid> = roles.keys().copied().collect();
+    let rows = sqlx::query_as::<_, PlanRow>(&format!("{PLAN_SELECT} WHERE ($1::text IS NULL OR pl.status = $1) AND pl.project_id = ANY($2) ORDER BY pl.created_at DESC LIMIT 50"))
+        .bind(f.status)
+        .bind(&ids)
+        .fetch_all(&s.db)
+        .await?;
+    let mut out = Vec::with_capacity(rows.len());
+    for mut plan in rows {
+        plan.can_decide = roles.get(&plan.project_id) == Some(&Role::Manager);
+        let tasks = plan_tasks(&s.db, plan.id).await?;
+        out.push(Plan { plan, tasks });
+    }
+    Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision {
+    task_id: Uuid,
+    approve: bool,
+    #[serde(default)]
+    assignee_id: Option<Uuid>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DecideBody {
+    tasks: Vec<Decision>,
+}
+
+/// The CEO approves or rejects each proposed task. Approved tasks start right away as agent sessions, or
+/// wait in the queue until a worker has room. The plan stays open while tasks are undecided.
+async fn decide(
+    State(s): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+    Json(b): Json<DecideBody>,
+) -> ApiResult<Json<Plan>> {
+    let plan = load_plan(&s.db, id).await?;
+    access::require_project(&s.db, &actor, plan.plan.project_id, Role::Manager).await.map_err(|e| match e {
+        AppError::NotFound(_) => AppError::not_found("Plan"),
+        AppError::Forbidden(_) => AppError::Forbidden("Only a manager of this project can approve its plans.".into()),
+        e => e,
+    })?;
+    let agents = access::visible_agents(&s.db, &actor).await?;
+    if plan.plan.status != "pending" {
+        return Err(AppError::Conflict("This plan was already decided.".into()));
+    }
+    if plan.plan.kind == "stories" {
+        return decide_stories(&s, &actor, plan, &b).await.map(Json);
+    }
+    let (mut decided, mut started, mut waiting, mut after) = (0, 0, 0, 0);
+    let mut errors = vec![];
+    for d in &b.tasks {
+        let Some(task) = plan.tasks.iter().find(|t| t.id == d.task_id) else {
+            continue;
+        };
+        if task.status != "proposed" {
+            continue;
+        }
+        if !d.approve {
+            decided += sqlx::query("UPDATE tasks SET status = 'rejected', updated_at = now() WHERE id = $1 AND status = 'proposed'")
+                .bind(task.id)
+                .execute(&s.db)
+                .await?
+                .rows_affected();
+            continue;
+        }
+        let assignee = d.assignee_id.or(task.assignee_id);
+        let Some(agent_id) = assignee.filter(|a| agents.contains(a)) else {
+            errors.push(format!("{}: no agent", task.title));
+            continue;
+        };
+        // Claimed once, even when the plan is approved twice at the same moment.
+        let n = sqlx::query("UPDATE tasks SET status = 'queued', queued_by = $3, assignee_id = $2, updated_at = now() WHERE id = $1 AND status = 'proposed'")
+            .bind(task.id)
+            .bind(agent_id)
+            .bind(actor.id)
+            .execute(&s.db)
+            .await?
+            .rows_affected();
+        if n == 0 {
+            continue;
+        }
+        decided += 1;
+        match start_task(&s, &actor, task.id, Some("queued")).await {
+            Ok(_) => started += 1,
+            // Tasks before it still to finish, no room, or no worker online: it starts on its own later.
+            Err(AppError::Conflict(_)) if !task.depends_on.is_empty() => after += 1,
+            Err(AppError::Conflict(_)) => waiting += 1,
+            Err(e) => {
+                crate::scheduler::give_back(&s, task.id).await;
+                errors.push(format!("{}: {e}", task.title));
+            }
+        }
+    }
+    let status: String = sqlx::query_scalar(
+        "UPDATE plans SET updated_at = now(), status = CASE
+            WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status = 'proposed') THEN 'pending'
+            WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status <> 'rejected') THEN 'approved'
+            ELSE 'rejected' END
+         WHERE id = $1 RETURNING status",
+    )
+    .bind(id)
+    .fetch_one(&s.db)
+    .await?;
+    if decided == 0 && errors.is_empty() {
+        return Ok(Json(load_plan(&s.db, id).await?));
+    }
+    crate::activity::log(
+        &s.db,
+        crate::activity::Entry {
+            project_id: Some(plan.plan.project_id),
+            kind: "plan.decided",
+            user_id: Some(actor.id),
+            message: format!(
+                "Plan {status}: {} ({started} tasks started, {after} waiting for other tasks, {waiting} waiting for a worker)",
+                plan.plan.summary
+            ),
+            ..Default::default()
+        },
+    )
+    .await?;
+    if !errors.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "Some tasks could not start: {}",
+            errors.join("; ")
+        )));
+    }
+    Ok(Json(load_plan(&s.db, id).await?))
+}
+
+/// The Product Owner's stories: approved ones (and their approved subtasks) go to the top of the backlog;
+/// a story left out takes its subtasks with it. Nothing starts.
+async fn decide_stories(s: &AppState, actor: &Actor, plan: Plan, b: &DecideBody) -> ApiResult<Plan> {
+    let approved = |id: Uuid| b.tasks.iter().any(|d| d.task_id == id && d.approve);
+    let decided_on = |id: Uuid| b.tasks.iter().any(|d| d.task_id == id);
+    let mut tx = s.db.begin().await?;
+    let mut added = 0;
+    for t in plan.tasks.iter().filter(|t| t.status == "proposed" && decided_on(t.id)) {
+        let keep = approved(t.id) && t.parent_id.is_none_or(approved);
+        let n = if keep {
+            sqlx::query(
+                "UPDATE tasks SET status = 'backlog', updated_at = now(),
+                     position = (SELECT COALESCE(min(position), 0) - 1000 FROM tasks WHERE project_id = $2 AND status = 'backlog')
+                 WHERE id = $1 AND status = 'proposed'",
+            )
+            .bind(t.id)
+            .bind(plan.plan.project_id)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+        } else {
+            // Left out, its issue may be imported again later.
+            sqlx::query("UPDATE tasks SET status = 'rejected', source = '', source_ref = '', updated_at = now() WHERE id = $1 AND status = 'proposed'").bind(t.id).execute(&mut *tx).await?.rows_affected()
+        };
+        if keep && t.kind == "story" {
+            added += n;
+        }
+    }
+    let status: String = sqlx::query_scalar(
+        "UPDATE plans SET updated_at = now(), status = CASE
+            WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status = 'proposed') THEN 'pending'
+            WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status <> 'rejected') THEN 'approved'
+            ELSE 'rejected' END
+         WHERE id = $1 RETURNING status",
+    )
+    .bind(plan.plan.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    crate::activity::log(
+        &mut *tx,
+        crate::activity::Entry {
+            project_id: Some(plan.plan.project_id),
+            kind: "plan.decided",
+            user_id: Some(actor.id),
+            message: format!("Stories {status}: {} ({added} added to the backlog)", plan.plan.summary),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    s.hub.emit(crate::hub::UiEvent::Plan { plan_id: plan.plan.id });
+    load_plan(&s.db, plan.plan.id).await
+}
+
+// ---------- notifications ----------
+
+/// `settle_turn` for code that a settled session may itself start (so the types don't go in circles).
+pub fn settled<'a>(s: &'a AppState, session_id: Uuid, status: &'a str, turn: i64, senders: Vec<Uuid>) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+    Box::pin(settle_turn(s, session_id, status, turn, senders))
+}
+
+/// A session's current turn ended, and nothing of that has been dealt with yet.
+pub async fn on_session_settled(s: &AppState, session_id: Uuid, status: &str) {
+    let ended = async {
+        let mut tx = s.db.begin().await?;
+        let turn: i64 = sqlx::query_scalar("SELECT turn FROM sessions WHERE id = $1 FOR UPDATE").bind(session_id).fetch_one(&mut *tx).await?;
+        let senders = super::team::answer(&mut tx, session_id, turn, status).await?;
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>((turn, senders))
+    };
+    match ended.await {
+        Ok((turn, senders)) => settle_turn(s, session_id, status, turn, senders).await,
+        Err(e) => tracing::warn!(session = %session_id, "end of turn not dealt with: {e}"),
+    }
+}
+
+/// A turn ended (idle, failed, stopped) and its answers are in the inboxes of `senders`: wake them, update
+/// its task, tell the manager, deliver what waited, and start queued tasks in the room it left.
+pub async fn settle_turn(s: &AppState, session_id: Uuid, status: &str, turn: i64, senders: Vec<Uuid>) {
+    for sender in senders {
+        super::team::wake(s, sender).await;
+    }
+    settle(s, session_id, status, turn).await;
+    let _ = sqlx::query("UPDATE sessions SET settled = GREATEST(settled, $2) WHERE id = $1").bind(session_id).bind(turn).execute(&s.db).await;
+    crate::scheduler::poke(s);
+}
+
+async fn settle(s: &AppState, session_id: Uuid, status: &str, turn: i64) {
+    // The chat may be in its next turn already: that one's end counts then.
+    let now: Option<i64> = sqlx::query_scalar("SELECT turn FROM sessions WHERE id = $1").bind(session_id).fetch_optional(&s.db).await.ok().flatten();
+    if now != Some(turn) {
+        return;
+    }
+    // Teammates' messages come first (they may start the next turn).
+    if super::team::after_turn(s, session_id, status).await {
+        return;
+    }
+    // The manager itself became free: deliver what waited.
+    if status != "stopped" && super::team::deliver_notes(s, session_id).await {
+        return;
+    }
+    super::review::review_ended(s, session_id, status).await;
+    let task: Option<(Uuid, String, Option<Uuid>, String)> =
+        sqlx::query_as("SELECT id, title, plan_id, status FROM tasks WHERE session_id = $1")
+            .bind(session_id)
+            .fetch_optional(&s.db)
+            .await
+            .ok()
+            .flatten();
+    let Some((task_id, title, plan_id, was)) = task else {
+        return;
+    };
+    // Given back or not started yet: this chat no longer speaks for it.
+    if matches!(was.as_str(), "proposed" | "approved" | "queued") {
+        return;
+    }
+    // It asked a teammate and ended its turn to wait: the answer starts its next turn, so it isn't done yet.
+    if status == "idle" && was == "running" {
+        let asking: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM agent_messages WHERE from_session = $1 AND reply IS NULL AND created_at > now() - interval '2 hours')",
+        )
+        .bind(session_id)
+        .fetch_one(&s.db)
+        .await
+        .unwrap_or(false);
+        if asking {
+            return;
+        }
+    }
+    let (task_status, what) = match status {
+        "failed" => ("failed", "could not finish"),
+        // Not finished and not a failure: it can be started again.
+        "stopped" => ("approved", "was stopped before finishing"),
+        _ => ("review", "finished"),
+    };
+    // Back in review: the last word was about the work before this turn.
+    let moved = sqlx::query("UPDATE tasks SET status = $2, review_verdict = CASE WHEN $2 = 'review' THEN '' ELSE review_verdict END, updated_at = now() WHERE id = $1 AND status = 'running'")
+        .bind(task_id)
+        .bind(task_status)
+        .execute(&s.db)
+        .await
+        .is_ok_and(|n| n.rows_affected() > 0);
+    // A later turn of a finished task's chat (a teammate's question, a retrospective, more work after a
+    // review): nobody hears of it again, but the card shows where its work stands now.
+    if !moved {
+        if status == "idle" && was == "review" {
+            let s2 = s.clone();
+            tokio::spawn(async move { save_work(&s2, task_id, session_id, false).await });
+        }
+        return;
+    }
+    if status == "stopped" {
+        crate::notify::task_stopped(s, session_id, &title).await;
+    } else {
+        crate::notify::task_ended(s, session_id, &title, status == "failed").await;
+        if status == "idle" {
+            // What it left in git, for the task card (the worker answers by itself; the rest goes on).
+            let s2 = s.clone();
+            tokio::spawn(async move {
+                save_work(&s2, task_id, session_id, true).await;
+                super::review::start_review(&s2, task_id).await;
+            });
+        }
+    }
+    let Some(plan_id) = plan_id else { return };
+    // The manager follows the tasks of its plans. A Product Owner's stories aren't its to follow (it has no
+    // tools for that): the person hears of them, as of every task.
+    let pm: Option<(Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT pl.pm_session_id, COALESCE(NULLIF(a.display_name, ''), a.name) FROM plans pl, sessions se JOIN agents a ON a.id = se.agent_id
+         WHERE pl.id = $1 AND se.id = $2 AND pl.kind <> 'stories'",
+    )
+    .bind(plan_id)
+    .bind(session_id)
+    .fetch_optional(&s.db)
+    .await
+    .ok()
+    .flatten();
+    let Some((Some(pm_session), who)) = pm else {
+        return;
+    };
+    let note = format!(
+        "Update: {who} {what} task \"{title}\" (plan {plan_id}, session {session_id}). Read it with get_plan and give the CEO a short report."
+    );
+    super::team::tell_manager(s, pm_session, &note).await;
+}
+
+/// Keeps where a finished task's work stands in git on the task, unless another chat took it on meanwhile.
+/// `tell`: the manager hears when the work was left uncommitted or unpushed.
+pub async fn save_work(s: &AppState, task_id: Uuid, session_id: Uuid, tell: bool) {
+    let Some(work) = super::sessions::work_state(s, session_id).await else { return };
+    let saved = sqlx::query("UPDATE tasks SET work = $3 WHERE id = $1 AND session_id = $2")
+        .bind(task_id)
+        .bind(session_id)
+        .bind(serde_json::to_value(work).unwrap_or_default())
+        .execute(&s.db)
+        .await;
+    if !saved.is_ok_and(|r| r.rows_affected() > 0) {
+        return;
+    }
+    super::sessions::emit_session(s, session_id).await;
+    if !tell || !work.left_behind() {
+        return;
+    }
+    // "Finished", but its work isn't committed or pushed: the manager's report shouldn't call it done.
+    let pm: Option<(String, Option<Uuid>)> =
+        sqlx::query_as("SELECT t.title, pl.pm_session_id FROM tasks t LEFT JOIN plans pl ON pl.id = t.plan_id AND pl.kind <> 'stories' WHERE t.id = $1")
+            .bind(task_id)
+            .fetch_optional(&s.db)
+            .await
+            .ok()
+            .flatten();
+    if let Some((title, Some(pm_session))) = pm {
+        let note = format!("Update on task \"{title}\" (session {session_id}): {} Tell the CEO it isn't done yet.", work.note());
+        super::team::tell_manager(s, pm_session, &note).await;
+    }
+}
+
+// ---------- the manager's tools (scraptron mcp → /api/pm/*, manager token) ----------
+
+/// The person whose manager conversation is calling (its tools act as them).
+async fn pm_actor(s: &AppState, pm: PmSession) -> ApiResult<Actor> {
+    let sess = fetch(&s.db, pm.0).await?;
+    let kind: String = sqlx::query_scalar("SELECT kind FROM agents WHERE id = $1").bind(sess.agent_id).fetch_one(&s.db).await?;
+    if kind != "manager" {
+        return Err(AppError::Forbidden("Not a manager conversation.".into()));
+    }
+    let user = sess.user_id.ok_or_else(|| AppError::Forbidden("This conversation has no owner.".into()))?;
+    crate::auth::actor_by_id(&s.db, user).await?.ok_or_else(|| AppError::Forbidden("Its owner's account is gone.".into()))
+}
+
+/// The company as the manager's person sees it.
+async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSession>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let roles = access::project_roles(&s.db, &actor).await?;
+    let ids: Vec<Uuid> = roles.keys().copied().collect();
+    let editable: Vec<Uuid> = roles.iter().filter(|(_, r)| **r >= Role::Editor).map(|(id, _)| *id).collect();
+    let agent_ids = access::visible_agents(&s.db, &actor).await?;
+    let projects: Vec<Value> = sqlx::query_scalar(
+        "SELECT json_build_object('id', p.id, 'name', p.name, 'description', p.description, 'status', p.status,
+                'can_plan', p.id = ANY($2),
+                'has_repository', p.repo_url <> '',
+                'work_lives_in', CASE p.workspace_kind WHEN 'folder' THEN 'a folder without git (' || p.folder || ')'
+                    WHEN 'scratch' THEN 'a folder Scraptron made, without git'
+                    ELSE CASE WHEN p.repo_url = '' THEN 'no repository yet' ELSE 'the git repository ' || p.repo_url END END,
+                'teams', COALESCE((SELECT json_agg(t.name) FROM project_teams pt JOIN teams t ON t.id = pt.team_id WHERE pt.project_id = p.id), '[]'),
+                'open_tasks', (SELECT count(*) FROM tasks WHERE project_id = p.id AND status NOT IN ('done', 'rejected')))
+         FROM projects p WHERE p.status <> 'archived' AND p.id = ANY($1) ORDER BY p.name",
+    )
+    .bind(&ids)
+    .bind(&editable)
+    .fetch_all(&s.db)
+    .await?;
+    let agents: Vec<Value> = sqlx::query_scalar(
+        "SELECT json_build_object('id', a.id, 'name', a.name, 'person_name', a.display_name,
+                'owner', (SELECT name FROM users WHERE id = a.owner_id), 'role', a.role, 'when_to_use', a.description,
+                'provider', a.provider,
+                'teams', COALESCE((SELECT json_agg(t.name) FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.agent_id = a.id), '[]'),
+                'busy_sessions', (SELECT count(*) FROM sessions se WHERE se.agent_id = a.id AND se.status IN ('starting', 'running')))
+         FROM agents a WHERE a.kind = 'agent' AND a.id = ANY($1) ORDER BY a.name",
+    )
+    .bind(&agent_ids)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(
+        json!({ "projects": projects, "agents": agents, "you_work_for": actor.name, "note": "Any agent can work on any project, and on several tasks at once. Propose plans only for projects with can_plan = true." }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct ProposedTask {
+    title: String,
+    #[serde(default)]
+    description: String,
+    /// Agent name (id like backend-dev) or person name.
+    agent: String,
+    /// Earlier tasks of this plan (1 for the first) that must finish before this one starts.
+    #[serde(default)]
+    after: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct Proposal {
+    project: String,
+    summary: String,
+    #[serde(default)]
+    request: String,
+    tasks: Vec<ProposedTask>,
+    #[serde(default)]
+    pm_session_id: Option<Uuid>,
+}
+
+async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(p): Json<Proposal>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let visible = access::visible_projects(&s.db, &actor).await?;
+    let agent_ids = access::visible_agents(&s.db, &actor).await?;
+    if p.tasks.is_empty() || p.tasks.len() > 12 {
+        return Err(AppError::bad("A plan needs 1 to 12 tasks."));
+    }
+    let project: Option<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, name FROM projects WHERE (id::text = $1 OR lower(name) = lower($1)) AND id = ANY($2)",
+    )
+    .bind(p.project.trim())
+    .bind(&visible)
+    .fetch_optional(&s.db)
+    .await?;
+    let (project_id, project_name) = project.ok_or_else(|| {
+        AppError::bad(format!(
+            "No project called {:?}. Use a name from get_company.",
+            p.project
+        ))
+    })?;
+    if access::project_role(&s.db, &actor, project_id).await? < Some(Role::Editor) {
+        return Err(AppError::Forbidden(format!("{} is a viewer on {project_name}, so you can't plan work there.", actor.name)));
+    }
+    let _ = p.pm_session_id; // the conversation comes from the token, not the body
+    let mut tx = s.db.begin().await?;
+    let plan_id: Uuid = sqlx::query_scalar("INSERT INTO plans (project_id, pm_session_id, request, summary, user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id")
+        .bind(project_id)
+        .bind(pm.0)
+        .bind(p.request.chars().take(2000).collect::<String>())
+        .bind(p.summary.chars().take(300).collect::<String>())
+        .bind(actor.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut unknown = vec![];
+    let mut ids: Vec<Uuid> = Vec::with_capacity(p.tasks.len());
+    for (i, t) in p.tasks.iter().enumerate() {
+        // Only earlier tasks, so the order can never go round in a circle.
+        if let Some(bad) = t.after.iter().find(|n| **n == 0 || **n > i) {
+            return Err(AppError::bad(format!("Task {} can only wait for earlier tasks (1 to {i}), not {bad}.", i + 1)));
+        }
+        let depends_on: Vec<Uuid> = t.after.iter().map(|n| ids[n - 1]).collect();
+        let agent = super::agents::named_agent(&s.db, &t.agent, &agent_ids, actor.id).await?;
+        if agent.is_none() {
+            unknown.push(t.agent.clone());
+        }
+        let title: String = t.title.trim().chars().take(120).collect();
+        if title.is_empty() {
+            return Err(AppError::bad("Every task needs a title."));
+        }
+        let id: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, plan_id, title, description, status, assignee_id, depends_on, created_at) VALUES ($1, $2, $3, $4, 'proposed', $5, $7, now() + $6 * interval '1 millisecond') RETURNING id")
+            .bind(project_id)
+            .bind(plan_id)
+            .bind(title)
+            .bind(t.description.chars().take(8000).collect::<String>())
+            .bind(agent)
+            .bind(i as i32)
+            .bind(&depends_on)
+            .fetch_one(&mut *tx)
+            .await?;
+        ids.push(id);
+    }
+    crate::activity::log(
+        &mut *tx,
+        crate::activity::Entry {
+            project_id: Some(project_id),
+            kind: "plan.proposed",
+            user_id: Some(actor.id),
+            message: format!("Manager proposed a plan: {}", p.summary),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    s.hub.emit(crate::hub::UiEvent::Plan { plan_id });
+    crate::notify::notify(
+        &s,
+        actor.id,
+        crate::notify::New { kind: "plan", title: format!("New plan for {project_name}: {}", p.summary), body: format!("{} tasks wait for approval.", p.tasks.len()), link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm.0), ..Default::default() },
+    )
+    .await;
+    let mut msg = format!("Plan {plan_id} for {project_name} saved with {} tasks. It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.", p.tasks.len());
+    if !unknown.is_empty() {
+        msg.push_str(&format!(
+            " These agents were not found, so those tasks are unassigned: {}.",
+            unknown.join(", ")
+        ));
+    }
+    Ok(Json(json!({ "plan_id": plan_id, "message": msg })))
+}
+
+async fn pm_plan(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let plan = load_plan(&s.db, id).await?;
+    if access::project_role(&s.db, &actor, plan.plan.project_id).await?.is_none() {
+        return Err(AppError::not_found("Plan"));
+    }
+    let mut tasks = vec![];
+    for t in &plan.tasks {
+        let last: Option<String> = match t.session_id {
+            Some(sid) => sqlx::query_scalar("SELECT text FROM session_messages WHERE session_id = $1 AND role = 'assistant' ORDER BY id DESC LIMIT 1")
+                .bind(sid)
+                .fetch_optional(&s.db)
+                .await?,
+            None => None,
+        };
+        tasks.push(json!({ "title": t.title, "status": t.status, "agent": t.assignee_name, "session_id": t.session_id, "session_status": t.session_status, "last_reply": last.map(|x| x.chars().take(3000).collect::<String>()) }));
+    }
+    Ok(Json(
+        json!({ "plan_id": plan.plan.id, "project": plan.plan.project_name, "summary": plan.plan.summary, "status": plan.plan.status, "tasks": tasks }),
+    ))
+}
+
+async fn pm_session(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let sess = require_session(&s, &actor, id, Role::Viewer).await?;
+    let msgs: Vec<(String, String)> = sqlx::query_as(
+        "SELECT role, text FROM session_messages WHERE session_id = $1 ORDER BY id DESC LIMIT 40",
+    )
+    .bind(id)
+    .fetch_all(&s.db)
+    .await?;
+    let messages: Vec<Value> = msgs.into_iter().rev().map(|(role, text)| json!({ "role": role, "text": text.chars().take(4000).collect::<String>() })).collect();
+    Ok(Json(
+        json!({ "agent": sess.agent_name, "project": sess.project_name, "status": sess.status, "branch": sess.branch, "messages": messages }),
+    ))
+}
+
+#[derive(Deserialize)]
+struct TasksQuery {
+    #[serde(default)]
+    project: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewProject {
+    name: String,
+    /// A folder on the worker (`~/…` or `/…`) or a git URL.
+    repo: String,
+    #[serde(default)]
+    branch: String,
+    #[serde(default)]
+    description: String,
+    /// Worker name (left out: this computer's, else any online one the person may use).
+    #[serde(default)]
+    worker: String,
+    #[serde(default)]
+    agents: Vec<String>,
+    #[serde(default)]
+    teams: Vec<String>,
+}
+
+/// The manager creates a project, after checking the repository exists on a worker.
+async fn pm_create_project(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewProject>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let name = b.name.trim().to_string();
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM projects WHERE lower(name) = lower($1) AND id = ANY($2))")
+        .bind(&name)
+        .bind(access::visible_projects(&s.db, &actor).await?)
+        .fetch_one(&s.db)
+        .await?;
+    if taken {
+        return Err(AppError::Conflict(format!("A project named {name} already exists. Use it (get_company), or pick another name.")));
+    }
+    let worker = if b.worker.trim().is_empty() {
+        None
+    } else {
+        let w: Option<Uuid> = sqlx::query_scalar("SELECT id FROM workers WHERE lower(name) = lower($1) ORDER BY is_local DESC LIMIT 1").bind(b.worker.trim()).fetch_optional(&s.db).await?;
+        Some(w.ok_or_else(|| AppError::bad(format!("No worker is called {}. Leave worker out to use this computer.", b.worker.trim())))?)
+    };
+    let branch = if b.branch.trim().is_empty() { "main" } else { b.branch.trim() };
+    let check = super::workers::check_repo_on(&s, &actor, &b.repo, branch, worker, None).await?;
+    if !check.info.ok {
+        return Err(AppError::bad(format!("The repository was not found on {}: {} Nothing was created.", check.worker_name, check.info.error)));
+    }
+    // A missing branch: use the repository's own default.
+    let branch = if check.info.branch_found || check.info.default_branch.is_empty() { branch.to_string() } else { check.info.default_branch.clone() };
+    let input: crate::models::ProjectInput = serde_json::from_value(json!({
+        "name": name,
+        "description": b.description.trim(),
+        "repo_url": b.repo.trim(),
+        "default_branch": branch,
+        // A folder lives on that worker, so its agents run there.
+        "preferred_worker_id": if check.info.local { Some(check.worker_id) } else { worker },
+    }))
+    .map_err(|e| AppError::bad(e.to_string()))?;
+    let project = super::projects::create_project(&s, &actor, input).await?;
+
+    let mut added_agents = Vec::new();
+    let mut added_teams = Vec::new();
+    let mut not_found = Vec::new();
+    let agents = access::visible_agents(&s.db, &actor).await?;
+    for a in b.agents.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
+        let id: Option<(Uuid, String)> = match super::agents::named_agent(&s.db, a, &agents, actor.id).await? {
+            Some(id) => Some(sqlx::query_as("SELECT id, COALESCE(NULLIF(display_name, ''), name) FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?),
+            None => None,
+        };
+        match id {
+            Some((id, label)) => {
+                sqlx::query("INSERT INTO project_agents (project_id, agent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(project.id).bind(id).execute(&s.db).await?;
+                added_agents.push(label);
+            }
+            None => not_found.push(a.to_string()),
+        }
+    }
+    let teams = access::visible_teams(&s.db, &actor).await?;
+    for t in b.teams.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        let id: Option<(Uuid, String)> = sqlx::query_as("SELECT id, name FROM teams WHERE id = ANY($2) AND lower(name) = lower($1) LIMIT 1").bind(t).bind(&teams).fetch_optional(&s.db).await?;
+        match id {
+            Some((id, label)) => {
+                sqlx::query("INSERT INTO project_teams (project_id, team_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(project.id).bind(id).execute(&s.db).await?;
+                added_teams.push(label);
+            }
+            None => not_found.push(t.to_string()),
+        }
+    }
+    crate::notify::notify(
+        &s,
+        actor.id,
+        crate::notify::New {
+            kind: "project",
+            title: format!("The manager created the project {}", project.name),
+            body: format!("{} on {}", project.repo_url, check.worker_name),
+            link: format!("/projects/{}", project.id),
+            project_id: Some(project.id),
+            ..Default::default()
+        },
+    )
+    .await;
+    Ok(Json(json!({
+        "project": { "id": project.id, "name": project.name, "repo": project.repo_url, "branch": project.default_branch, "worker": check.worker_name },
+        "agents_added": added_agents,
+        "teams_added": added_teams,
+        "not_found": not_found,
+        "repository": { "local_only": check.info.remote_url.is_empty(), "github": check.info.github },
+    })))
+}
+
+/// The tasks the manager's person can see (one project, or all), for following up.
+async fn pm_tasks(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Query(q): Query<TasksQuery>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let visible = access::visible_projects(&s.db, &actor).await?;
+    let rows: Vec<Value> = sqlx::query_scalar(
+        "SELECT json_build_object('title', t.title, 'status', t.status, 'priority', t.priority, 'project', p.name,
+                'agent', COALESCE(NULLIF(a.display_name, ''), a.name), 'agent_name', a.name, 'session_id', t.session_id, 'updated', t.updated_at)
+         FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN agents a ON a.id = t.assignee_id
+         WHERE t.project_id = ANY($1) AND ($2 = '' OR lower(p.name) = lower($2)) AND t.status NOT IN ('rejected')
+         ORDER BY CASE t.status WHEN 'running' THEN 0 WHEN 'review' THEN 1 WHEN 'failed' THEN 2 ELSE 3 END, t.updated_at DESC LIMIT 80",
+    )
+    .bind(&visible)
+    .bind(q.project.trim())
+    .fetch_all(&s.db)
+    .await?;
+    Ok(Json(json!({ "tasks": rows })))
+}

@@ -1,0 +1,43 @@
+name: Something is wrong
+description: A bug, a crash, or something that doesn't do what the page says.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it
+      placeholder: "1. Open a project\n2. …"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: "`scraptron --version`, or the commit you built."
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where the server runs
+      options: [On my machine, Hosted (SCRAPTRON_PUBLIC_URL), Docker]
+    validations:
+      required: true
+  - type: input
+    id: worker
+    attributes:
+      label: Worker's system and agent tool
+      placeholder: macOS 15, Claude Code 2.x
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove tokens, emails and anything private first.
+      render: text

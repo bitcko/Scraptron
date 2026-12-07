@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="544" viewBox="0 0 1100 544" role="img"><title>Scraptron logo concept comparison</title><rect width="1100" height="544" fill="#F3F1EC"/><g fill="#2B2F36" font-family="sans-serif"><text x="48" y="64" font-size="36" font-weight="bold">Scraptron logo concepts</text><text x="48" y="102" font-size="17">Four directions at display size, 28 px and 16 px</text></g><g transform="translate(48 142)"><rect width="240" height="268" rx="8" fill="#C9CED6"/><g transform="translate(52 29) scale(2.125)"><defs><mask id="bot-cut-29"><rect width="64" height="64" fill="white"/>
+    <path d="m20 28 5 2 2 5-3 5h-6l-3-5 2-5z M35 45l-5 4h-9v-4z" fill="black"/></mask></defs>
+    <path d="M28 20v-8l6-6m-7 0 1 6 6 1 4-4" fill="none" stroke="#2F8F83" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M8 24l24-6 20 5 5 28-8 6H13l-6-8z" fill="#C4561C" mask="url(#bot-cut-29)"/>
+    <circle cx="42" cy="34" r="6" fill="#2F8F83"/></g><g transform="translate(85 183) scale(0.4375)"><defs><mask id="bot-cut-183"><rect width="64" height="64" fill="white"/>
+    <path d="m20 28 5 2 2 5-3 5h-6l-3-5 2-5z M35 45l-5 4h-9v-4z" fill="black"/></mask></defs>
+    <path d="M28 20v-8l6-6m-7 0 1 6 6 1 4-4" fill="none" stroke="#2F8F83" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M8 24l24-6 20 5 5 28-8 6H13l-6-8z" fill="#C4561C" mask="url(#bot-cut-183)"/>
+    <circle cx="42" cy="34" r="6" fill="#2F8F83"/></g><g transform="translate(140 189) scale(0.25)"><defs><mask id="bot-cut-189"><rect width="64" height="64" fill="white"/>
+    <path d="m20 28 5 2 2 5-3 5h-6l-3-5 2-5z M35 45l-5 4h-9v-4z" fill="black"/></mask></defs>
+    <path d="M28 20v-8l6-6m-7 0 1 6 6 1 4-4" fill="none" stroke="#2F8F83" stroke-width="4" stroke-linejoin="round"/>
+    <path d="M8 24l24-6 20 5 5 28-8 6H13l-6-8z" fill="#C4561C" mask="url(#bot-cut-189)"/>
+    <circle cx="42" cy="34" r="6" fill="#2F8F83"/></g><text x="120" y="242" text-anchor="middle" fill="#2B2F36" font-family="sans-serif" font-size="18" font-weight="bold">Scrap-bot head</text></g><g transform="translate(302 142)"><rect width="240" height="268" rx="8" fill="#C9CED6"/><g transform="translate(52 29) scale(2.125)"><path d="M40 26H23a7 7 0 0 0 0 14h17a7 7 0 0 1 0 14H22" fill="none" stroke="#C4561C" stroke-width="8"/>
+    <path d="M36 26h8M18 54h8" stroke="#2F8F83" stroke-width="8"/>
+    <path d="M14 9h3V6h4v3h3v4h-3v3h-4v-3h-3zm17 1 4-4 5 5-4 4-3-2-3 3-2-2 3-3zm15-3h10v3h-5l5 4v3H46v-3h5l-5-4z" fill="#2B2F36"/></g><g transform="translate(85 183) scale(0.4375)"><path d="M40 26H23a7 7 0 0 0 0 14h17a7 7 0 0 1 0 14H22" fill="none" stroke="#C4561C" stroke-width="8"/>
+    <path d="M36 26h8M18 54h8" stroke="#2F8F83" stroke-width="8"/>
+    <path d="M14 9h3V6h4v3h3v4h-3v3h-4v-3h-3zm17 1 4-4 5 5-4 4-3-2-3 3-2-2 3-3zm15-3h10v3h-5l5 4v3H46v-3h5l-5-4z" fill="#2B2F36"/></g><g transform="translate(140 189) scale(0.25)"><path d="M40 26H23a7 7 0 0 0 0 14h17a7 7 0 0 1 0 14H22" fill="none" stroke="#C4561C" stroke-width="8"/>
+    <path d="M36 26h8M18 54h8" stroke="#2F8F83" stroke-width="8"/>
+    <path d="M14 9h3V6h4v3h3v4h-3v3h-4v-3h-3zm17 1 4-4 5 5-4 4-3-2-3 3-2-2 3-3zm15-3h10v3h-5l5 4v3H46v-3h5l-5-4z" fill="#2B2F36"/></g><text x="120" y="242" text-anchor="middle" fill="#2B2F36" font-family="sans-serif" font-size="18" font-weight="bold">Magnet S</text></g><g transform="translate(556 142)"><rect width="240" height="268" rx="8" fill="#C9CED6"/><g transform="translate(52 29) scale(2.125)"><defs><mask id="s-cut-29"><rect width="64" height="64" fill="white"/>
+    <path d="M37 22H26a5 5 0 0 0 0 10h6a5 5 0 0 1 0 10H21" fill="none" stroke="black" stroke-width="6" stroke-linecap="square"/></mask></defs>
+    <path d="M16 9H42L55 32 42 55H16L3 32Z" fill="#C4561C" mask="url(#s-cut-29)"/>
+    <path d="M49 42h8" stroke="#2F8F83" stroke-width="5"/>
+    <circle cx="57" cy="42" r="4" fill="#2F8F83"/></g><g transform="translate(85 183) scale(0.4375)"><defs><mask id="s-cut-183"><rect width="64" height="64" fill="white"/>
+    <path d="M37 22H26a5 5 0 0 0 0 10h6a5 5 0 0 1 0 10H21" fill="none" stroke="black" stroke-width="6" stroke-linecap="square"/></mask></defs>
+    <path d="M16 9H42L55 32 42 55H16L3 32Z" fill="#C4561C" mask="url(#s-cut-183)"/>
+    <path d="M49 42h8" stroke="#2F8F83" stroke-width="5"/>
+    <circle cx="57" cy="42" r="4" fill="#2F8F83"/></g><g transform="translate(140 189) scale(0.25)"><defs><mask id="s-cut-189"><rect width="64" height="64" fill="white"/>
+    <path d="M37 22H26a5 5 0 0 0 0 10h6a5 5 0 0 1 0 10H21" fill="none" stroke="black" stroke-width="6" stroke-linecap="square"/></mask></defs>
+    <path d="M16 9H42L55 32 42 55H16L3 32Z" fill="#C4561C" mask="url(#s-cut-189)"/>
+    <path d="M49 42h8" stroke="#2F8F83" stroke-width="5"/>
+    <circle cx="57" cy="42" r="4" fill="#2F8F83"/></g><text x="120" y="242" text-anchor="middle" fill="#2B2F36" font-family="sans-serif" font-size="18" font-weight="bold">Hex nut</text></g><g transform="translate(810 142)"><rect width="240" height="268" rx="8" fill="#C9CED6"/><g transform="translate(52 29) scale(2.125)"><path d="M8 53V15l7-7h39v6H16l-2 2v37z M44 13h4v9l6 5v7l-5 4-3-4 4-3v-2l-4-3-4 3v2l4 3-3 4-5-4v-7l6-5z" fill="#2B2F36"/>
+    <path d="M20 46h14v-6h12v6h10v8H20z" fill="#C4561C"/>
+    <path d="m47 36 8-3 3 7-8 3z" fill="#2F8F83"/></g><g transform="translate(85 183) scale(0.4375)"><path d="M8 53V15l7-7h39v6H16l-2 2v37z M44 13h4v9l6 5v7l-5 4-3-4 4-3v-2l-4-3-4 3v2l4 3-3 4-5-4v-7l6-5z" fill="#2B2F36"/>
+    <path d="M20 46h14v-6h12v6h10v8H20z" fill="#C4561C"/>
+    <path d="m47 36 8-3 3 7-8 3z" fill="#2F8F83"/></g><g transform="translate(140 189) scale(0.25)"><path d="M8 53V15l7-7h39v6H16l-2 2v37z M44 13h4v9l6 5v7l-5 4-3-4 4-3v-2l-4-3-4 3v2l4 3-3 4-5-4v-7l6-5z" fill="#2B2F36"/>
+    <path d="M20 46h14v-6h12v6h10v8H20z" fill="#C4561C"/>
+    <path d="m47 36 8-3 3 7-8 3z" fill="#2F8F83"/></g><text x="120" y="242" text-anchor="middle" fill="#2B2F36" font-family="sans-serif" font-size="18" font-weight="bold">Crane and pile</text></g><text x="48" y="470" fill="#2B2F36" font-family="sans-serif" font-size="18">Selected mark   /   Hex nut with a cutout S and one circuit trace</text></svg>

@@ -1,0 +1,49 @@
+# Add a second machine
+
+Any Mac, Linux machine or Windows PC can run agents for you. It connects out to your server; nothing else is opened on it.
+
+::video second-machine | Adding a second machine and running an agent there
+
+## 1. Let machines connect
+
+**Workers → Other machines → Turn on.** A second listener starts (default `0.0.0.0:4781`) that serves only the worker connection, the installers and the `scraptron` file. The app and API stay on `127.0.0.1`.
+
+> **Tip:** to keep it inside a VPN, set its address to the VPN's, for example Tailscale's `100.x.y.z:4781`.
+
+On a [hosted server](/docs/running/hosting) this step isn't needed: machines connect to its public address over `wss://`.
+
+## 2. Add the machine
+
+**Add a machine:** a name and how many agents it may run at once. Pick its system, and copy the line the dialog shows. The token in it is shown once.
+
+On macOS or Linux it looks like this:
+
+```bash
+curl -fsSL http://<this-mac>:4781/install.sh | SCRAPTRON_SERVER=http://<this-mac>:4781 SCRAPTRON_WORKER_TOKEN=<token> bash
+```
+
+Put `SCRAPTRON_SERVICE=1` before `bash` to start it at login (a LaunchAgent on macOS, a systemd user service on Linux). On Windows the dialog gives a PowerShell line instead.
+
+::shot add-machine | The Add a machine dialog with the install line for macOS
+
+## 3. It shows Online
+
+In a few seconds the machine shows **Online**. If it lacks a tool, its card shows **To install** with the command for that system.
+
+## Which machine runs a chat
+
+- It must be online, have the agent's tool, and have room (fewer running chats than its limit).
+- The project's **preferred worker** comes first, then the server's own machine, then the least busy.
+- The chat's footer says where it runs.
+
+## Sharing a machine
+
+**Workers → Share** lets someone else run agents on your machine, with limits: which tools and permission modes, which projects, whether git may be used, and how many turns or hours a month. They use the machine's sign-ins, never see its tokens, and can't browse its folders.
+
+::shot share-machine | Sharing a machine with limits on tools, modes and hours
+
+## What can go wrong
+
+- **Offline right after install:** the other machine can't reach `http://<this-mac>:4781`. Check the address, the firewall, or use a VPN.
+- **"Invalid token":** the line was used before, or **New token** replaced it. Add the machine again.
+- **Agents stop when a laptop sleeps:** a worker that is away for 2 minutes ends its running agents, so nothing runs that nobody can see.

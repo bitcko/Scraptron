@@ -1,0 +1,82 @@
+#!/bin/bash
+# First start of the landing page server (Lightsail, Ubuntu; runs once, as root).
+# Follow it with: sudo tail -f /var/log/landing-setup.log
+set -euo pipefail
+exec > >(tee -a /var/log/landing-setup.log) 2>&1
+echo "== landing setup $(date -u +%FT%TZ)"
+
+# Swap: next build needs more than 1 GiB.
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get install -y ca-certificates curl gnupg git debian-keyring debian-archive-keyring apt-transport-https
+# Node 22 (NodeSource) and Caddy (its own repository).
+curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/gpg.key' | gpg --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+curl -1sLf 'https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt' > /etc/apt/sources.list.d/caddy-stable.list
+apt-get update
+apt-get install -y nodejs caddy
+
+id -u landing >/dev/null 2>&1 || useradd --system --create-home --home-dir /opt/landing-home landing
+app=/opt/scraptron
+[ -d "$app/.git" ] || git clone --depth 1 --branch '${repo_ref}' '${repo_url}' "$app"
+chown -R landing "$app"
+cat > /usr/local/bin/landing-build <<'SH'
+#!/bin/bash
+# Pull and rebuild the landing page, then restart it.
+set -euo pipefail
+cd /opt/scraptron
+sudo -u landing git pull --ff-only
+cd landing
+sudo -u landing npm ci --no-audit --no-fund
+sudo -u landing env NEXT_TELEMETRY_DISABLED=1 npm run build
+systemctl restart landing
+SH
+chmod +x /usr/local/bin/landing-build
+
+cat > /etc/systemd/system/landing.service <<UNIT
+[Unit]
+Description=Scraptron landing page
+After=network.target
+
+[Service]
+User=landing
+WorkingDirectory=$app/landing
+Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=127.0.0.1
+Environment=SCRAPTRON_SITE_URL=https://${domain}
+Environment=SCRAPTRON_CONTACT_EMAIL=${contact_email}
+ExecStart=/usr/bin/npm start -- -H 127.0.0.1
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=$app/landing/.next
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+
+cat > /etc/caddy/Caddyfile <<CADDY
+${domain} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:3000
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+www.${domain} {
+	redir https://${domain}{uri} permanent
+}
+CADDY
+
+cd "$app/landing"
+sudo -u landing npm ci --no-audit --no-fund
+sudo -u landing env NEXT_TELEMETRY_DISABLED=1 npm run build
+systemctl daemon-reload
+systemctl enable --now landing
+systemctl reload caddy || systemctl restart caddy
+echo "== landing page is up at https://${domain} (update: sudo landing-build)"

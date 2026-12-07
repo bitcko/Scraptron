@@ -1,0 +1,124 @@
+variable "aws_profile" {
+  description = "The AWS CLI profile to deploy with (from ~/.aws/config). Empty: credentials come from the environment, as ./tf.sh passes them (it reads AWS_PROFILE)."
+  type        = string
+  default     = ""
+}
+
+variable "region" {
+  description = "The project's selected Region. Other Regions aren't available in this kind of account."
+  type        = string
+  default     = "eu-north-1"
+}
+
+variable "name" {
+  description = "A name for the instance and everything around it."
+  type        = string
+  default     = "scraptron"
+}
+
+variable "instance_type" {
+  description = "A small arm64 instance. t4g.small (2 GiB) builds the image with the swap file this sets up; t4g.medium builds faster."
+  type        = string
+  default     = "t4g.small"
+}
+
+variable "disk_gb" {
+  description = "Size of the root disk (gp3, encrypted). It holds Docker images, the build cache and the data."
+  type        = number
+  default     = 30
+}
+
+variable "domain" {
+  description = "The DNS name people and workers use. Empty: <elastic-ip>.sslip.io, which needs no DNS setup."
+  type        = string
+  default     = ""
+}
+
+variable "repo_url" {
+  description = "The git repository to clone and build on the instance (https)."
+  type        = string
+  default     = "https://github.com/bitcko/Scraptron.git"
+}
+
+variable "repo_ref" {
+  description = "The branch or tag to deploy."
+  type        = string
+  default     = "main"
+}
+
+variable "github_token_parameter" {
+  description = "Name of an SSM SecureString holding a read-only GitHub token, only for a private repository (a fork you keep private). Empty for a public one."
+  type        = string
+  default     = ""
+}
+
+variable "ssh_key_name" {
+  description = "An existing EC2 key pair for SSH. Empty: no SSH, use Session Manager."
+  type        = string
+  default     = ""
+}
+
+variable "ssh_cidr" {
+  description = "Who may reach port 22 when ssh_key_name is set, e.g. your own address with /32."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ssh_cidr == "" || can(cidrhost(var.ssh_cidr, 0))
+    error_message = "ssh_cidr must be a CIDR block such as 203.0.113.7/32, or empty."
+  }
+}
+
+variable "snapshots" {
+  description = "Take a daily snapshot of the disk and keep the last 7."
+  type        = bool
+  default     = true
+}
+
+variable "demo_domain" {
+  description = "A demo server on the same instance (open sign-up, accounts deleted after demo_days). Empty: none."
+  type        = string
+  default     = ""
+}
+
+variable "demo_days" {
+  description = "How long a demo account lasts before it closes and is deleted."
+  type        = number
+  default     = 7
+}
+
+variable "mail_domain" {
+  description = "Send email (reset links, invites, demo sign-ups) through Amazon SES from this domain. Empty: no email. The outputs list the DNS records to add."
+  type        = string
+  default     = ""
+}
+
+variable "mail_from" {
+  description = "The sender, e.g. \"Scraptron <no-reply@example.com>\". Empty: Scraptron <no-reply@mail_domain>."
+  type        = string
+  default     = ""
+}
+
+variable "site_url" {
+  description = "The public website; emails link to its /install page."
+  type        = string
+  default     = "https://scraptron.com"
+}
+
+variable "landing_domain" {
+  description = "Serve the landing page (landing/, Next.js) from a Lightsail instance at this name (and www.). Empty: none."
+  type        = string
+  default     = ""
+}
+
+variable "landing_bundle" {
+  description = "The Lightsail plan for the landing page. micro_3_0 (1 GiB) builds with the swap file it sets up."
+  type        = string
+  default     = "micro_3_0"
+}
+
+variable "contact_email" {
+  description = "The address the landing page shows for contact (SCRAPTRON_CONTACT_EMAIL). Empty: none."
+  type        = string
+  default     = ""
+}

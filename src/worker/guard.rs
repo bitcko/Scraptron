@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Keeps agents away from the files that open the server: the local token, the key, other chats' tokens.
+//! Agents run as the same user as the worker, so file permissions can't; the system's sandbox can (macOS).
+//!
+//! Claude Code runs inside it. Codex can't: it puts its commands in a sandbox of its own, which doesn't
+//! work inside another one. Those commands have no network, so a token they read opens nothing.
+//! On Linux there is no such guard yet: run the worker as a user of its own.
+
+use std::path::{Path, PathBuf};
+
+use tokio::process::Command;
+
+const SANDBOX: &str = "/usr/bin/sandbox-exec";
+
+/// The server's own settings, which agents have no use for and which hold secrets.
+const SERVER_ENV: &[&str] = &["SCRAPTRON_WORKER_TOKEN", "SCRAPTRON_LOCAL_CHILD", "SCRAPTRON_HOME", "SCRAPTRON_WORKSPACES", "SCRAPTRON_SERVER", "SCRAPTRON_GUARD_PORTS", "SCRAPTRON_GUARD_FILES", "DATABASE_URL"];
+
+/// Removes the server's settings from an agent's environment.
+pub fn scrub(cmd: &mut Command) {
+    for k in SERVER_ENV {
+        cmd.env_remove(k);
+    }
+}
+
+/// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
+/// its tools' configuration.
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>) -> Command {
+    let mut cmd = match wanted() {
+        Ok(()) => {
+            let mut c = Command::new(SANDBOX);
+            c.arg("-p").arg(profile(&homes(root), own)).arg(bin);
+            c
+        }
+        Err(why) => {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| tracing::warn!("worker: agents are not kept from this machine's Scraptron files: {why}"));
+            Command::new(bin)
+        }
+    };
+    scrub(&mut cmd);
+    cmd
+}
+
+/// Workspaces folders of this process, for the programs it runs itself (git).
+static ROOTS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// From here on, what this worker runs in `root` is kept from the secrets around it. Looks once whether
+/// the sandbox can be used, before any agent could change the answer.
+pub fn protect(root: &Path) {
+    let mut r = ROOTS.lock().unwrap();
+    if !r.iter().any(|x| x == root) {
+        r.push(root.to_path_buf());
+    }
+    drop(r);
+    let _ = wanted();
+}
+
+/// `git`, kept from the secrets like an agent: a repository's settings, hooks and filters are the agent's
+/// to write, and git runs what they name.
+pub fn git() -> Command {
+    let roots = ROOTS.lock().unwrap().clone();
+    let mut cmd = match (roots.is_empty(), wanted()) {
+        (false, Ok(())) => {
+            let mut all: Vec<PathBuf> = roots.iter().flat_map(|r| homes(r)).collect();
+            all.sort();
+            all.dedup();
+            let mut c = Command::new(SANDBOX);
+            c.arg("-p").arg(profile(&all, None)).arg("/usr/bin/env").arg("git");
+            c
+        }
+        _ => Command::new("git"),
+    };
+    scrub(&mut cmd);
+    cmd
+}
+
+fn wanted() -> Result<(), &'static str> {
+    static ANSWER: std::sync::OnceLock<Result<(), &'static str>> = std::sync::OnceLock::new();
+    *ANSWER.get_or_init(look)
+}
+
+fn look() -> Result<(), &'static str> {
+    if !cfg!(target_os = "macos") || !Path::new(SANDBOX).exists() {
+        return Err("no system sandbox here; run the worker as a user of its own");
+    }
+    if std::env::var("SCRAPTRON_AGENT_SANDBOX").is_ok_and(|v| v == "off") {
+        return Err("SCRAPTRON_AGENT_SANDBOX is off");
+    }
+    // The person's own Claude Code sandbox (`~/.claude/settings.json`) is not a reason to step aside: agents
+    // start with `--setting-sources project,local`, so that setting never reaches them and this guard is all
+    // they have. A project that turns Claude Code's sandbox on needs SCRAPTRON_AGENT_SANDBOX=off.
+    Ok(())
+}
+
+/// Scraptron's folders on this machine: the worker's, and the server's when it runs here (`scraptron serve` says
+/// where in SCRAPTRON_HOME).
+fn homes(root: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = root.parent().map(Path::to_path_buf).into_iter().collect();
+    v.extend(std::env::var_os("SCRAPTRON_HOME").map(PathBuf::from));
+    let mut v: Vec<PathBuf> = v.into_iter().map(|p| p.canonicalize().unwrap_or(p)).collect();
+    v.dedup();
+    v
+}
+
+fn quote(p: &Path) -> String {
+    format!("\"{}\"", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// The sandbox profile: everything is allowed but the secrets.
+fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
+    let mut p = String::from("(version 1)\n(allow default)\n");
+    // What is guarded goes by its path: the folders it lies in must keep their names.
+    let mut pinned: Vec<PathBuf> = homes.to_vec();
+    for h in homes {
+        // `access-token`: the person's own token for their apps (`scraptron connect`), never an agent's.
+        for f in ["token", "secret.key", "setup-code", "worker.env", "access-token"] {
+            p.push_str(&format!("(deny file-read* file-write* file-link (literal {}))\n", quote(&h.join(f))));
+        }
+        // The worker's own program: changed, it would run outside, with the worker's token.
+        p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("bin"))));
+        // Chats' skills: readable, but no agent changes another chat's (or its own) copy.
+        p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("skills"))));
+        // The policy that holds an assistant on Gemini CLI to Scraptron's tools: Gemini reads it, no agent changes it.
+        p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("policies"))));
+        for d in ["mcp", "codex-threads", "agents", "postgres"] {
+            p.push_str(&format!("(deny file-read* file-write* file-link (subpath {}))\n", quote(&h.join(d))));
+        }
+        // Where the manager's configurations were kept before.
+        let old = h.join("manager").to_string_lossy().chars().flat_map(|c| if c.is_alphanumeric() || c == '/' { vec![c] } else { vec!['\\', c] }).collect::<String>();
+        p.push_str(&format!("(deny file-read* file-write* file-link (regex #\"^{}/mcp-[^/]*$\"))\n", old.replace('"', "\\\"")));
+        // The folder itself stays where it is: moved, its files would have other names.
+        p.push_str(&format!("(deny file-write* (literal {}))\n", quote(h)));
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        for e in [exe.clone(), exe.canonicalize().unwrap_or(exe)] {
+            p.push_str(&format!("(deny file-write* file-link (literal {}))\n", quote(&e)));
+            pinned.push(e);
+        }
+    }
+    if let Some(home) = crate::os::home() {
+        // Decides about this sandbox, and what starts the worker at sign-in.
+        for f in [".claude/settings.json", "Library/LaunchAgents/dev.scraptron.worker.plist", "Library/LaunchAgents/dev.agenthq.worker.plist"] {
+            let f = home.join(f);
+            for f in [f.clone(), f.canonicalize().unwrap_or(f)] {
+                p.push_str(&format!("(deny file-write* file-link (literal {}))\n", quote(&f)));
+                pinned.push(f);
+            }
+        }
+    }
+    // What the server on this machine keeps for itself: its settings file, and the port of its database.
+    for f in std::env::var_os("SCRAPTRON_GUARD_FILES").iter().flat_map(std::env::split_paths).filter(|f| f.is_absolute()) {
+        let f = f.canonicalize().unwrap_or(f);
+        p.push_str(&format!("(deny file-read* file-write* file-link (literal {}))\n", quote(&f)));
+        pinned.push(f);
+    }
+    for port in std::env::var("SCRAPTRON_GUARD_PORTS").unwrap_or_default().split(',').filter_map(|p| p.trim().parse::<u16>().ok()) {
+        p.push_str(&format!("(deny network-outbound (remote ip \"*:{port}\"))\n"));
+    }
+    // Docker runs programs as it likes, outside any sandbox and with any folder of this machine.
+    if std::env::var("SCRAPTRON_AGENT_DOCKER").as_deref() != Ok("on") {
+        let home = crate::os::home().unwrap_or_default();
+        for s in ["/var/run/docker.sock", "/private/var/run/docker.sock"] {
+            p.push_str(&format!("(deny network-outbound (literal \"{s}\"))\n"));
+        }
+        for d in [".docker/run", ".docker/desktop", ".colima", ".lima", ".orbstack/run", ".rd", ".local/share/containers", "Library/Containers/com.docker.docker", "Library/Group Containers/group.com.docker"] {
+            p.push_str(&format!("(deny network-outbound (subpath {}))\n", quote(&home.join(d))));
+            pinned.push(home.join(d));
+        }
+        // By name too, wherever it lies.
+        p.push_str("(deny network-outbound (regex #\"/(docker|podman|containerd|dockerd)[^/]*\\.sock$\"))\n");
+    }
+    // These have others start programs, which would then run outside.
+    for f in ["/bin/launchctl", "/usr/bin/osascript", "/usr/bin/open", "/usr/bin/at", "/usr/bin/crontab"] {
+        p.push_str(&format!("(deny process-exec* (literal \"{f}\"))\n"));
+    }
+    let mut folders: Vec<&Path> = pinned.iter().flat_map(|f| f.ancestors().skip(1)).filter(|a| a.parent().is_some()).collect();
+    folders.sort();
+    folders.dedup();
+    for d in folders {
+        // The folder itself, not what is in it.
+        p.push_str(&format!("(deny file-write-unlink (literal {}))\n", quote(d)));
+    }
+    if let Some(own) = own {
+        let own = own.canonicalize().unwrap_or_else(|_| own.to_path_buf());
+        p.push_str(&format!("(allow file-read* (literal {}))\n", quote(&own)));
+    }
+    p
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_names_the_secrets_and_escapes_paths() {
+        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")));
+        assert!(p.contains(r#"(literal "/h/a \"b\" \\c/token")"#), "{p}");
+        assert!(p.contains(r#"(subpath "/h/a \"b\" \\c/mcp")"#), "{p}");
+        assert!(p.trim_end().ends_with(r#"(allow file-read* (literal "/h/x/mcp/agent-1.json"))"#), "its own comes last, so it counts: {p}");
+    }
+
+    #[test]
+    fn the_servers_settings_are_not_passed_on() {
+        let mut c = Command::new("x");
+        scrub(&mut c);
+        let removed: Vec<_> = c.as_std().get_envs().filter(|(_, v)| v.is_none()).map(|(k, _)| k.to_string_lossy().into_owned()).collect();
+        for k in ["DATABASE_URL", "SCRAPTRON_WORKER_TOKEN", "SCRAPTRON_HOME"] {
+            assert!(removed.iter().any(|r| r == k), "{k}");
+        }
+    }
+}

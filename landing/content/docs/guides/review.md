@@ -1,0 +1,33 @@
+# Review and merge
+
+A finished task waits in Review. A reviewer agent can look first, but you always have the last word.
+
+::shot review-verdict | A task in Review with the reviewer agent's verdict and the Accept button
+
+## Review it yourself
+
+Open the task (on the board or under Tasks):
+
+- **Accept** makes it done. Tick **Also merge its branch into main** for code.
+- Or write what should change and **Send back**: it goes into the same chat, the task runs again, and comes back when the agent is done.
+
+The card warns **Changes not committed** or **N commits not pushed** when the work isn't in git yet. **Commit changes** commits it on the chat's branch with you as the author.
+
+## A reviewer agent
+
+**Projects → Edit → Reviewer** picks one of your agents to look at each finished task first, in a chat of its own on the machine that did the work.
+
+- It gets the task's changes with the request, so it needs neither git nor the other agent's folder.
+- It answers **accept** (the card says it approved; you still accept) or **changes** with what to fix, which goes back to the agent's chat.
+- After it sends a task back 3 times, it's your call. It never reviews its own work.
+- Picked while tasks already wait in Review, it looks at those too.
+- If its turn fails (not signed in, out of quota), the card says why, and **Ask … again** tries once more.
+
+## Merge or open a pull request
+
+From a chat's **Changes** view or the task: **Merge** puts the branch into the project's main branch; **Pull request** opens one on GitHub through the machine's own `gh` sign-in. For tasks imported from GitHub issues, the pull request says "Closes owner/name#N".
+
+## What can go wrong
+
+- **Merge conflict:** the toast says so. Send the task back asking the agent to merge main into its branch and resolve it.
+- **"Nothing changed on its branch":** the agent answered without changing files. Send it back with what you expected.

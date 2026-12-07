@@ -1,0 +1,81 @@
+#!/bin/bash
+# First start of the Scraptron server (runs once, as root). Steps 2 and 3 of docs/HOSTING.md, done for you.
+# Follow it with: sudo tail -f /var/log/scraptron-setup.log
+set -euo pipefail
+exec > >(tee -a /var/log/scraptron-setup.log) 2>&1
+echo "== scraptron setup $(date -u +%FT%TZ)"
+
+# --- Swap: the Rust release build needs more than 2 GiB of memory -------------------------------------------------
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l 4G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+# --- Docker, Compose and Buildx -----------------------------------------------------------------------------------
+dnf install -y docker git
+systemctl enable --now docker
+
+plugins=/usr/local/lib/docker/cli-plugins
+mkdir -p "$plugins"
+arch=$(uname -m)            # aarch64
+case "$arch" in aarch64) barch=arm64 ;; x86_64) barch=amd64 ;; *) barch=$arch ;; esac
+curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$arch" -o "$plugins/docker-compose"
+buildx_tag=$(curl -fsSLI -o /dev/null -w '%%{url_effective}' https://github.com/docker/buildx/releases/latest | sed 's#.*/tag/##')
+curl -fsSL "https://github.com/docker/buildx/releases/download/$buildx_tag/buildx-$buildx_tag.linux-$barch" -o "$plugins/docker-buildx"
+chmod +x "$plugins/docker-compose" "$plugins/docker-buildx"
+docker compose version
+docker buildx version
+
+# --- The code -----------------------------------------------------------------------------------------------------
+app=/opt/scraptron
+if [ ! -d "$app/.git" ]; then
+  token_param='${token_param}'
+  if [ -n "$token_param" ]; then
+    # A private repository: read a read-only token from SSM and hand it to git through a credential helper, so it
+    # never appears on a command line, in the remote URL or in this log.
+    GIT_TOKEN=$(aws ssm get-parameter --region '${region}' --name "$token_param" --with-decryption --query Parameter.Value --output text)
+    export GIT_TOKEN
+    git -c credential.helper='!f() { echo username=x-access-token; echo "password=$GIT_TOKEN"; }; f' \
+      clone --depth 1 --branch '${repo_ref}' '${repo_url}' "$app"
+    unset GIT_TOKEN
+  else
+    git clone --depth 1 --branch '${repo_ref}' '${repo_url}' "$app"
+  fi
+fi
+
+# --- Settings: made here, so the database password never leaves the instance --------------------------------------
+env_file="$app/deploy/ec2/.env"
+if [ ! -f "$env_file" ]; then
+  umask 077
+  cat > "$env_file" <<EOF
+SCRAPTRON_DOMAIN=${domain}
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+SCRAPTRON_DATA=/srv/scraptron
+SCRAPTRON_MAIL_FROM="${mail_from}"
+SCRAPTRON_SES_REGION=${region}
+SCRAPTRON_SITE_URL=${site_url}
+EOF
+  if [ -n '${demo_domain}' ]; then
+    cat >> "$env_file" <<EOF
+COMPOSE_PROFILES=demo
+SCRAPTRON_CADDYFILE=Caddyfile.demo
+SCRAPTRON_DEMO_DOMAIN=${demo_domain}
+SCRAPTRON_DEMO_DAYS=${demo_days}
+EOF
+  fi
+fi
+
+mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries /srv/scraptron/postgres /srv/scraptron/caddy
+chown -R 10001 /srv/scraptron/scraptron /srv/scraptron/demo
+
+# --- Start (the first build takes 10 to 40 minutes on a small instance) -------------------------------------------
+cd "$app"
+docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env up -d --build
+echo "== scraptron is starting at https://${domain}"
+echo "== the owner account's setup code: sudo cat /srv/scraptron/scraptron/setup-code"
+if [ -n '${demo_domain}' ]; then
+  echo "== demo server at https://${demo_domain}; its owner's setup code: sudo cat /srv/scraptron/demo/setup-code"
+fi

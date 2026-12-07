@@ -1,0 +1,31 @@
+WEBVTT
+
+00:00:00.001 --> 00:00:08.206
+One line installs Scraptron and starts it, with a database of its own.
+
+00:00:08.206 --> 00:00:18.915
+Open it in your browser and create the owner account.
+
+00:00:18.915 --> 00:00:25.105
+First steps walks you through the rest. This machine is already connected.
+
+00:00:25.105 --> 00:00:31.866
+Make an agent: a name, a role, and the tool it runs on.
+
+00:00:31.866 --> 00:00:44.002
+Let it edit files and use git on its own branch.
+
+00:00:44.002 --> 00:01:02.508
+Make a project from a git repository on this computer.
+
+00:01:02.508 --> 00:01:09.359
+Chat with the agent. It works in a git branch of its own.
+
+00:01:09.359 --> 00:01:16.543
+It tells you what it did.
+
+00:01:16.543 --> 00:01:25.749
+See the changes on its branch, then merge them into main.
+
+00:01:25.749 --> 00:01:29.758
+That is it: your first agent's work is in main.

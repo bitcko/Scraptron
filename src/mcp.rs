@@ -1,0 +1,804 @@
+// SPDX-License-Identifier: Apache-2.0
+//! `scraptron mcp`: Scraptron's tools as a small MCP server (JSON-RPC over stdin/stdout).
+//! - The CEO Manager's tools call the server's /api/pm/* endpoints with its manager token.
+//! - Every other agent gets `update_plan` and `ask_user` (`SCRAPTRON_MCP_MODE=agent`): the worker sees those
+//!   calls in the agent's stream and shows them in the chat as a checklist and a question card.
+
+use std::io::{BufRead, Write};
+
+use serde_json::{json, Value};
+
+pub struct McpConfig {
+    pub server: String,
+    pub token: String,
+    pub session: String,
+    /// Agent mode: only `update_plan` and `ask_user`, nothing is sent anywhere.
+    pub agent: bool,
+    /// The Product Owner's tools (`SCRAPTRON_MCP_MODE=product_owner`).
+    pub product_owner: bool,
+    /// The Scrum Master's tools (`SCRAPTRON_MCP_MODE=scrum_master`).
+    pub scrum_master: bool,
+    /// A person's own apps (`SCRAPTRON_MCP_MODE=person`): `token` is their personal access token
+    /// (`crate::person_mcp`).
+    pub person: bool,
+}
+
+/// The Scrum Master's tools: the board, proposing a sprint, and running a sprint's retrospective with the
+/// team (it talks to them with the teammates' `list_teammates` and `ask_agent`).
+fn sm_tools() -> Value {
+    let team = team_tools();
+    let mut t = json!([
+        {
+            "name": "get_board",
+            "description": "This chat's project: its open work (id, title, kind, status, points, agent, what it waits for, in the sprint or not), its active sprint, the team's open work per agent, and how many sessions the machines have room for now. Call it first.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "propose_sprint",
+            "description": "Propose a sprint: a name, a one-line goal, its length in days (1-30, default 7), the backlog or to-do items it takes (by id from get_board) and who does each (assign). It waits for a project manager's approval; nothing moves before that.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string" },
+                    "goal": { "type": "string" },
+                    "days": { "type": "integer" },
+                    "tasks": { "type": "array", "items": { "type": "string" }, "description": "Item ids from get_board." },
+                    "assign": {
+                        "type": "array",
+                        "description": "Who does each item: an item id from tasks and an agent's name from get_board's team. Applied on approval to items nobody has yet.",
+                        "items": { "type": "object", "properties": { "task": { "type": "string" }, "agent": { "type": "string" } }, "required": ["task", "agent"], "additionalProperties": false }
+                    }
+                },
+                "required": ["name", "tasks"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_retrospective",
+            "description": "The sprint whose retrospective you run: its goal and points, what was done, what is carried over (with status and review notes), the agents who worked on it (team), what you asked each of them and their answers so far (discussion), and what to do next.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "finish_retrospective",
+            "description": "Finish the retrospective, once, after the team has answered: it saves the report. New stories wait for approval like the Product Owner's; next_sprint (when work is carried over or new stories should be done soon) is proposed with the carried-over items and, by default, the new stories.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "summary": { "type": "string", "description": "Two lines: how the sprint went and what changes." },
+                    "went_well": { "type": "array", "items": { "type": "string" } },
+                    "to_improve": { "type": "array", "items": { "type": "string" } },
+                    "actions": { "type": "array", "items": { "type": "string" }, "description": "Concrete changes, each with who does it." },
+                    "stories": {
+                        "type": "array",
+                        "description": "New work the team found (1-8), each with acceptance criteria and subtasks.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string" },
+                                "description": { "type": "string" },
+                                "acceptance": { "type": "array", "items": { "type": "string" }, "description": "2-6 concrete, checkable criteria." },
+                                "points": { "type": "integer", "description": "1, 2, 3, 5 or 8." },
+                                "subtasks": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": { "type": "string" },
+                                            "description": { "type": "string" },
+                                            "agent": { "type": "string", "description": "A suggested agent's name." },
+                                            "after": { "type": "array", "items": { "type": "integer" }, "description": "Numbers (1 for the first) of earlier subtasks of this story it waits for." }
+                                        },
+                                        "required": ["title"],
+                                        "additionalProperties": false
+                                    }
+                                }
+                            },
+                            "required": ["title", "acceptance"],
+                            "additionalProperties": false
+                        }
+                    },
+                    "next_sprint": {
+                        "type": "object",
+                        "description": "Leave out when nothing is left and nothing new is urgent.",
+                        "properties": {
+                            "name": { "type": "string" },
+                            "goal": { "type": "string" },
+                            "days": { "type": "integer" },
+                            "tasks": { "type": "array", "items": { "type": "string" }, "description": "Ids of carried-over (or other open) items to finish in it." },
+                            "with_new_stories": { "type": "boolean", "description": "Put the new stories in it too (default true)." }
+                        },
+                        "required": ["name"],
+                        "additionalProperties": false
+                    }
+                },
+                "required": ["summary", "went_well", "to_improve", "actions"],
+                "additionalProperties": false
+            }
+        }
+    ]);
+    let list = t.as_array_mut().unwrap();
+    list.extend(team.as_array().unwrap().iter().filter(|x| matches!(x["name"].as_str(), Some("list_teammates" | "ask_agent"))).cloned());
+    t
+}
+
+fn sm_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "get_board" => pm_request(cfg, "GET", "/sm/board", None),
+        "propose_sprint" => {
+            need_text(name, args, &["name"])?;
+            if !args["tasks"].is_array() {
+                return Err("propose_sprint needs `tasks`: a list of item ids from get_board.".into());
+            }
+            pm_request(cfg, "POST", "/sm/sprint", Some(json!({ "name": args["name"], "goal": args["goal"].as_str().unwrap_or(""), "days": args["days"].as_i64(), "tasks": args["tasks"], "assign": if args["assign"].is_array() { args["assign"].clone() } else { json!([]) } })))
+        }
+        "get_retrospective" => pm_request(cfg, "GET", "/sm/retro", None),
+        "finish_retrospective" => {
+            need_text(name, args, &["summary"])?;
+            pm_request(cfg, "POST", "/sm/retro", Some(args.clone()))
+        }
+        "list_teammates" => pm_request(cfg, "GET", "/team", None),
+        "ask_agent" => {
+            need_text(name, args, &["agent", "message"])?;
+            pm_request(cfg, "POST", "/ask", Some(json!({ "agent": args["agent"], "message": args["message"] })))
+        }
+        other => Err(format!("unknown tool {other}")),
+    }
+}
+
+/// The Product Owner's tools: the project of its chat, its backlog, and proposing stories.
+fn po_tools() -> Value {
+    json!([
+        {
+            "name": "get_project_context",
+            "description": "This chat's project: what it is, where its work lives (a git repository or a folder), the agents on it with their roles, and its shared notes. Call it first.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "get_backlog",
+            "description": "The project's epics, stories and tasks with their status, parent and acceptance criteria, open ones first. Check it so you don't propose what is already there.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "propose_stories",
+            "description": "Propose user stories for this project, each with acceptance criteria, an estimate and subtasks. They wait for a project manager's approval on the project page and then land in the backlog; nothing starts. Call it once with all the stories.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "summary": { "type": "string", "description": "One line: what these stories are for." },
+                    "request": { "type": "string", "description": "What the person asked for, in their words." },
+                    "stories": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string", "description": "As a <who>, I want <what>, so that <why> (or a plain outcome for non-software work)." },
+                                "description": { "type": "string" },
+                                "acceptance": { "type": "array", "items": { "type": "string" }, "description": "2-6 concrete, checkable criteria." },
+                                "points": { "type": "integer", "description": "1, 2, 3, 5 or 8." },
+                                "issues": { "type": "array", "items": { "type": "string" }, "description": "The GitHub issues it covers, like owner/name#12, when you were given issues." },
+                                "subtasks": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": {
+                                            "title": { "type": "string" },
+                                            "description": { "type": "string", "description": "A short brief for the agent who does it." },
+                                            "agent": { "type": "string", "description": "A suggested agent's name, from get_project_context." },
+                                            "after": { "type": "array", "items": { "type": "integer" }, "description": "Numbers (1 for the first) of earlier subtasks of this story it waits for." }
+                                        },
+                                        "required": ["title"],
+                                        "additionalProperties": false
+                                    }
+                                }
+                            },
+                            "required": ["title", "acceptance"],
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "required": ["summary", "stories"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
+fn po_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "get_project_context" => pm_request(cfg, "GET", "/po/context", None),
+        "get_backlog" => pm_request(cfg, "GET", "/po/backlog", None),
+        "propose_stories" => {
+            need_text(name, args, &["summary"])?;
+            if !args["stories"].is_array() {
+                return Err("propose_stories needs `stories`: a list of {title, acceptance, subtasks}.".into());
+            }
+            pm_request(cfg, "POST", "/po/stories", Some(json!({ "summary": args["summary"], "request": args["request"].as_str().unwrap_or(""), "stories": args["stories"] })))
+        }
+        other => Err(format!("unknown tool {other}")),
+    }
+}
+
+/// Reading the files people attached in the chat: every kind of chat has them. The CEO Manager, the Product
+/// Owner and the Scrum Master have no file tools, so this is how they read a brief; agents use it for files
+/// their own tools can't open (Word, Excel, PowerPoint).
+fn attachment_tools() -> Value {
+    json!([
+        {
+            "name": "list_attachments",
+            "description": "The files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text, …): name, type and size.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "read_attachment",
+            "description": "The text of a file attached in this chat: PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), OpenDocument, Markdown, CSV, JSON or plain text. Long files come in parts; ask for the next part until `next` says it is the end. Read the person's files before you plan from them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "file": { "type": "string", "description": "The file's name as the message or list_attachments gave it (or its id)." },
+                    "part": { "type": "integer", "description": "Which part of a long file, 1 for the first (the default)." }
+                },
+                "required": ["file"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
+/// `list_attachments` and `read_attachment`, for any chat; `None` for other tools.
+fn attachment_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, String>> {
+    Some(match name {
+        "list_attachments" => pm_request(cfg, "GET", "/attachments", None),
+        "read_attachment" => need_text(name, args, &["file"]).and_then(|_| {
+            let mut body = json!({ "file": args["file"] });
+            if let Some(p) = args["part"].as_u64().or_else(|| args["part"].as_str().and_then(|p| p.trim().parse().ok())) {
+                body["part"] = json!(p);
+            }
+            pm_request(cfg, "POST", "/attachments/read", Some(body))
+        }),
+        _ => return None,
+    })
+}
+
+/// A tool list with the attachment tools added.
+fn with_attachments(mut list: Value) -> Value {
+    list.as_array_mut().unwrap().extend(attachment_tools().as_array().unwrap().iter().cloned());
+    list
+}
+
+fn agent_tools() -> Value {
+    json!([
+        {
+            "name": "update_plan",
+            "description": "Show your plan to the person as a checklist in the Scraptron chat. Send the whole list each time; update it as you work (one item in_progress at a time).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "todos": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "content": { "type": "string", "description": "The step, imperative (\"Add the rate limiter\")." },
+                                "activeForm": { "type": "string", "description": "While doing it (\"Adding the rate limiter\")." },
+                                "status": { "type": "string", "enum": ["pending", "in_progress", "completed"] }
+                            },
+                            "required": ["content", "status"]
+                        }
+                    }
+                },
+                "required": ["todos"]
+            }
+        },
+        {
+            "name": "ask_user",
+            "description": "Ask the person to choose, shown as a card with options in the Scraptron chat. After calling it, end your turn: their answer arrives as the next message.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "questions": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "question": { "type": "string" },
+                                "header": { "type": "string", "description": "A very short label, e.g. \"Storage\"." },
+                                "multiSelect": { "type": "boolean" },
+                                "options": {
+                                    "type": "array",
+                                    "items": {
+                                        "type": "object",
+                                        "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
+                                        "required": ["label"]
+                                    }
+                                }
+                            },
+                            "required": ["question", "options"]
+                        }
+                    }
+                },
+                "required": ["questions"]
+            }
+        }
+    ])
+}
+
+/// Talking to teammates (needs the server; only when the worker passed a session token).
+fn team_tools() -> Value {
+    json!([
+        {
+            "name": "remember",
+            "description": "Keep a short note for your later chats on this project (Scraptron puts your notes into every new chat): a decision, where something is, a gotcha, what's next. One fact per note. shared=true shares it with every agent on the project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "note": { "type": "string" }, "shared": { "type": "boolean", "description": "Share with every agent on the project." } },
+                "required": ["note"]
+            }
+        },
+        {
+            "name": "recall",
+            "description": "All your notes on this project and the project's shared notes, with their ids.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "forget",
+            "description": "Remove an outdated or wrong note, by its id (from recall or your instructions).",
+            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        {
+            "name": "review_task",
+            "description": "Only when Scraptron asked you to review a task: give your verdict, once. verdict \"accept\" if it is good to go (the person still makes the final call), or \"changes\" with a comment saying exactly what to fix (it goes back to the agent who did it). Then end your turn.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "The task id from the review request." },
+                    "verdict": { "type": "string", "enum": ["accept", "changes"] },
+                    "comment": { "type": "string", "description": "What to fix (required for changes), or a short note for the person." }
+                },
+                "required": ["task", "verdict"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_teammates",
+            "description": "The other agents on this project (name, person name, role, which tool they run on, busy now).",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "ask_agent",
+            "description": "Send a teammate (another agent on this project, whatever tool it runs on) a question or a request. It goes into their chat; their answer reaches you as a later message when they finish. Be specific and give the context they need.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "string", "description": "The teammate's name or person name (from list_teammates), or its id when two share a name." },
+                    "message": { "type": "string" }
+                },
+                "required": ["agent", "message"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
+fn agent_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    match name {
+        "update_plan" => {
+            need_list(name, args, "todos", "content")?;
+            Ok(json!("The checklist is shown to the person."))
+        }
+        "ask_user" => {
+            need_list(name, args, "questions", "question")?;
+            Ok(json!("The question is shown to the person. End your turn now; their answer will be your next message."))
+        }
+        "list_teammates" | "ask_agent" | "remember" | "recall" | "forget" | "review_task" if cfg.token.is_empty() => Err("This isn't available in this session.".into()),
+        "review_task" => {
+            need_text(name, args, &["task", "verdict"])?;
+            pm_request(cfg, "POST", "/review", Some(json!({ "task": args["task"], "verdict": args["verdict"], "comment": args["comment"].as_str().unwrap_or("") })))
+        }
+        "remember" => pm_request(cfg, "POST", "/memory", Some(json!({ "note": args["note"], "shared": args["shared"].as_bool().unwrap_or(false) }))),
+        "recall" => pm_request(cfg, "GET", "/memory", None),
+        "forget" => pm_request(cfg, "DELETE", &format!("/memory/{}", note_id(args)?), None),
+        "list_teammates" => pm_request(cfg, "GET", "/team", None),
+        "ask_agent" => {
+            need_text(name, args, &["agent", "message"])?;
+            pm_request(cfg, "POST", "/ask", Some(json!({ "agent": args["agent"], "message": args["message"] })))
+        }
+        other => Err(format!("unknown tool {other}")),
+    }
+}
+
+/// A call to the server's /api/pm/* as this session.
+fn pm_request(cfg: &McpConfig, method: &str, path: &str, body: Option<Value>) -> Result<Value, String> {
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(60)).build();
+    let req = agent
+        .request(method, &format!("{}/api/pm{path}", cfg.server.trim_end_matches('/')))
+        .set("X-Scraptron-PM-Token", &cfg.token)
+        .set("X-Scraptron-PM-Session", &cfg.session);
+    let res = match body {
+        Some(b) => req.send_json(b),
+        None => req.call(),
+    };
+    match res {
+        Ok(r) => r.into_json::<Value>().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(_, r)) => Err(status_error(r)),
+        Err(e) => Err(format!("cannot reach Scraptron: {e}")),
+    }
+}
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "get_company",
+            "description": "List the projects (with teams and open task counts) and every agent with its role, when to use it, and how many sessions it is running.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "propose_plan",
+            "description": "Propose a plan for one project: small tasks, each assigned to the best agent. It waits for the CEO's approval; nothing runs before that.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name (from get_company)." },
+                    "summary": { "type": "string", "description": "One line: what this plan achieves." },
+                    "request": { "type": "string", "description": "The CEO's request, in their words." },
+                    "tasks": {
+                        "type": "array", "minItems": 1, "maxItems": 12,
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": { "type": "string" },
+                                "description": { "type": "string", "description": "A clear brief for the agent: what to do, where, what done looks like." },
+                                "agent": { "type": "string", "description": "Agent name (e.g. backend-dev) or person name, or its id when two share a name." },
+                                "after": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Numbers of earlier tasks in this list (1 is the first) that must finish before this one starts, e.g. [1] for a review of task 1's work. Leave out to start right away." }
+                            },
+                            "required": ["title", "description", "agent"]
+                        }
+                    }
+                },
+                "required": ["project", "summary", "tasks"]
+            }
+        },
+        {
+            "name": "get_plan",
+            "description": "A plan's tasks with their status, agent and each agent's last reply.",
+            "inputSchema": { "type": "object", "properties": { "plan_id": { "type": "string" } }, "required": ["plan_id"] }
+        },
+        {
+            "name": "get_session",
+            "description": "The recent messages of one agent session (what it did and said).",
+            "inputSchema": { "type": "object", "properties": { "session_id": { "type": "string" } }, "required": ["session_id"] }
+        },
+        {
+            "name": "get_tasks",
+            "description": "Tasks of one project (or all you can see): title, status, assigned agent, its session id, last change. Use it to follow up on work.",
+            "inputSchema": { "type": "object", "properties": { "project": { "type": "string", "description": "Project name (optional)." } } }
+        },
+        {
+            "name": "remember",
+            "description": "Keep a short note for your later chats with this CEO (preferences, decisions, what is planned next). With project, it becomes a note shared by every agent on that project instead.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "note": { "type": "string" }, "project": { "type": "string", "description": "Project name, to share it with that project's agents (optional)." } },
+                "required": ["note"]
+            }
+        },
+        {
+            "name": "recall",
+            "description": "Your notes (or, with project, every note on that project: shared ones and each agent's).",
+            "inputSchema": { "type": "object", "properties": { "project": { "type": "string" } } }
+        },
+        {
+            "name": "forget",
+            "description": "Remove an outdated note by its id (yours, or a project's shared note).",
+            "inputSchema": { "type": "object", "properties": { "id": { "type": "string" } }, "required": ["id"] }
+        },
+        {
+            "name": "create_project",
+            "description": "Create a project for a git repository: a folder on the CEO's worker (e.g. ~/Documents/projects/app) or a git URL. Scraptron first checks it exists there; nothing is created if not. Optionally put agents and teams on it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Project name, e.g. MyApp." },
+                    "repo": { "type": "string", "description": "Folder path on the worker (~/… or /…) or a git URL." },
+                    "branch": { "type": "string", "description": "Default branch (optional; main, or the repository's own)." },
+                    "description": { "type": "string" },
+                    "worker": { "type": "string", "description": "Worker name, if not this computer (optional)." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent or person names to put on it (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names to put on it (optional)." }
+                },
+                "required": ["name", "repo"]
+            }
+        },
+        {
+            "name": "ask_agent",
+            "description": "Message an agent on a project (whatever tool it runs on): ask how a task is going, give extra instructions, or ask a question. It goes into their chat for that project; their answer reaches you as a later message when they finish.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "string", "description": "Agent name or person name (from get_company), or its id when two share a name." },
+                    "project": { "type": "string", "description": "The project this is about (name)." },
+                    "message": { "type": "string" }
+                },
+                "required": ["agent", "project", "message"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
+/// Checks that a tool got these fields as text. A model sometimes guesses a field's name (`question` for
+/// `message`); saying which one is missing lets it try again instead of giving up.
+fn need_text(tool: &str, args: &Value, fields: &[&str]) -> Result<(), String> {
+    let missing: Vec<String> = fields.iter().filter(|f| !args[**f].is_string()).map(|f| format!("`{f}`")).collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let given: Vec<&str> = args.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+    let wanted: Vec<String> = fields.iter().map(|f| format!("`{f}`")).collect();
+    Err(format!(
+        "{tool} needs {} as text; missing {}. You sent: {}.",
+        wanted.join(" and "),
+        missing.join(", "),
+        if given.is_empty() { "nothing".to_string() } else { given.join(", ") }
+    ))
+}
+
+/// Checks the list a chat tool shows as a card (`todos`, `questions`): a list (or the same as JSON text, or a
+/// single item) of objects with `item` as text. The worker reads the same shapes (`worker::claude::list_of`);
+/// anything else would show nothing, so the agent hears what to send instead.
+fn need_list(tool: &str, args: &Value, field: &str, item: &str) -> Result<(), String> {
+    let list = match &args[field] {
+        Value::Array(a) => Some(a.clone()),
+        Value::String(s) => serde_json::from_str::<Value>(s).ok().and_then(|v| v.as_array().cloned()),
+        Value::Object(_) => Some(vec![args[field].clone()]),
+        _ => None,
+    };
+    let given: Vec<&str> = args.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+    let sent = if given.is_empty() { "nothing".to_string() } else { given.join(", ") };
+    match list {
+        None => Err(format!("{tool} needs `{field}`: a list of objects, each with `{item}`. You sent: {sent}. Nothing was shown; call it again with `{field}`.")),
+        Some(l) if l.is_empty() || l.iter().any(|x| !x[item].is_string()) => {
+            Err(format!("{tool} needs every item of `{field}` to be an object with `{item}` as text. Nothing was shown; call it again."))
+        }
+        Some(_) => Ok(()),
+    }
+}
+
+/// What to tell the agent when Scraptron answers with an error: its `error` message, or else the start of
+/// whatever it sent (a plain-text rejection from the JSON parser, a proxy page).
+fn error_text(status: u16, body: &str) -> String {
+    if let Some(e) = serde_json::from_str::<Value>(body).ok().and_then(|v| v["error"].as_str().map(String::from)) {
+        return e;
+    }
+    let text: String = body.trim().chars().take(300).collect();
+    if text.is_empty() {
+        format!("Scraptron refused the request ({status}).")
+    } else {
+        format!("Scraptron refused the request ({status}): {text}")
+    }
+}
+
+pub(crate) fn status_error(r: ureq::Response) -> String {
+    let status = r.status();
+    error_text(status, &r.into_string().unwrap_or_default())
+}
+
+/// A note id (or its first characters) safe to put in a path.
+fn note_id(args: &Value) -> Result<String, String> {
+    let id = args["id"].as_str().unwrap_or("").trim();
+    if id.len() < 8 || id.len() > 36 || !id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') {
+        return Err("id must be a note id from recall (at least 8 characters)".into());
+    }
+    Ok(id.to_string())
+}
+
+fn is_uuid(s: &str) -> bool {
+    s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
+}
+
+fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    let base = cfg.server.trim_end_matches('/');
+    let agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(30))
+        .build();
+    let req = |method: &str, path: &str| {
+        agent
+            .request(method, &format!("{base}/api/pm{path}"))
+            .set("X-Scraptron-PM-Token", &cfg.token)
+            .set("X-Scraptron-PM-Session", &cfg.session)
+    };
+    let res = match name {
+        "get_company" => req("GET", "/company").call(),
+        "propose_plan" => {
+            let mut body = args.clone();
+            body["pm_session_id"] = json!(cfg.session);
+            req("POST", "/plans").send_json(body)
+        }
+        "get_tasks" => {
+            let project = args["project"].as_str().unwrap_or("");
+            let q: String = project.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            req("GET", &format!("/tasks?project={q}")).call()
+        }
+        "create_project" => {
+            let mut body = json!({});
+            for k in ["name", "repo", "branch", "description", "worker", "agents", "teams"] {
+                if !args[k].is_null() {
+                    body[k] = args[k].clone();
+                }
+            }
+            req("POST", "/projects").send_json(body)
+        }
+        "remember" => {
+            let mut body = json!({ "note": args["note"] });
+            if let Some(p) = args["project"].as_str() {
+                body["project"] = json!(p);
+            }
+            req("POST", "/memory").send_json(body)
+        }
+        "recall" => {
+            let project = args["project"].as_str().unwrap_or("");
+            let q: String = project.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            req("GET", &format!("/memory?project={q}")).call()
+        }
+        "forget" => req("DELETE", &format!("/memory/{}", note_id(args)?)).call(),
+        "ask_agent" => {
+            need_text(name, args, &["agent", "project", "message"])?;
+            req("POST", "/ask").send_json(json!({ "agent": args["agent"], "project": args["project"], "message": args["message"] }))
+        }
+        "get_plan" | "get_session" => {
+            let (key, path) = if name == "get_plan" {
+                ("plan_id", "/plans/")
+            } else {
+                ("session_id", "/sessions/")
+            };
+            let id = args[key].as_str().unwrap_or("");
+            if !is_uuid(id) {
+                return Err(format!(
+                    "{key} must be an id like 0f3dabf2-cccd-4d9e-9f60-dddf243e18ba"
+                ));
+            }
+            req("GET", &format!("{path}{id}")).call()
+        }
+        other => return Err(format!("unknown tool {other}")),
+    };
+    match res {
+        Ok(r) => r.into_json::<Value>().map_err(|e| e.to_string()),
+        Err(ureq::Error::Status(_, r)) => Err(status_error(r)),
+        Err(e) => Err(format!("cannot reach Scraptron: {e}")),
+    }
+}
+
+/// The answer to one JSON-RPC message, or `None` for a notification (no `id`).
+pub fn answer(cfg: &McpConfig, req: &Value) -> Option<Value> {
+    let id = req.get("id").cloned()?;
+    let result = match req["method"].as_str().unwrap_or("") {
+        "initialize" => Ok(json!({
+            "protocolVersion": req["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "scraptron", "version": env!("CARGO_PKG_VERSION") }
+        })),
+        "tools/list" => Ok(json!({ "tools": if cfg.person { crate::person_mcp::tools() } else if cfg.scrum_master { with_attachments(sm_tools()) } else if cfg.product_owner { with_attachments(po_tools()) } else if cfg.agent {
+            let mut t = agent_tools();
+            if !cfg.token.is_empty() {
+                t.as_array_mut().unwrap().extend(team_tools().as_array().unwrap().iter().cloned());
+                t = with_attachments(t);
+            }
+            t
+        } else { with_attachments(tools()) } })),
+        "tools/call" => {
+            let name = req["params"]["name"].as_str().unwrap_or("");
+            let args = req["params"].get("arguments").cloned().unwrap_or(json!({}));
+            let attachment = if cfg.person { None } else { attachment_call(cfg, name, &args) };
+            Ok(match if let Some(r) = attachment { r } else if cfg.person { crate::person_mcp::call(cfg, name, &args) } else if cfg.scrum_master { sm_call(cfg, name, &args) } else if cfg.product_owner { po_call(cfg, name, &args) } else if cfg.agent { agent_call(cfg, name, &args) } else { call(cfg, name, &args) } {
+                Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }] }),
+                Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
+            })
+        }
+        "ping" => Ok(json!({})),
+        m => Err(json!({ "code": -32601, "message": format!("method not found: {m}") })),
+    };
+    Some(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+    })
+}
+
+/// Serves MCP on stdin/stdout until stdin closes.
+pub fn serve(cfg: McpConfig) -> anyhow::Result<()> {
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout().lock();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        let Ok(req) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        if let Some(msg) = answer(&cfg, &req) {
+            writeln!(out, "{msg}")?;
+            out.flush()?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tool_lists {
+    use super::*;
+
+    fn names(v: Value) -> Vec<String> {
+        v.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn each_side_gets_its_own_tools() {
+        let manager = names(tools());
+        for t in ["get_company", "propose_plan", "get_tasks", "ask_agent", "create_project", "remember", "recall", "forget"] {
+            assert!(manager.contains(&t.to_string()), "manager lacks {t}");
+        }
+        let mut agent = names(agent_tools());
+        agent.extend(names(team_tools()));
+        for t in ["update_plan", "ask_user", "list_teammates", "ask_agent", "remember", "recall", "forget", "review_task"] {
+            assert!(agent.contains(&t.to_string()), "agents lack {t}");
+        }
+        // Everyone reads the files attached in their chat, and no list has them twice.
+        for list in [with_attachments(tools()), with_attachments(po_tools()), with_attachments(sm_tools()), with_attachments(team_tools())] {
+            let n = names(list);
+            assert!(n.contains(&"read_attachment".to_string()) && n.contains(&"list_attachments".to_string()), "{n:?}");
+            let mut d = n.clone();
+            d.sort();
+            d.dedup();
+            assert_eq!(d.len(), n.len(), "{n:?}");
+        }
+        assert!(!agent.contains(&"create_project".to_string()), "only the manager creates projects");
+        assert!(!manager.contains(&"review_task".to_string()), "reviewing is an agent's work");
+        let po = names(po_tools());
+        assert_eq!(po, ["get_project_context", "get_backlog", "propose_stories"], "the Product Owner's own tools only");
+        assert_eq!(
+            names(sm_tools()),
+            ["get_board", "propose_sprint", "get_retrospective", "finish_retrospective", "list_teammates", "ask_agent"],
+            "the Scrum Master's own tools, and talking to the team"
+        );
+        // Both ask_agent schemas refuse fields they don't know, and need_text checks the same names.
+        for list in [tools(), team_tools()] {
+            let ask = list.as_array().unwrap().iter().find(|t| t["name"] == "ask_agent").unwrap();
+            assert_eq!(ask["inputSchema"]["additionalProperties"], json!(false));
+        }
+        // No tool listed twice on either side.
+        for list in [&manager, &agent] {
+            let mut d = list.clone();
+            d.sort();
+            d.dedup();
+            assert_eq!(d.len(), list.len(), "{list:?}");
+        }
+    }
+
+    #[test]
+    fn a_wrong_field_name_is_named_back() {
+        // An agent once sent `question` instead of `message`; the server's plain-text 422 became "request failed".
+        let e = need_text("ask_agent", &json!({ "agent": "Omar", "question": "Hi" }), &["agent", "message"]).unwrap_err();
+        assert!(e.contains("`message`") && e.contains("question"), "{e}");
+        assert!(need_text("ask_agent", &json!({ "agent": "Omar", "message": "Hi" }), &["agent", "message"]).is_ok());
+        assert!(need_text("ask_agent", &json!({ "agent": "Omar", "message": 5 }), &["agent", "message"]).is_err());
+    }
+
+    #[test]
+    fn chat_cards_say_which_field_is_wrong() {
+        // Seen live: update_plan with `plan` (text) and ask_user with `question` showed nothing.
+        let e = need_list("update_plan", &json!({ "plan": "1. Read\n2. Write" }), "todos", "content").unwrap_err();
+        assert!(e.contains("`todos`") && e.contains("You sent: plan"), "{e}");
+        let e = need_list("ask_user", &json!({ "question": "Which DB?" }), "questions", "question").unwrap_err();
+        assert!(e.contains("`questions`") && e.contains("You sent: question"), "{e}");
+        assert!(need_list("update_plan", &json!({ "todos": [{ "step": "x" }] }), "todos", "content").is_err());
+        assert!(need_list("update_plan", &json!({ "todos": [] }), "todos", "content").is_err());
+        // The shapes the worker reads all pass.
+        assert!(need_list("update_plan", &json!({ "todos": [{ "content": "A", "status": "pending" }] }), "todos", "content").is_ok());
+        assert!(need_list("update_plan", &json!({ "todos": "[{\"content\":\"A\",\"status\":\"pending\"}]" }), "todos", "content").is_ok());
+        assert!(need_list("ask_user", &json!({ "questions": { "question": "DB?", "options": [] } }), "questions", "question").is_ok());
+    }
+
+    #[test]
+    fn errors_that_are_not_json_still_say_something() {
+        assert_eq!(error_text(422, r#"{"error":"No teammate called \"x\"."}"#), "No teammate called \"x\".");
+        let e = error_text(422, "Failed to deserialize the JSON body into the target type: missing field `message`");
+        assert!(e.starts_with("Scraptron refused the request (422): ") && e.contains("missing field `message`"), "{e}");
+        assert_eq!(error_text(502, "  "), "Scraptron refused the request (502).");
+    }
+}

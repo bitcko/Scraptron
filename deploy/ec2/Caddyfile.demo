@@ -1,0 +1,24 @@
+# HTTPS for Scraptron and its demo server on the same machine (SCRAPTRON_CADDYFILE=Caddyfile.demo).
+# Caddy gets and renews a Let's Encrypt certificate for each name by itself.
+(proxy) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+{$SCRAPTRON_DOMAIN} {
+	import proxy
+	reverse_proxy scraptron:4780 {
+		# Live updates (server-sent events) must not wait in a buffer; WebSockets pass through as they are.
+		flush_interval -1
+	}
+}
+
+{$SCRAPTRON_DEMO_DOMAIN} {
+	import proxy
+	reverse_proxy demo:4780 {
+		flush_interval -1
+	}
+}

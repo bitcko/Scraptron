@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img"><title>Hex nut</title><rect width="64" height="64" fill="#C9CED6"/><defs><mask id="s-cut"><rect width="64" height="64" fill="white"/>
+    <path d="M37 22H26a5 5 0 0 0 0 10h6a5 5 0 0 1 0 10H21" fill="none" stroke="black" stroke-width="6" stroke-linecap="square"/></mask></defs>
+    <path d="M16 9H42L55 32 42 55H16L3 32Z" fill="#C4561C" mask="url(#s-cut)"/>
+    <path d="M49 42h8" stroke="#2F8F83" stroke-width="5"/>
+    <circle cx="57" cy="42" r="4" fill="#2F8F83"/></svg>

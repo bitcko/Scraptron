@@ -1,0 +1,147 @@
+// Video 3 (about 3 min): a feature → the Product Owner's stories → the Scrum Master's sprint with
+// assignees → three agents build it → the reviewer agent → accept and merge → close → retrospective.
+// Real agents; the waits are cut. Also takes `po-stories`, `sprint-card`
+// and `review-verdict`.
+const FEATURE =
+  'Let people split the bill between 2 and 10 people (show the amount each pays), and remember the last tip percentage they picked. Two small stories, no more than 3 points each.'
+
+export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
+  const project = `/projects/${seed.tip}`
+  const plansBefore = new Set((await api('GET', '/plans')).map((p) => p.id))
+  const sprintsBefore = new Set((await api('GET', `${project}/sprints`)).map((s) => s.id))
+
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Product Owner', 'start')
+  await rec.start()
+  await tab.caption('Describe a feature to the Product Owner.')
+  await sleep(1000)
+  await tab.click('Describe a feature')
+  await sleep(1200)
+  await tab.click('css:textarea[placeholder="Message Product Owner…"]')
+  await tab.type(FEATURE, { perKey: 18 })
+  await tab.key('Enter')
+  await sleep(3000)
+
+  rec.pause()
+  log('waiting for stories')
+  await until(async () => (await api('GET', '/plans')).find((p) => !plansBefore.has(p.id) && p.kind === 'stories' && p.status === 'pending'), 10, 'the stories')
+  await sleep(3000)
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Product Owner', 'start')
+  rec.resume()
+  await tab.caption('It writes user stories, with what "done" means and subtasks for your agents.')
+  await sleep(4500)
+  await shot('po-stories')
+  await tab.click('to the backlog')
+  await tab.caption('Add them to the backlog. Nothing starts yet.')
+  await sleep(2500)
+
+  await tab.scrollTo('Scrum Master', 'start')
+  await tab.caption('The Scrum Master plans a sprint from the backlog, sized to your team.')
+  await tab.click('Plan a sprint')
+  await sleep(1200)
+  await tab.click('css:textarea[placeholder="Message Scrum Master…"]')
+  await tab.type('Plan a one-week sprint with the new stories, and pick an agent for each.', { perKey: 18 })
+  await tab.key('Enter')
+  await sleep(3000)
+
+  rec.pause()
+  log('waiting for the sprint')
+  const sprint = await until(async () => (await api('GET', `${project}/sprints`)).find((s) => !sprintsBefore.has(s.id) && s.status === 'proposed'), 10, 'the sprint')
+  await sleep(3000)
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Scrum Master', 'start')
+  rec.resume()
+  await tab.caption('Each item has an agent. Start the sprint when it looks right.')
+  await sleep(4000)
+  await tab.click('Start the sprint with')
+  await sleep(3000)
+
+  // Starting a sprint moves its items to To do; you start them from the board. One card is dragged
+  // to Queued on camera, the rest through the same move (each starts when its agent has room and
+  // what it waits for is done).
+  const started = (await api('GET', `${project}/sprints`)).find((s) => s.id === sprint.id)
+  const inSprint = new Set(started.task_ids)
+  const leaves = (await api('GET', `/tasks?project_id=${seed.tip}`))
+    .filter((t) => (inSprint.has(t.id) || inSprint.has(t.parent_id)) && t.children === 0 && t.status === 'approved')
+    .sort((x, y) => x.waiting_for.length - y.waiting_for.length)
+  await tab.caption('Queue the sprint on the board. Each item starts when its agent has room.')
+  await tab.scrollTo('Import from GitHub', 'start')
+  await sleep(1500)
+  const lead = leaves.find((t) => !t.waiting_for.length)
+  if (lead) await tab.drag('card:' + lead.title, 'css:section[aria-label="Queued"]').catch((e) => log(`drag: ${e.message}`))
+  for (const t of [...leaves].reverse()) if (t.id !== lead?.id) await api('POST', `/tasks/${t.id}/move`, { status: 'queued' })
+  await sleep(2500)
+  await tab.caption('Bo, Fay and Dee build it, each on a branch of their own.')
+  await sleep(4000)
+
+  rec.pause()
+  log('waiting for work to start')
+  await sleep(30000)
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Scrum Master', 'start')
+  await shot('sprint-card')
+  await tab.goto('/office', 7000)
+  rec.resume()
+  await tab.caption('Everyone working shows up in the office.')
+  await sleep(6000)
+
+  rec.pause()
+  log('waiting for the reviews')
+  const ids = new Set(sprint.task_ids)
+  const reviewed = await until(async () => {
+    const all = await api('GET', `/tasks?project_id=${seed.tip}`)
+    // A story is done when its subtasks are: accept those as Rae passes them (off camera).
+    for (const t of all.filter((x) => ids.has(x.parent_id) && x.status === 'review' && x.review_verdict === 'accepted' && !x.review_waiting)) {
+      await api('POST', `/tasks/${t.id}/accept`, { merge: true }).catch(() => api('POST', `/tasks/${t.id}/accept`, { merge: false }))
+    }
+    const ts = all.filter((t) => ids.has(t.id) && t.kind !== 'subtask')
+    return ts.length && ts.every((t) => (t.status === 'review' && t.review_verdict === 'accepted') || t.status === 'done') ? ts : null
+  }, 60, 'the reviews')
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Import from GitHub', 'start')
+  rec.resume()
+  await tab.caption('Rae, the reviewer agent, checks each story before you do.')
+  await sleep(1500)
+  const first = reviewed.find((t) => t.status === 'review')
+  if (first) {
+    await tab.click('card:' + first.title)
+    await sleep(2000)
+    await tab.scrollTo('Done? Your review', 'start')
+    await sleep(2500)
+    await shot('review-verdict')
+    await tab.caption('Accept the work and merge it into main.')
+    await tab.click('Also merge its branch into main').catch(() => log('no merge checkbox'))
+    await sleep(600)
+    await tab.click('Accept')
+    await sleep(3000)
+    await tab.key('Escape')
+  }
+  rec.pause()
+  for (const t of reviewed.filter((x) => x.status === 'review' && x.id !== first?.id)) {
+    await api('POST', `/tasks/${t.id}/accept`, { merge: true }).catch((e) => log(`not merged: ${e.message}`))
+  }
+  await sleep(4000)
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Scrum Master', 'start')
+  rec.resume()
+  await tab.caption('Everything is in main. Close the sprint…')
+  await sleep(2000)
+  await tab.click('Close sprint')
+  await sleep(1200)
+  await tab.click('Close sprint')
+  await sleep(2500)
+
+  rec.pause()
+  log('waiting for the retrospective')
+  await until(async () => (await api('GET', `${project}/sprints`)).find((s) => s.id === sprint.id && s.retro?.status === 'done'), 20, 'the retrospective')
+  await sleep(2000)
+  await tab.goto(project, 3500)
+  await tab.scrollTo('Retrospective', 'start')
+  rec.resume()
+  await tab.caption('…and the Scrum Master runs a retrospective with the agents, then proposes the next sprint.')
+  await sleep(7000)
+  await tab.caption('')
+  await sleep(1000)
+  rec.posterAt = 14
+}

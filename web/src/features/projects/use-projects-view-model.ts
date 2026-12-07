@@ -1,0 +1,42 @@
+import { useQuery } from '@tanstack/react-query'
+import { useTranslations } from 'use-intl'
+import { useRepositories } from '@/composition/repositories'
+import type { ProjectInput } from '@/domain/models'
+import { unwrap } from '@/domain/result'
+import { useAction, useCatalog } from '@/features/shared/use-action'
+
+export function useProjectsViewModel() {
+  const { projects } = useRepositories()
+  const t = useTranslations('Projects')
+  const catalog = useCatalog()
+  const create = useAction(async (i: ProjectInput) => unwrap(await projects.create(i)), () => t('created'))
+  return { ...catalog, create } as const
+}
+
+export function useProjectViewModel(id: string) {
+  const { projects, tasks, dashboard } = useRepositories()
+  const t = useTranslations('Projects')
+  const catalog = useCatalog()
+  const project = useQuery({ queryKey: ['projects', id], queryFn: async () => unwrap(await projects.get(id)) })
+  const projectTasks = useQuery({ queryKey: ['tasks', { project_id: id }], queryFn: async () => unwrap(await tasks.list({ project_id: id })) })
+  const activity = useQuery({ queryKey: ['activity', { project_id: id }], queryFn: async () => unwrap(await dashboard.activity({ project_id: id, limit: 30 })) })
+
+  const p = project.data
+  return {
+    loading: project.isPending || catalog.loading,
+    error: project.error ?? catalog.error,
+    notFound: (project.error as { code?: string } | null)?.code === 'not_found',
+    retry: () => project.refetch(),
+    project: p,
+    teams: catalog.teams,
+    agents: catalog.agents,
+    projectTeams: catalog.teams.filter((tm) => p?.team_ids.includes(tm.id)),
+    projectAgents: catalog.agents.filter((a) => p?.agent_ids.includes(a.id)),
+    tasks: projectTasks.data ?? [],
+    activity: activity.data ?? [],
+    update: useAction(async (i: ProjectInput) => unwrap(await projects.update(id, i)), () => t('saved')),
+    remove: useAction(async () => unwrap(await projects.remove(id)), () => t('deleted')),
+    toggleTeam: useAction(async (teamId: string, on: boolean) => unwrap(await projects.setTeam(id, teamId, on))),
+    toggleAgent: useAction(async (agentId: string, on: boolean) => unwrap(await projects.setAgent(id, agentId, on))),
+  } as const
+}

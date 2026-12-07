@@ -1,0 +1,822 @@
+// Domain models. Schemas strip unknown fields and default the optional ones, so older and newer servers parse.
+import { z } from 'zod'
+import { ShareSchema } from './people'
+
+export const PROJECT_STATUSES = ['active', 'paused', 'done', 'archived'] as const
+export const TASK_STATUSES = ['backlog', 'proposed', 'approved', 'queued', 'running', 'review', 'done', 'rejected', 'failed'] as const
+export const PRIORITIES = ['high', 'normal', 'low'] as const
+/** The tools an agent can run on, in the order people see them (the server's `tools::Tool`). */
+export const PROVIDERS = ['claude', 'codex', 'gemini'] as const
+export type Provider = (typeof PROVIDERS)[number]
+/** What differs by tool. Typed for every tool, so adding one fails the type check until it is described here. */
+export const TOOL_INFO: Record<Provider, {
+  modelExample: string
+  /** Models to offer before any worker has listed the tool's own (Claude Code takes these aliases). */
+  models: readonly string[]
+  /** `agents.source` of agents imported from its own agent files; `null`: not imported yet. */
+  importSource: string | null
+  /** Can run on Ollama or LM Studio on the worker. */
+  localModels: boolean
+  /** A worker without it is told to install it (Gemini CLI is an extra). */
+  expected: boolean
+}> = {
+  claude: { modelExample: 'sonnet', models: ['fable', 'opus', 'sonnet', 'haiku'], importSource: 'claude-agents', localModels: true, expected: true },
+  codex: { modelExample: 'gpt-5-codex', models: [], importSource: 'codex-agents', localModels: true, expected: true },
+  gemini: { modelExample: 'gemini-2.5-pro', models: [], importSource: null, localModels: false, expected: false },
+}
+/** Nobody can answer a permission prompt in a headless run, so the mode decides what an agent may do. No bypass mode. */
+export const PERMISSION_MODES = ['manual', 'plan', 'acceptEdits', 'auto'] as const
+
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number]
+export type TaskStatus = (typeof TASK_STATUSES)[number]
+/** A piece of work, a group of stories (epic), a user story, or a step of a story or task. */
+export const TASK_KINDS = ['task', 'epic', 'story', 'subtask'] as const
+export type TaskKind = (typeof TASK_KINDS)[number]
+export type Priority = (typeof PRIORITIES)[number]
+export type PermissionMode = (typeof PERMISSION_MODES)[number]
+
+const ids = z.array(z.string()).default([])
+const count = z.number().default(0)
+
+/** Where a project's agents work: a git repository, a folder picked on a machine (no git), or a new folder. */
+export const WORKSPACE_KINDS = ['git', 'folder', 'scratch'] as const
+export type WorkspaceKind = (typeof WORKSPACE_KINDS)[number]
+
+export const ProjectSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  status: z.enum(PROJECT_STATUSES).catch('active'),
+  repo_url: z.string().default(''),
+  default_branch: z.string().default('main'),
+  workspace_kind: z.enum(WORKSPACE_KINDS).catch('git'),
+  /** The folder of a `folder` project, on its machine (`preferred_worker_id`). */
+  folder: z.string().default(''),
+  /** An agent that reviews finished tasks before you do (null: you alone). */
+  reviewer_id: z.string().nullable().default(null),
+  /** How many cards a board column may hold, by status. */
+  wip_limits: z.record(z.string(), z.number()).catch({}).default({}),
+  /** Pull requests close the GitHub issue a task came from, and accepting it comments there. */
+  issue_writeback: z.boolean().default(false),
+  /** The template it started from (software, design, …; empty for older projects). */
+  template: z.string().default(''),
+  preferred_worker_id: z.string().nullable().default(null),
+  owner_id: z.string().nullish(),
+  owner_name: z.string().nullish(),
+  /** The signed-in person's role here (missing in local mode: treat as manager). */
+  my_role: z.enum(['viewer', 'editor', 'manager']).optional(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  team_ids: ids,
+  agent_ids: ids,
+  open_tasks: count,
+  done_tasks: count,
+})
+export type Project = z.infer<typeof ProjectSchema>
+
+export const TeamSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().default(''),
+  color: z.string().default('#4f6bed'),
+  owner_id: z.string().nullish(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  member_ids: ids,
+  project_ids: ids,
+  /** What each agent does in this team: agent id → role (only those with one). */
+  member_roles: z.record(z.string(), z.string()).default({}),
+  people_count: z.number().default(0),
+})
+export type Team = z.infer<typeof TeamSchema>
+
+/** Model servers on a worker an agent can run on instead of its tool's own account ('' for none). */
+export const LOCAL_SERVERS = ['', 'ollama', 'lmstudio'] as const
+export type LocalServer = (typeof LOCAL_SERVERS)[number]
+
+export const AgentSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  display_name: z.string().default(''),
+  avatar: z.string().default(''),
+  color: z.string().default('#6366f1'),
+  role: z.string().default(''),
+  description: z.string().default(''),
+  instructions: z.string().default(''),
+  provider: z.enum(PROVIDERS).catch('claude'),
+  model: z.string().default(''),
+  permission_mode: z.enum(PERMISSION_MODES).catch('manual'),
+  /** May commit, pull, merge, push and open pull requests without asking. */
+  git_access: z.boolean().default(false),
+  /** Runs on this model server on the worker, with `model`; '' uses the tool's own account. */
+  local: z.enum(LOCAL_SERVERS).catch(''),
+  source: z.enum(['app', 'claude-agents', 'codex-agents']).catch('app'),
+  owner_id: z.string().nullish(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  team_ids: ids,
+  project_ids: ids,
+  open_tasks: count,
+})
+export type Agent = z.infer<typeof AgentSchema>
+
+/** Where a chat's work stands in git: commits on its branch, changes not committed, pushed or not. */
+export const WorkStateSchema = z.object({ commits: z.number(), dirty: z.boolean(), pushed: z.boolean().nullable().default(null) })
+
+export const TaskSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  project_name: z.string().default(''),
+  title: z.string(),
+  description: z.string().default(''),
+  status: z.enum(TASK_STATUSES).catch('approved'),
+  priority: z.enum(PRIORITIES).catch('normal'),
+  assignee_id: z.string().nullable().default(null),
+  assignee_name: z.string().nullable().default(null),
+  /** The worker it should run on (null: Scraptron picks), and its latest session. */
+  worker_id: z.string().nullable().default(null),
+  worker_name: z.string().nullable().default(null),
+  session_id: z.string().nullable().default(null),
+  /** Tasks of the same plan it waits for, and of those the ones not finished yet (titles). */
+  depends_on: z.array(z.string()).default([]),
+  waiting_for: z.array(z.string()).default([]),
+  /** Every chat that worked on it, newest first. */
+  chats: z.array(z.object({ id: z.string(), agent_id: z.string(), agent_name: z.string(), status: z.string(), created_at: z.string() })).default([]),
+  /** Where its work stood in git when its chat last finished (null: not known). */
+  work: WorkStateSchema.nullable().default(null),
+  /** The review: times the reviewer agent sent it back, its last word ('' / accepted / changes), what was said and by whom. */
+  review_rounds: z.number().default(0),
+  review_verdict: z.enum(['', 'accepted', 'changes', 'failed']).catch(''),
+  /** Its reviewer waits for room on the machine; it is asked when there is. */
+  review_waiting: z.boolean().optional(),
+  review_note: z.string().default(''),
+  review_by: z.string().default(''),
+  kind: z.enum(TASK_KINDS).catch('task'),
+  /** The epic, story or task it belongs to. */
+  parent_id: z.string().nullable().default(null),
+  parent_title: z.string().nullable().default(null),
+  /** "Done when" criteria. */
+  acceptance: z.array(z.string()).default([]),
+  points: z.number().nullable().default(null),
+  /** Where it came from (an import), e.g. `github` and `owner/repo#42`. */
+  source: z.string().default(''),
+  source_ref: z.string().default(''),
+  /** What it holds, and how much of that is finished. */
+  children: z.number().default(0),
+  children_done: z.number().default(0),
+  /** Its place in its column (lower is higher up), its labels and when it is due. */
+  position: z.number().default(0),
+  /** The sprint it is in. */
+  sprint_id: z.string().nullable().default(null),
+  labels: z.array(z.string()).default([]),
+  due_at: z.string().nullable().default(null),
+  created_at: z.string(),
+  updated_at: z.string(),
+  completed_at: z.string().nullable().default(null),
+})
+export type Task = z.infer<typeof TaskSchema>
+
+export const ActivitySchema = z.object({
+  id: z.number(),
+  project_id: z.string().nullable().default(null),
+  project_name: z.string().nullable().default(null),
+  agent_id: z.string().nullable().default(null),
+  agent_name: z.string().nullable().default(null),
+  task_id: z.string().nullable().default(null),
+  kind: z.string(),
+  message: z.string(),
+  /** The person who did it. */
+  user_name: z.string().nullish(),
+  created_at: z.string(),
+})
+export type Activity = z.infer<typeof ActivitySchema>
+
+export const DashboardSchema = z.object({
+  counts: z.object({
+    projects: count,
+    active_projects: count,
+    teams: count,
+    agents: count,
+    tasks_pending: count,
+    tasks_running: count,
+    tasks_review: count,
+    tasks_done: count,
+  }),
+  /** A new account's first steps, each done or not. */
+  setup: z.object({ worker: z.boolean(), agent_tool: z.boolean(), agents: z.boolean(), projects: z.boolean(), chats: z.boolean() }).partial().default({}),
+  active_sessions: z.array(z.lazy(() => SessionSchema)).default([]),
+  pending: z.array(TaskSchema).default([]),
+  in_progress: z.array(TaskSchema).default([]),
+  completed: z.array(TaskSchema).default([]),
+  activity: z.array(ActivitySchema).default([]),
+})
+export type Dashboard = z.infer<typeof DashboardSchema>
+
+export const ImportResultSchema = z.object({
+  folder: z.string(),
+  added: z.array(z.string()).default([]),
+  updated: z.array(z.string()).default([]),
+  skipped: z.array(z.string()).default([]),
+})
+export type ImportResult = z.infer<typeof ImportResultSchema>
+
+/** One row of a usage breakdown: turns, hours of agent time, and the cost Claude Code reported (US dollars). */
+export const UsageRowSchema = z.object({ name: z.string(), turns: z.number().default(0), hours: z.number().default(0), cost: z.number().default(0), shared: z.boolean().default(false) })
+export type UsageRow = z.infer<typeof UsageRowSchema>
+
+/** One share's use this month against its caps: of your machine by someone, or of someone's machine by you. */
+export const ShareUseSchema = z.object({ worker: z.string(), person: z.string(), turns: z.number(), hours: z.number(), cap_turns: z.number().nullable().default(null), cap_hours: z.number().nullable().default(null) })
+export type ShareUse = z.infer<typeof ShareUseSchema>
+
+/** Your use over the last 30 days, by day, project, agent and machine; and shares' use this month. */
+export const UsageReportSchema = z.object({
+  days: z.array(z.object({ date: z.string(), turns: z.number().default(0), hours: z.number().default(0), cost: z.number().default(0) })),
+  by_project: z.array(UsageRowSchema),
+  by_agent: z.array(UsageRowSchema),
+  /** `shared`: someone else's machine shared with you (their Claude Code or Codex login). */
+  by_worker: z.array(UsageRowSchema),
+  turns: z.number(),
+  hours: z.number(),
+  cost: z.number(),
+  on_my_machines: z.array(ShareUseSchema).default([]),
+  my_shares: z.array(ShareUseSchema).default([]),
+})
+export type UsageReport = z.infer<typeof UsageReportSchema>
+
+/** Whose agent files an import reads: Claude Code's (~/.claude/agents) or Codex's (~/.codex/agents). */
+export type AgentTool = Provider
+
+// ----- inputs -----
+
+export interface ProjectInput {
+  name?: string
+  description?: string
+  status?: ProjectStatus
+  repo_url?: string
+  default_branch?: string
+  workspace_kind?: WorkspaceKind
+  folder?: string
+  /** null clears it. */
+  reviewer_id?: string | null
+  /** Column limits by status (a missing status has none). */
+  wip_limits?: Record<string, number>
+  issue_writeback?: boolean
+  template?: string
+  /** null clears it. */
+  preferred_worker_id?: string | null
+}
+
+export interface TeamInput {
+  name?: string
+  description?: string
+  color?: string
+}
+
+export interface AgentInput {
+  name?: string
+  display_name?: string
+  avatar?: string
+  color?: string
+  role?: string
+  description?: string
+  instructions?: string
+  provider?: Provider
+  model?: string
+  permission_mode?: PermissionMode
+  git_access?: boolean
+  local?: LocalServer
+  team_ids?: string[]
+}
+
+export interface TaskInput {
+  project_id?: string
+  title?: string
+  description?: string
+  status?: TaskStatus
+  priority?: Priority
+  /** `null` unassigns. */
+  assignee_id?: string | null
+  /** `null`: Scraptron picks the worker. */
+  worker_id?: string | null
+  kind?: TaskKind
+  /** `null` takes it out of its epic or story. */
+  parent_id?: string | null
+  acceptance?: string[]
+  /** `null` clears the estimate. */
+  points?: number | null
+  labels?: string[]
+  /** An ISO date-time; `null` clears it. */
+  due_at?: string | null
+}
+
+/** Where a card was dropped: its column, the cards around it, and (Review → Running) what should change. */
+export interface TaskMove {
+  status: TaskStatus
+  before?: string
+  after?: string
+  comment?: string
+}
+
+export interface TaskFilter {
+  project_id?: string
+  assignee_id?: string
+  status?: TaskStatus
+}
+
+export interface ActivityFilter {
+  project_id?: string
+  agent_id?: string
+  limit?: number
+}
+
+// ----- sessions and workers -----
+
+export const SESSION_STATUSES = ['starting', 'running', 'idle', 'stopped', 'failed'] as const
+export type SessionStatus = (typeof SESSION_STATUSES)[number]
+
+export const SessionSchema = z.object({
+  id: z.string(),
+  agent_id: z.string(),
+  agent_name: z.string(),
+  project_id: z.string().nullable().default(null),
+  project_name: z.string().default(''),
+  task_id: z.string().nullable().default(null),
+  /** The task it works on, by title. */
+  task_title: z.string().nullish(),
+  worker_id: z.string().nullable().default(null),
+  worker_name: z.string().nullable().default(null),
+  user_id: z.string().nullish(),
+  user_name: z.string().nullish(),
+  provider: z.string(),
+  title: z.string(),
+  status: z.enum(SESSION_STATUSES).catch('stopped'),
+  branch: z.string().default(''),
+  worktree: z.string().default(''),
+  base_commit: z.string().default(''),
+  cost_usd: z.number().default(0),
+  error: z.string().default(''),
+  /** Its branch was merged into the project's base branch. */
+  merged_at: z.string().nullable().default(null),
+  /** The pull request opened for its branch (a github.com address). */
+  pr_url: z.string().default(''),
+  /** Its process was closed for being idle; the next message wakes it (a few seconds longer). */
+  asleep: z.boolean().default(false),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type Session = z.infer<typeof SessionSchema>
+
+/**
+ * A sprint's retrospective, run by the Scrum Master with the agents who worked on it once the sprint closes:
+ * `waiting` (its chat couldn't start yet), `running` (asking the team), `done` (with its Markdown report).
+ */
+export const RetroSchema = z.object({
+  id: z.string(),
+  sprint_id: z.string(),
+  status: z.enum(['waiting', 'running', 'done']).catch('waiting'),
+  session_id: z.string().nullable().default(null),
+  summary: z.string().default(''),
+  went_well: z.array(z.string()).default([]),
+  to_improve: z.array(z.string()).default([]),
+  actions: z.array(z.string()).default([]),
+  report: z.string().default(''),
+  plan_id: z.string().nullable().default(null),
+  next_sprint_id: z.string().nullable().default(null),
+  error: z.string().default(''),
+  created_at: z.string(),
+  finished_at: z.string().nullable().default(null),
+})
+export type Retro = z.infer<typeof RetroSchema>
+
+/** A sprint: proposed by the Scrum Master, then active until closed. `items` are its stories and tasks. */
+export const SprintSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  name: z.string(),
+  goal: z.string().default(''),
+  starts_on: z.string(),
+  ends_on: z.string(),
+  status: z.enum(['proposed', 'active', 'done', 'rejected']).catch('proposed'),
+  task_ids: z.array(z.string()).default([]),
+  /** `agent`: who has it; on a proposed sprint, who the Scrum Master suggests when nobody has it yet. */
+  items: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), status: z.string(), points: z.number().nullable().default(null), agent: z.string().nullable().default(null) })).default([]),
+  /** Its retrospective, once it has closed. */
+  retro: RetroSchema.nullable().default(null),
+})
+export type Sprint = z.infer<typeof SprintSchema>
+
+/** Work that repeats: a task queued each time, or a stand-up summary. */
+export const ScheduleSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  kind: z.enum(['task', 'standup']),
+  title: z.string(),
+  description: z.string().default(''),
+  assignee_id: z.string().nullable().default(null),
+  every: z.enum(['daily', 'weekdays', 'weekly']),
+  hour: z.number(),
+  weekday: z.number().default(0),
+  enabled: z.boolean().default(true),
+  next_run: z.string(),
+  last_run: z.string().nullable().default(null),
+})
+export type Schedule = z.infer<typeof ScheduleSchema>
+export interface ScheduleInput {
+  kind: 'task' | 'standup'
+  title: string
+  description?: string
+  assignee_id?: string | null
+  every: 'daily' | 'weekdays' | 'weekly'
+  hour: number
+  weekday?: number
+}
+
+/** A project's files on its machine: a folder's listing, or one file (base64). */
+export const ProjectFilesSchema = z.object({
+  listing: z.object({ path: z.string(), entries: z.array(z.object({ name: z.string(), dir: z.boolean(), size: z.number().default(0) })), truncated: z.boolean().default(false) }).optional(),
+  file: z.object({ path: z.string(), size: z.number(), mime: z.string(), data: z.string() }).optional(),
+})
+export type ProjectFiles = z.infer<typeof ProjectFilesSchema>
+
+/** A GitHub issue, as a worker lists it with `gh`; `imported` when a task of this project came from it. */
+export const IssueSchema = z.object({
+  number: z.number(),
+  title: z.string(),
+  body: z.string().default(''),
+  labels: z.array(z.string()).default([]),
+  state: z.string().default('open'),
+  url: z.string().default(''),
+  milestone: z.string().default(''),
+  assignees: z.array(z.string()).default([]),
+  imported: z.boolean().default(false),
+})
+export type Issue = z.infer<typeof IssueSchema>
+export const IssueListSchema = z.object({ repo: z.string(), issues: z.array(IssueSchema).default([]) })
+export type IssueList = z.infer<typeof IssueListSchema>
+export interface IssueFilter {
+  state?: 'open' | 'closed' | 'all'
+  label?: string
+  milestone?: string
+  assignee?: string
+}
+/** What an import did: as they are (added, skipped) or sent to the Product Owner (its chat). */
+export const ImportedSchema = z.object({ message: z.string(), added: z.number().optional(), skipped: z.number().optional(), session_id: z.string().optional() })
+export type Imported = z.infer<typeof ImportedSchema>
+
+/** What a board move did (empty when it only moved), and the task afterwards. */
+export const MovedSchema = z.object({ message: z.string().default(''), task: TaskSchema })
+export type Moved = z.infer<typeof MovedSchema>
+
+/** What accepting or sending back a task did, and the task afterwards. */
+export const ReviewedSchema = z.object({ message: z.string(), task: TaskSchema })
+export type Reviewed = z.infer<typeof ReviewedSchema>
+
+/** What merging or proposing a chat's branch did, and the chat afterwards. */
+export const BranchDoneSchema = z.object({ message: z.string(), session: SessionSchema })
+export type BranchDone = z.infer<typeof BranchDoneSchema>
+
+export const SessionMessageSchema = z.object({
+  id: z.number(),
+  role: z.enum(['user', 'assistant', 'tool', 'error', 'meta', 'todos', 'question', 'agent']).catch('meta'),
+  text: z.string(),
+  /** Structured content: tool details, the to-do list, questions with options. */
+  data: z.unknown().optional(),
+  created_at: z.string(),
+})
+export type SessionMessage = z.infer<typeof SessionMessageSchema>
+
+/** A file attached to a message: the agent finds it in its working folder. */
+export const AttachmentSchema = z.object({ id: z.string(), name: z.string(), size: z.number(), mime: z.string().default('application/octet-stream') })
+export type Attachment = z.infer<typeof AttachmentSchema>
+/** The most a file may weigh (the server's `uploads::MAX_UPLOAD`). */
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+/** The most files one message carries. */
+export const MAX_ATTACHMENTS = 10
+
+/** A message sent while the agent was still working; it goes with the next turn. */
+export const QueuedMessageSchema = z.object({ id: z.number(), text: z.string(), created_at: z.string(), attachments: z.array(AttachmentSchema).default([]) })
+export type QueuedMessage = z.infer<typeof QueuedMessageSchema>
+
+export const SessionDetailSchema = SessionSchema.extend({
+  messages: z.array(SessionMessageSchema).default([]),
+  live: z.string().default(''),
+  queued: z.array(QueuedMessageSchema).default([]),
+})
+export type SessionDetail = z.infer<typeof SessionDetailSchema>
+
+/** Which of your machines turns your speech into text (`null`: none, so the browser's speech service is used). */
+export const SpeechInfoSchema = z.object({ worker: z.object({ id: z.string(), name: z.string() }).nullable().default(null) })
+export type SpeechInfo = z.infer<typeof SpeechInfoSchema>
+
+/** Your recording as text, and the machine that wrote it down. */
+export const TranscriptSchema = z.object({ text: z.string(), worker_name: z.string().default('') })
+export type Transcript = z.infer<typeof TranscriptSchema>
+
+export const DiffSchema = z.object({ ok: z.boolean(), stat: z.string().default(''), patch: z.string().default(''), error: z.string().default(''), work: WorkStateSchema.nullable().default(null) })
+export type Diff = z.infer<typeof DiffSchema>
+
+/** A worker's version of each agent tool (`null`: not installed). */
+const TOOL_VERSIONS = {
+  claude: z.string().nullable().default(null),
+  codex: z.string().nullable().default(null),
+  gemini: z.string().nullable().default(null),
+} satisfies Record<Provider, z.ZodType>
+
+export const WorkerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  hostname: z.string().default(''),
+  os: z.string().default(''),
+  version: z.string().default(''),
+  is_local: z.boolean().default(false),
+  tools: z.object({
+    ...TOOL_VERSIONS,
+    git: z.string().nullable().default(null),
+    /** Models on the machine's Ollama or LM Studio that can use tools. */
+    local: z.array(z.object({ provider: z.enum(['ollama', 'lmstudio']).catch('ollama'), name: z.string() })).default([]),
+    /** The models each installed tool offers there, by tool. */
+    models: z.record(z.string(), z.array(z.string())).default({}),
+    /** Speech to text on the machine (whisper.cpp or Whisper), for voice in chats. */
+    speech: z.object({ engine: z.string(), model: z.string().default('') }).nullable().default(null),
+  }).partial().default({}),
+  max_sessions: z.number().default(4),
+  /** Minutes before an idle agent's process is closed to free the machine (0: never). */
+  idle_minutes: z.number().default(30),
+  /** Shows its person's notifications as the system's own. */
+  notify: z.boolean().default(true),
+  last_seen: z.string().nullable().default(null),
+  online: z.boolean().default(false),
+  running: z.number().default(0),
+  owner_id: z.string().nullish(),
+  owner_name: z.string().nullish(),
+  shared_with: z.number().optional(),
+  /** Yours: you may change and share it (missing in local mode: yours). */
+  mine: z.boolean().optional(),
+  /** Your own machine: you may run agents there without a share (an admin manages others' but doesn't run on them). */
+  own: z.boolean().optional(),
+  /** What you may do on it, when someone shared it with you. */
+  share: ShareSchema.nullish(),
+})
+export type Worker = z.infer<typeof WorkerSchema>
+
+/** A machine just added (or given a new token): the token is shown this once. */
+/** A new worker's token, shown once, with the lines that install it: bash (macOS, Linux) and PowerShell (Windows).
+ *  `platforms`: what the server has a build for, like Darwin-arm64, Linux-x86_64, Windows-x86_64. */
+export const NewWorkerSchema = z.object({
+  worker: WorkerSchema,
+  token: z.string(),
+  install: z.array(z.string()).default([]),
+  install_windows: z.array(z.string()).default([]),
+  platforms: z.array(z.string()).default([]),
+})
+export type NewWorker = z.infer<typeof NewWorkerSchema>
+
+/** The listener other machines' workers connect to. */
+export const WorkerNetworkSchema = z.object({
+  enabled: z.boolean(),
+  address: z.string(),
+  urls: z.array(z.string()).default([]),
+  /** Hosted server: always reachable at its public address (nothing to turn on). */
+  hosted: z.boolean().default(false),
+})
+export type WorkerNetwork = z.infer<typeof WorkerNetworkSchema>
+
+/** What a worker found for a repository. */
+export const RepoInfoSchema = z.object({
+  ok: z.boolean(),
+  error: z.string().default(''),
+  local: z.boolean().default(false),
+  branch_found: z.boolean().default(false),
+  default_branch: z.string().default(''),
+  remote_url: z.string().default(''),
+  github: z.string().default(''),
+  gh_ready: z.boolean().default(false),
+  /** Local-only folder with gh signed in: where a GitHub repository can be created. */
+  gh_user: z.string().default(''),
+  gh_orgs: z.array(z.string()).default([]),
+})
+/** A folder on a worker (paths use ~ for home). */
+export const FolderListingSchema = z.object({
+  worker_id: z.string(),
+  worker_name: z.string(),
+  path: z.string(),
+  parent: z.string().nullable().default(null),
+  git: z.boolean().default(false),
+  entries: z.array(z.object({ name: z.string(), dir: z.boolean(), git: z.boolean().default(false) })).default([]),
+  truncated: z.boolean().default(false),
+  error: z.string().default(''),
+})
+export type FolderListing = z.infer<typeof FolderListingSchema>
+
+export const RepoCheckSchema = z.object({ worker_id: z.string(), worker_name: z.string(), info: RepoInfoSchema })
+export type RepoCheck = z.infer<typeof RepoCheckSchema>
+
+/** Something an agent keeps between chats: its own (agent), its project's agents' (project), or the manager's (manager). */
+export const NoteSchema = z.object({
+  id: z.string(),
+  agent_id: z.string().nullable().default(null),
+  project_id: z.string().nullable().default(null),
+  author: z.string().default(''),
+  text: z.string(),
+  scope: z.enum(['agent', 'project', 'manager']),
+  created_at: z.string(),
+  updated_at: z.string(),
+})
+export type Note = z.infer<typeof NoteSchema>
+export interface NoteFilter {
+  agent_id?: string
+  project_id?: string
+  manager?: boolean
+}
+
+/** The CEO Manager's tool: Scraptron picks (Claude Code first), or one chosen. */
+/** The person's own assistants. Each has the same settings (name, tool, model, instructions), its own values. */
+export const ASSISTANTS = ['manager', 'product_owner', 'scrum_master'] as const
+export type AssistantKind = (typeof ASSISTANTS)[number]
+
+export const MANAGER_TOOLS = ['auto', ...PROVIDERS] as const
+export type ManagerTool = (typeof MANAGER_TOOLS)[number]
+
+/** Your own CEO Manager's settings. */
+export const ManagerSettingsSchema = z.object({
+  display_name: z.string().default(''),
+  model: z.string().default(''),
+  custom_instructions: z.string().default(''),
+  tool: z.enum(MANAGER_TOOLS).catch('auto'),
+  /** `ollama` or `lmstudio` when it runs on a local model (`model` names it). */
+  local: z.enum(['', 'ollama', 'lmstudio']).catch(''),
+  /** The tool new chats start on; empty when none is installed where it runs. */
+  runs_on: z.union([z.enum(PROVIDERS), z.literal('')]).catch(''),
+})
+export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
+
+/** Something an agent did that you should know about. */
+export const NotificationSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['reply', 'question', 'task_done', 'task_failed', 'agent_message', 'plan', 'project', 'worker_tools', 'invite_accepted', 'error']).catch('reply'),
+  title: z.string(),
+  body: z.string().default(''),
+  link: z.string().default(''),
+  session_id: z.string().nullable().default(null),
+  project_id: z.string().nullable().default(null),
+  agent_id: z.string().nullable().default(null),
+  read_at: z.string().nullable().default(null),
+  created_at: z.string(),
+})
+export type Notification = z.infer<typeof NotificationSchema>
+/** A page of notifications, newest first. `more`: older ones follow (ask with `before` = the last one's id). */
+export const NotificationListSchema = z.object({ unread: z.number().default(0), items: z.array(NotificationSchema).default([]), more: z.boolean().default(false) })
+/** Which page: after `before` (the last one shown), only unread ones, how many (default 60). */
+export interface NotificationQuery {
+  before?: string
+  unread?: boolean
+  limit?: number
+}
+export type NotificationList = z.infer<typeof NotificationListSchema>
+
+export interface WorkerInput {
+  name?: string
+  max_sessions?: number
+  idle_minutes?: number
+  /** Show its person's notifications as the system's own. */
+  notify?: boolean
+}
+
+/** Notification kinds a person may have shown on their own machines, in the order the app lists them. */
+export const DEVICE_KINDS = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached', 'invite_accepted', 'reply', 'error', 'agent_message', 'standup', 'worker_tools'] as const
+export type DeviceKind = (typeof DEVICE_KINDS)[number]
+export const DEFAULT_DEVICE_KINDS: DeviceKind[] = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached']
+
+/** Live events from the server (/api/events). */
+export type LiveEvent =
+  | { type: 'session'; session: Session }
+  | { type: 'message'; session_id: string; message: SessionMessage }
+  | { type: 'delta'; session_id: string; text: string }
+  | { type: 'queue'; session_id: string; queued: QueuedMessage[] }
+  | { type: 'worker'; worker_id: string; online: boolean }
+  | { type: 'notification'; user_id: string; notification: unknown }
+  | { type: 'plan'; plan_id: string }
+  | { type: 'sprint'; project_id: string }
+
+export interface NewSession {
+  agent_id: string
+  project_id: string
+  prompt: string
+  task_id?: string
+  /** Run on this worker (left out: Scraptron picks). */
+  worker_id?: string
+  /** Files attached to the first message (`upload` first). */
+  uploads?: string[]
+}
+
+export interface SessionFilter {
+  agent_id?: string
+  project_id?: string
+  active?: boolean
+}
+
+// ----- CEO Manager -----
+
+export const PlanTaskSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  description: z.string().default(''),
+  status: z.enum(TASK_STATUSES).catch('proposed'),
+  assignee_id: z.string().nullable().default(null),
+  assignee_name: z.string().nullable().default(null),
+  session_id: z.string().nullable().default(null),
+  session_status: z.string().nullable().default(null),
+  /** Tasks of this plan it waits for. */
+  depends_on: z.array(z.string()).default([]),
+  /** For the Product Owner's stories: story or subtask, its story, criteria and estimate. */
+  kind: z.enum(TASK_KINDS).catch('task'),
+  parent_id: z.string().nullable().default(null),
+  acceptance: z.array(z.string()).default([]),
+  points: z.number().nullable().default(null),
+  /** The GitHub issue it came from (`owner/name#12`). */
+  source_ref: z.string().default(''),
+})
+export type PlanTask = z.infer<typeof PlanTaskSchema>
+
+export const PlanSchema = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  project_name: z.string(),
+  pm_session_id: z.string().nullable().default(null),
+  request: z.string().default(''),
+  summary: z.string().default(''),
+  status: z.enum(['pending', 'approved', 'rejected', 'done']).catch('pending'),
+  /** `work`: the manager's tasks, which start when approved. `stories`: the Product Owner's, which go to the backlog. */
+  kind: z.enum(['work', 'stories']).catch('work'),
+  user_name: z.string().nullish(),
+  /** You may approve it (manager of its project; missing in local mode: yes). */
+  can_decide: z.boolean().optional(),
+  created_at: z.string(),
+  tasks: z.array(PlanTaskSchema).default([]),
+})
+export type Plan = z.infer<typeof PlanSchema>
+
+export const ManagerInfoSchema = z.object({ agent_id: z.string(), sessions: z.array(SessionSchema).default([]) })
+export type ManagerInfo = z.infer<typeof ManagerInfoSchema>
+
+export interface PlanDecision {
+  task_id: string
+  approve: boolean
+  assignee_id?: string
+}
+
+/** One of your MCP servers: tools for agents beyond files and the shell. Its secrets come back by name only. */
+export const MCP_TRANSPORTS = ['stdio', 'http'] as const
+export const McpServerSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  transport: z.enum(MCP_TRANSPORTS).catch('stdio'),
+  command: z.string().default(''),
+  args: z.array(z.string()).default([]),
+  url: z.string().default(''),
+  secret_names: z.array(z.string()).default([]),
+  notes: z.string().default(''),
+  agent_ids: z.array(z.string()).default([]),
+  team_ids: z.array(z.string()).default([]),
+  project_ids: z.array(z.string()).default([]),
+})
+export type McpServer = z.infer<typeof McpServerSchema>
+export interface McpServerInput {
+  name?: string
+  transport?: McpServer['transport']
+  command?: string
+  args?: string[]
+  url?: string
+  /** Values to set; `null` removes one; left out, the others stay. */
+  secrets?: Record<string, string | null>
+  notes?: string
+}
+export interface McpUses {
+  agent_ids: string[]
+  team_ids: string[]
+  project_ids: string[]
+}
+
+/** One of your skills: instructions (and small files) an agent uses for one kind of work. */
+export const SkillSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string(),
+  body: z.string().default(''),
+  files: z.record(z.string(), z.string()).default({}),
+  version: z.number().default(1),
+  agent_ids: z.array(z.string()).default([]),
+  team_ids: z.array(z.string()).default([]),
+  project_ids: z.array(z.string()).default([]),
+})
+export type Skill = z.infer<typeof SkillSchema>
+export interface SkillInput {
+  name?: string
+  description?: string
+  body?: string
+  files?: Record<string, string>
+  /** A whole SKILL.md, as brought in: its front matter gives the name and description. */
+  skill_md?: string
+}
+
+export * from './people'

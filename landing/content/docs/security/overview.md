@@ -1,0 +1,31 @@
+# What runs where
+
+Scraptron keeps your code, your agents and your sign-ins on your machines. This page says what runs where, what leaves the network, and how access is checked.
+
+## What runs where
+
+| Part | Runs on | Holds |
+| --- | --- | --- |
+| Server | your machine, or one server of yours | accounts, projects, tasks, chats' messages, notes |
+| Workers | each of your machines | clones and worktrees, the agent tools and their sign-ins |
+| Agents | the worker that runs them | their worktree; they use the model provider the tool is signed in to |
+
+**What leaves the network:** what the agent tools send to their model provider (Anthropic, OpenAI, Google), unless you use local models (Ollama or LM Studio), and git and `gh` calls to where your repositories are. Scraptron itself sends nothing to a service of its own.
+
+## Sign-in and access
+
+- Passwords are hashed with Argon2id; sign-ins are HttpOnly, SameSite=Strict cookies, and only their hash is stored. Two-factor sign-in (TOTP) with recovery codes.
+- Every API call checks the person's role on the project (viewer, editor, manager) or their share of a machine. What someone may not see answers "not found".
+- Admins manage accounts and machines, not their contents: no project, chat or agent of someone else's without an invite.
+- Tokens (workers, access tokens, agents' tools) are random, stored as SHA-256 hashes, shown once, and never put on a command line or in a URL.
+
+## Agents
+
+- Permission modes come from a fixed list and default to asking before changes; skipping all permission checks is never offered.
+- Each chat's tools get their own token that acts only as that chat's person, only during its turns.
+- On macOS, agents run in a system sandbox that keeps them away from the server's secrets, other chats' tokens and Docker. On Linux and Windows there is no such guard: run the worker as a user of its own.
+- What agents write is shown as text, never run as HTML, and pictures from the web load only after a click.
+
+## Reporting a problem
+
+Report a vulnerability privately through the repository's **Security** tab, not in a public issue. See `SECURITY.md` in the repository.

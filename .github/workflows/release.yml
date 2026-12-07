@@ -1,0 +1,53 @@
+# Release builds: one scraptron per platform with the web app inside, and the installers.
+# Runs when a version tag (v1.2.3) is pushed; the files go on that GitHub release.
+name: release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: web/package-lock.json }
+      - run: npm ci && npx vite build
+        working-directory: web
+      - uses: actions/upload-artifact@v4
+        with: { name: web-dist, path: web/dist }
+  build:
+    needs: web
+    strategy:
+      matrix:
+        include:
+          - { os: macos-14, target: aarch64-apple-darwin, name: scraptron-Darwin-arm64 }
+          - { os: macos-15-intel, target: x86_64-apple-darwin, name: scraptron-Darwin-x86_64 }
+          - { os: ubuntu-latest, target: x86_64-unknown-linux-musl, name: scraptron-Linux-x86_64, musl: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, name: scraptron-Linux-aarch64, musl: true }
+          - { os: windows-latest, target: x86_64-pc-windows-msvc, name: scraptron-Windows-x86_64.exe }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: web-dist, path: web/dist }
+      - run: rustup target add ${{ matrix.target }}
+      - if: matrix.musl
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+        env: { SCRAPTRON_EMBED_WEB: '1' }
+      - shell: bash
+        run: |
+          src=target/${{ matrix.target }}/release/scraptron
+          [ -f "$src.exe" ] && src="$src.exe"
+          cp "$src" "${{ matrix.name }}"
+      - uses: softprops/action-gh-release@v2
+        with: { files: '${{ matrix.name }}' }
+  installers:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: softprops/action-gh-release@v2
+        with: { files: "scripts/install.sh\nscripts/install.ps1" }

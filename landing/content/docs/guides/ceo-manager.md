@@ -1,0 +1,34 @@
+# The CEO Manager and plans
+
+Tell your CEO Manager a goal; it proposes tasks and who does each, and nothing starts until you approve.
+
+::shot manager-plan | A plan from the CEO Manager waiting for approval, with an agent on each task
+
+## Talk to it
+
+Open **CEO Manager** and say what you want, for example: "Start working on the sign-in page for the shop".
+
+It reads your company (projects, teams, agents, their open work) through Scraptron's tools only: it can't edit files or run commands. It can:
+
+- propose a plan of tasks, each with an agent, and an order ("review after the build");
+- ask an agent on a project how its work is going;
+- create a project from a folder or a git URL;
+- remember what you tell it about how you like to work.
+
+Everyone has their own manager. Its chats, settings and notes are yours alone; admins don't see them.
+
+## Approve a plan
+
+A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start**, or **Reject plan**.
+
+- Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
+- When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.
+- A task that waits for others shows **Waits for …** and starts when they are finished.
+
+## Reports
+
+When a task's agent finishes, the task moves to **Review** and the manager is told once. It reads the result and reports in its chat. If the work isn't committed or pushed yet, it hears that too.
+
+## Settings
+
+**Settings** on the CEO Manager page: its name, the tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI), its model, and your own instructions, added to its built-in ones in every new chat.

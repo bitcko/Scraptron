@@ -1,0 +1,40 @@
+# Your first project and agent
+
+Make a project from a repository, add an agent, and have it change something you can review and merge.
+
+## 1. A project
+
+**Projects → New project.** Give it a name and where the work lives:
+
+- **A git repository:** a folder on this machine (`~/code/shop`) or a URL (`git@github.com:you/shop.git`). **Check** makes sure the machine can reach it.
+- **A folder without git:** designs, documents, anything. Agents work in the folder itself, one at a time, and every turn can be undone.
+
+**Start from** a template (Software, Design, Writing, Research, Marketing) to get agents with instructions for that kind of work, or start blank.
+
+::shot new-project | The New project dialog with a git repository checked
+
+## 2. An agent
+
+**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex or Gemini CLI), a model, and instructions. **Permissions** decide what it may do without asking; the default asks before every change.
+
+Put it on the project (**Projects → the project → Who works on this project**), or in a team that is.
+
+## 3. A chat
+
+Open the agent and write what you want, for example: "Add a README section that explains how to run the tests."
+
+- The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched.
+- Its steps and to-do list show as it works. Messages you send while it works wait and go together when its turn ends.
+- **Changes** shows the diff of its branch.
+
+::shot chat-diff | A chat with the agent's reply and the Changes view of its branch
+
+## 4. Merge
+
+When you are happy, **Merge** puts the branch into the project's main branch, or **Pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit gets a **Commit changes** button first.
+
+## 5. Tasks instead of chats
+
+For work you want to track, make a **task** on the project's board and assign it to the agent. Starting it opens a chat like the one above; when the agent is done the task waits in **Review**. See [the board](/docs/guides/board) and [review](/docs/guides/review).
+
+Next: [add a second machine](/docs/get-started/second-machine).

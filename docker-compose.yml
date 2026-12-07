@@ -1,0 +1,22 @@
+# Local database for Scraptron. Bound to 127.0.0.1 only.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: scraptron-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: scraptron
+      POSTGRES_PASSWORD: scraptron
+      POSTGRES_DB: scraptron
+    ports:
+      - "127.0.0.1:5445:5432"
+    volumes:
+      # The volume keeps its old name: renamed, Docker would start an empty database next to the real one.
+      - agent-hq-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scraptron -d scraptron"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  agent-hq-db:

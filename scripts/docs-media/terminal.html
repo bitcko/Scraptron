@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- A terminal window for the docs' videos: record.mjs opens it and calls play() with a command
+     and the real output of running it (captured beforehand), so the video shows what people see. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Terminal</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #14121f; font: 15px/1.5 ui-monospace, 'SF Mono', Menlo, monospace; }
+  body { display: grid; place-items: center; background: radial-gradient(1200px 700px at 30% 20%, #2a2350, #14121f); }
+  .win { width: min(1100px, 86vw); height: min(620px, 76vh); border-radius: 12px; overflow: hidden; background: #0f0e17; box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08); display: flex; flex-direction: column; }
+  .bar { height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 14px; background: #1c1a28; color: #a5a1c2; font: 13px system-ui, sans-serif; }
+  .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .title { flex: 1; text-align: center; margin-right: 60px; }
+  pre { flex: 1; margin: 0; padding: 16px 20px; color: #e8e6f3; white-space: pre-wrap; word-break: break-all; overflow: hidden; }
+  .p { color: #8b7cff; } .c { color: #fff; } .dim { color: #8f8aa8; }
+  .caret { display: inline-block; width: 9px; height: 18px; background: #e8e6f3; vertical-align: -3px; animation: b 1s steps(1) infinite; }
+  @keyframes b { 50% { opacity: 0; } }
+</style>
+</head>
+<body>
+<div class="win">
+  <div class="bar"><span class="dot" style="background:#ff5f57"></span><span class="dot" style="background:#febc2e"></span><span class="dot" style="background:#28c840"></span><span class="title" id="title">Terminal</span></div>
+  <pre id="out"><span class="p">~ %</span> <span class="caret"></span></pre>
+</div>
+<script>
+  const out = document.getElementById('out')
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+  const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c])
+  let text = ''
+  const render = (caret = true) => { out.innerHTML = text + (caret ? '<span class="caret"></span>' : ''); out.scrollTop = out.scrollHeight
+    const lines = out.innerHTML.split('\n'); if (lines.length > 30) { text = lines.slice(-30).join('\n'); out.innerHTML = text + (caret ? '<span class="caret"></span>' : '') } }
+  /** steps: [{ cmd, title? } | { out, wait? } | { pause }] */
+  window.play = async (steps) => {
+    text = ''
+    for (const s of steps) {
+      if (s.title) document.getElementById('title').textContent = s.title
+      if (s.cmd !== undefined) {
+        text += '<span class="p">~ %</span> '
+        for (const ch of s.cmd) { text += `<span class="c">${esc(ch)}</span>`; render(); await sleep(s.perKey ?? 28) }
+        await sleep(400)
+        text += '\n'
+        render()
+      } else if (s.out !== undefined) {
+        await sleep(s.wait ?? 120)
+        text += `<span class="${s.dim ? 'dim' : ''}">${esc(s.out)}</span>\n`
+        render()
+      } else if (s.pause) {
+        await sleep(s.pause)
+      }
+    }
+    render()
+    return true
+  }
+</script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+[package]
+name = "scraptron"
+version = "0.1.0"
+edition = "2021"
+description = "Scraptron: manage projects, teams and AI agents (Claude Code, Codex) on local workers"
+license = "AGPL-3.0-only"
+publish = false
+
+[[bin]]
+name = "scraptron"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+hmac = "0.12"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+sha1 = "0.10"
+axum = { version = "0.8", features = ["macros", "ws"] }
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive", "env"] }
+dotenvy = "0.15"
+futures-util = "0.3"
+hostname = "0.4"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
+ureq = { version = "2", default-features = false, features = ["json", "tls"] }
+tower-http = { version = "0.6", features = ["trace", "fs", "set-header"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
+pdf-extract = "0.12.1"
+
+[dev-dependencies]
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[lib]
+name = "scraptron"
+path = "src/lib.rs"

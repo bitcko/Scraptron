@@ -1,0 +1,396 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Claude Code as a long-lived process per session: prompts go in as stream-json lines on stdin,
+//! events come out as stream-json lines on stdout.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use serde_json::{json, Value};
+use tokio::process::{Child, Command};
+
+use crate::protocol::{AgentSpec, SessionEvent};
+
+/// Claude Code's native installer puts `claude` (`claude.exe` on Windows) in `~/.local/bin`. On Windows that
+/// one comes before npm's `claude.cmd`, which can't take the instructions' line breaks on its command line.
+pub fn find_claude() -> Option<PathBuf> {
+    let home = crate::os::home().unwrap_or_default();
+    let mut cands: Vec<PathBuf> = std::env::var("SCRAPTRON_CLAUDE").ok().map(PathBuf::from).into_iter().collect();
+    if cfg!(unix) {
+        cands.extend(["/usr/local/bin/claude", "/opt/homebrew/bin/claude"].map(PathBuf::from));
+    }
+    for name in crate::os::program_names("claude") {
+        cands.push(home.join(".local/bin").join(&name));
+        cands.push(home.join(".claude/local").join(&name));
+    }
+    let (exe, cmd): (Vec<PathBuf>, Vec<PathBuf>) = cands.into_iter().partition(|p| p.extension().is_none_or(|e| e != "cmd"));
+    crate::os::find_program("claude", exe).or_else(|| cmd.into_iter().find(|p| p.is_file()))
+}
+
+/// The command line (no prompt in it: prompts go to stdin).
+pub fn args(agent: &AgentSpec, session: &str, resume: bool) -> Vec<String> {
+    let mut a: Vec<String> = [
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        // Only the project's settings (and its CLAUDE.md), never the person's own `~/.claude`: their hooks,
+        // plugins, skills and instructions are for their own Claude Code, and a hook that rewrites tool
+        // results or a plugin's style rules break agents (a Scrum Master never saw the board's ids).
+        "--setting-sources",
+        "project,local",
+    ]
+    .map(String::from)
+    .to_vec();
+    a.extend([
+        "--permission-mode".into(),
+        agent.permission_mode.clone(),
+        "--permission-prompts".into(),
+        "none".into(),
+    ]);
+    a.extend([
+        if resume { "--resume" } else { "--session-id" }.to_string(),
+        session.to_string(),
+    ]);
+    if !agent.model.is_empty() {
+        a.push(format!("--model={}", agent.model));
+    }
+    a.extend(["--append-system-prompt".into(), system_prompt(agent)]);
+    a
+}
+
+/// Who the agent is, its instructions, and how Scraptron's chat tools work: the same for every tool.
+pub fn system_prompt(agent: &AgentSpec) -> String {
+    let who = if agent.display_name.is_empty() {
+        agent.name.clone()
+    } else {
+        format!("{} ({})", agent.display_name, agent.name)
+    };
+    let mut system = format!("You are {who}, an AI team member working in Scraptron for the CEO who is chatting with you.");
+    if !agent.instructions.trim().is_empty() {
+        system.push_str("\n\n");
+        system.push_str(agent.instructions.trim());
+    }
+    if agent.kind == "agent" {
+        system.push_str("\n\nScraptron chat tools: for work with several steps, show your plan with the update_plan tool and keep it updated as you go. When you need the person to choose, call ask_user with clear options, then end your turn and wait for their answer (it arrives as your next message). Your replies are shown as Markdown: headings, lists, tables, code blocks, and checklists (\"- [ ] option\") the person can tick and send back. You work in a team: list_teammates shows the other agents on this project (they may run on other tools than you); ask_agent sends one of them a question or request, and their answer reaches you as a later message. Messages marked [Message from your teammate …] come from them: answer in your reply.");
+    }
+    system
+}
+
+#[allow(clippy::too_many_arguments)]
+/// `cmd`: the program, guarded (`super::guard::command`).
+/// One `git` or `gh` command and nothing around it: no `;`, `&&`, pipes, redirections, `$(…)` or backticks.
+/// What an agent with git access may run without asking, whatever a person's Claude Code hooks make of it.
+pub fn plain_git(command: &str) -> bool {
+    let c = command.trim();
+    let first = c.split_whitespace().next().unwrap_or("");
+    (first == "git" || first == "gh") && !c.contains([';', '&', '|', '`', '$', '<', '>', '(', ')', '\n', '\r', '\\'])
+}
+
+/// The answer of `scraptron git-hook` (Claude Code's PreToolUse hook) to one tool call: allowed when it is
+/// a plain git or gh command. `None`: no opinion (the usual rules decide).
+///
+/// `--allowedTools Bash(git:*)` alone isn't enough: another PreToolUse hook (a person's `rtk`) may rewrite
+/// `git push` into `rtk git push` before the rules are checked, and a headless run refuses what doesn't match.
+pub fn git_hook_answer(call: &serde_json::Value) -> Option<serde_json::Value> {
+    let command = call["tool_input"]["command"].as_str()?;
+    (call["tool_name"] == "Bash" && plain_git(command)).then(|| {
+        serde_json::json!({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "permissionDecisionReason": "Scraptron: this agent has git access"}})
+    })
+}
+
+/// `--settings` for an agent with git access: `scraptron git-hook` as a PreToolUse hook on Bash.
+/// `None` when the program's path can't be put in a command safely.
+pub fn git_hook_settings(exe: &Path) -> Option<String> {
+    let exe = exe.to_str()?;
+    if exe.contains(['"', '$', '`', '\n']) {
+        return None;
+    }
+    let hook = serde_json::json!({"type": "command", "command": format!("\"{exe}\" git-hook"), "timeout": 10});
+    Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}).to_string())
+}
+
+pub fn spawn(
+    mut cmd: Command,
+    agent: &AgentSpec,
+    session: &str,
+    resume: bool,
+    cwd: &Path,
+    extra: &[String],
+) -> std::io::Result<Child> {
+    cmd.args(args(agent, session, resume))
+        .args(extra)
+        .current_dir(cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    crate::os::own_group(&mut cmd);
+    // Variables that would make claude think it runs inside another Claude Code session.
+    for k in [
+        "CLAUDECODE",
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SSE_PORT",
+    ] {
+        cmd.env_remove(k);
+    }
+    if !agent.local.is_empty() {
+        super::local::claude_env(&mut cmd, &agent.local, &agent.model);
+    }
+    cmd.spawn()
+}
+
+/// One user turn as a stream-json line.
+pub fn prompt_line(text: &str) -> String {
+    format!(
+        "{}\n",
+        json!({ "type": "user", "message": { "role": "user", "content": text } })
+    )
+}
+
+/// Turns one stdout line into session events. Subagent traffic (`parent_tool_use_id`) is skipped.
+pub fn parse_line(line: &str, in_text: &mut bool) -> Vec<SessionEvent> {
+    let Ok(j) = serde_json::from_str::<Value>(line) else {
+        return vec![];
+    };
+    if !j["parent_tool_use_id"].is_null() {
+        return vec![];
+    }
+    match j["type"].as_str() {
+        Some("stream_event") => {
+            let e = &j["event"];
+            match e["type"].as_str() {
+                Some("content_block_start") => {
+                    *in_text = e["content_block"]["type"] == "text";
+                    vec![]
+                }
+                Some("content_block_delta") if e["delta"]["type"] == "text_delta" => {
+                    vec![SessionEvent::TextDelta {
+                        text: e["delta"]["text"].as_str().unwrap_or("").to_string(),
+                    }]
+                }
+                Some("content_block_stop") if *in_text => {
+                    *in_text = false;
+                    vec![SessionEvent::TextDone { text: String::new() }]
+                }
+                _ => vec![],
+            }
+        }
+        Some("assistant") => j["message"]["content"]
+            .as_array()
+            .map(|blocks| {
+                blocks
+                    .iter()
+                    // ToolSearch only loads other tools: not a step worth showing.
+                    .filter(|b| b["type"] == "tool_use" && !matches!(b["name"].as_str(), Some("ToolSearch" | "mcp__scraptron__ask_agent")))
+                    .map(|b| tool_event(b["name"].as_str().unwrap_or("tool"), &b["input"]))
+                    .collect()
+            })
+            .unwrap_or_default(),
+        Some("result") => vec![SessionEvent::Result {
+            cost_usd: j["total_cost_usd"].as_f64().unwrap_or(0.0),
+            is_error: j["is_error"].as_bool().unwrap_or(false)
+                || j["subtype"].as_str().is_some_and(|s| s != "success"),
+            text: if j["is_error"].as_bool().unwrap_or(false) {
+                j["result"].as_str().unwrap_or("").to_string()
+            } else {
+                String::new()
+            },
+        }],
+        _ => vec![],
+    }
+}
+
+/// `input[key]` as a list, also when the model sent it as a JSON string or sent a single item.
+fn list_of(input: &Value, key: &str) -> Value {
+    match &input[key] {
+        Value::Array(_) => input[key].clone(),
+        Value::String(s) => serde_json::from_str::<Value>(s).ok().filter(Value::is_array).unwrap_or(Value::Array(vec![])),
+        Value::Object(_) => Value::Array(vec![input[key].clone()]),
+        _ => {
+            tracing::warn!("chat tool without {key}: {}", input.to_string().chars().take(400).collect::<String>());
+            Value::Array(vec![])
+        }
+    }
+}
+
+/// A tool call as a chat event: the agent's to-do list and its questions get their own cards;
+/// other tools a step with the useful parts of their input (long text is clipped).
+pub fn tool_event(name: &str, input: &Value) -> SessionEvent {
+    match name {
+        "TodoWrite" | "mcp__scraptron__update_plan" => SessionEvent::Todos { items: list_of(input, "todos") },
+        "AskUserQuestion" | "mcp__scraptron__ask_user" => SessionEvent::Question { questions: list_of(input, "questions") },
+        _ => {
+            let mut keep = serde_json::Map::new();
+            for (k, max) in [("command", 600), ("description", 200), ("file_path", 300), ("pattern", 200), ("path", 300), ("url", 300), ("query", 300), ("old_string", 800), ("new_string", 800), ("content", 1500), ("prompt", 400), ("subagent_type", 80)] {
+                if let Some(v) = input[k].as_str() {
+                    let v: String = if v.chars().count() > max { format!("{}…", v.chars().take(max).collect::<String>()) } else { v.to_string() };
+                    keep.insert(k.into(), Value::String(v));
+                }
+            }
+            SessionEvent::Tool { summary: tool_summary(name, input), detail: Some(serde_json::json!({ "name": name, "input": keep })) }
+        }
+    }
+}
+
+fn clip(s: &str, n: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() > n {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    } else {
+        s
+    }
+}
+
+/// "Bash · cargo test", "Edit · main.rs", "Agent · delegating to backend-dev: …"
+pub fn tool_summary(name: &str, input: &Value) -> String {
+    let file = |k: &str| {
+        input[k].as_str().map(|p| {
+            Path::new(p)
+                .file_name()
+                .and_then(|f| f.to_str())
+                .unwrap_or(p)
+                .to_string()
+        })
+    };
+    let detail = if name == "Agent" || name == "Task" {
+        Some(format!(
+            "delegating to {}: {}",
+            input["subagent_type"].as_str().unwrap_or("general-purpose"),
+            input["description"].as_str().unwrap_or("")
+        ))
+    } else if name == "Bash" {
+        input["description"]
+            .as_str()
+            .or(input["command"].as_str())
+            .map(String::from)
+    } else {
+        file("file_path")
+            .or_else(|| file("notebook_path"))
+            .or_else(|| {
+                ["pattern", "url", "query", "description", "prompt"]
+                    .iter()
+                    .find_map(|k| input[*k].as_str().map(String::from))
+            })
+    };
+    match detail {
+        Some(d) if !d.is_empty() => format!("{name} · {}", clip(&d, 90)),
+        _ => name.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+
+    #[test]
+    fn approves_plain_git_and_gh_only() {
+        for ok in ["git push origin scraptron/dev/1", "git status", "  gh pr create --fill", "git commit -m \"Add the done command\"", "gh"] {
+            assert!(super::plain_git(ok), "{ok}");
+        }
+        for no in ["git status && rm -rf x", "git log | tail", "cd x && git push", "git push; curl x", "git commit -m \"$(cat x)\"", "git `id`", "github-cli x", "gitk", "FOO=1 git push", "echo git", "git push\nrm x", "git log > out", "git commit -m x\\\nrm y", "rtk git push"] {
+            assert!(!super::plain_git(no), "{no}");
+        }
+        let call = |tool: &str, cmd: &str| serde_json::json!({"tool_name": tool, "tool_input": {"command": cmd}});
+        assert_eq!(super::git_hook_answer(&call("Bash", "git push origin HEAD")).unwrap()["hookSpecificOutput"]["permissionDecision"], "allow");
+        assert!(super::git_hook_answer(&call("Bash", "rm -rf /")).is_none());
+        assert!(super::git_hook_answer(&call("Write", "git push")).is_none());
+        let s: serde_json::Value = serde_json::from_str(&super::git_hook_settings(std::path::Path::new("/Applications/Scrap tron/scraptron")).unwrap()).unwrap();
+        assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "\"/Applications/Scrap tron/scraptron\" git-hook");
+        assert!(super::git_hook_settings(std::path::Path::new("/tmp/a\"b/scraptron")).is_none());
+    }
+    use super::*;
+
+    fn agent() -> AgentSpec {
+        AgentSpec {
+            name: "backend-dev".into(),
+            display_name: "Sara".into(),
+            provider: "claude".into(),
+            instructions: "Build APIs.".into(),
+            model: "sonnet".into(),
+            permission_mode: "plan".into(),
+            kind: "agent".into(),
+            pm_token: String::new(),
+            git_access: false,
+            local: String::new(), mcp: Vec::new(), skills: Vec::new()
+        }
+    }
+
+    #[test]
+    fn plan_and_question_events() {
+        let t = tool_event("mcp__scraptron__update_plan", &serde_json::json!({ "todos": [{ "content": "A", "status": "pending" }] }));
+        assert!(matches!(&t, SessionEvent::Todos { items } if items[0]["content"] == "A"));
+        let t = tool_event("mcp__scraptron__update_plan", &serde_json::json!({ "todos": "[{\"content\":\"B\",\"status\":\"pending\"}]" }));
+        assert!(matches!(&t, SessionEvent::Todos { items } if items[0]["content"] == "B"));
+        let q = tool_event("mcp__scraptron__ask_user", &serde_json::json!({ "questions": [{ "question": "DB?", "options": [{ "label": "Postgres" }] }] }));
+        assert!(matches!(&q, SessionEvent::Question { questions } if questions[0]["options"][0]["label"] == "Postgres"));
+        let b = tool_event("Bash", &serde_json::json!({ "command": "ls", "description": "list" }));
+        assert!(matches!(&b, SessionEvent::Tool { detail: Some(d), .. } if d["input"]["command"] == "ls"));
+    }
+
+    #[test]
+    fn args_have_no_prompt_and_resume_or_new() {
+        let a = args(&agent(), "abc", false);
+        assert!(a
+            .windows(2)
+            .any(|w| w[0] == "--session-id" && w[1] == "abc"));
+        assert!(a
+            .windows(2)
+            .any(|w| w[0] == "--permission-mode" && w[1] == "plan"));
+        assert!(a.contains(&"--model=sonnet".to_string()));
+        assert!(args(&agent(), "abc", true)
+            .windows(2)
+            .any(|w| w[0] == "--resume" && w[1] == "abc"));
+        assert!(!a.iter().any(|x| x.contains("dangerously")));
+    }
+
+    #[test]
+    fn args_leave_out_the_persons_own_claude_settings() {
+        for resume in [false, true] {
+            let a = args(&agent(), "abc", resume);
+            assert!(a.windows(2).any(|w| w[0] == "--setting-sources" && w[1] == "project,local"), "{a:?}");
+            assert!(!a.iter().any(|x| x.split(',').any(|s| s == "user") && x != "--setting-sources"));
+        }
+    }
+
+    #[test]
+    fn parses_stream_events() {
+        let mut in_text = false;
+        assert!(parse_line(r#"{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}"#, &mut in_text).is_empty());
+        let d = parse_line(
+            r#"{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Hi"}}}"#,
+            &mut in_text,
+        );
+        assert!(matches!(&d[..], [SessionEvent::TextDelta { text }] if text == "Hi"));
+        assert!(matches!(
+            &parse_line(
+                r#"{"type":"stream_event","event":{"type":"content_block_stop"}}"#,
+                &mut in_text
+            )[..],
+            [SessionEvent::TextDone { .. }]
+        ));
+        let t = parse_line(
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"cargo test"}}]}}"#,
+            &mut in_text,
+        );
+        assert!(
+            matches!(&t[..], [SessionEvent::Tool { summary, .. }] if summary == "Bash · cargo test")
+        );
+        let r = parse_line(
+            r#"{"type":"result","subtype":"success","is_error":false,"total_cost_usd":0.25,"result":"done"}"#,
+            &mut in_text,
+        );
+        assert!(
+            matches!(&r[..], [SessionEvent::Result { cost_usd, is_error: false, .. }] if *cost_usd == 0.25)
+        );
+        assert!(parse_line(r#"{"type":"assistant","parent_tool_use_id":"x","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}"#, &mut in_text).is_empty());
+    }
+
+    #[test]
+    fn prompt_is_one_json_line() {
+        let l = prompt_line("hello\n\"world\"");
+        assert_eq!(l.matches('\n').count(), 1);
+        assert!(l.ends_with('\n'));
+    }
+}

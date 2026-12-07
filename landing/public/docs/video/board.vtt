@@ -1,0 +1,16 @@
+WEBVTT
+
+00:00:00.004 --> 00:00:03.007
+Every task of a project is a card on its board, one column per step.
+
+00:00:03.007 --> 00:00:08.128
+Drag a card to move it, for example from the backlog to To do.
+
+00:00:08.128 --> 00:00:11.650
+Running takes three at a time; the rest wait in Queued until there is room.
+
+00:00:11.650 --> 00:00:21.136
+Not right yet? Drag it from Review back to Running and say what to change.
+
+00:00:21.136 --> 00:00:34.724
+It goes back to the agent's chat with your note, and returns to Review when it is done.

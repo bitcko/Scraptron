@@ -114,11 +114,13 @@ docker image prune -f >/dev/null"
 # landing: the Lightsail instance checks main every 2 minutes and rebuilds; wait until it says it runs the
 # published commit (https://<domain>/.well-known/landing-rev).
 deploy_landing() {
-  local domain live
+  local domain ip live
   domain=$(tfvar landing_domain)
-  say "Waiting for https://$domain to run ${published:0:7} (it checks every 2 minutes, then builds for a few)"
+  # Ask the server itself, so a stale DNS cache on this machine can't answer instead.
+  ip=$(out landing_ip)
+  say "Waiting for https://$domain ($ip) to run ${published:0:7} (it checks every 2 minutes, then builds for a few)"
   for _ in $(seq 1 60); do
-    live=$(curl -fsS --max-time 10 "https://$domain/.well-known/landing-rev" 2>/dev/null | tr -d '[:space:]' || true)
+    live=$(curl -fsS --max-time 10 --resolve "$domain:443:$ip" "https://$domain/.well-known/landing-rev" 2>/dev/null | tr -d '[:space:]' || true)
     [ "$live" = "$published" ] && { echo "https://$domain runs ${published:0:7}"; return 0; }
     sleep 20
   done

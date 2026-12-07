@@ -1,4 +1,5 @@
 import { FOOTER_GROUPS, PAGES, SITE_NAV, type NavLink } from '@/lib/nav'
+import { GitHubNavLink } from './github-link'
 import { MobileMenu } from './mobile-menu'
 
 /** The Scraptron mark: the hexagon with the S, and the mint cursor. */
@@ -13,7 +14,7 @@ export function Mark({ size = 30 }: { size?: number }) {
 
 /**
  * The fixed header on every page. `brandHref` is where the mark goes (the top of the home page, or home),
- * `current` marks the page the reader is on.
+ * `current` marks the page the reader is on. The GitHub link with its contributor count stays at every width.
  */
 export function SiteHeader({ brandHref = PAGES.home, current }: { brandHref?: string; current?: string }) {
   return (
@@ -28,6 +29,7 @@ export function SiteHeader({ brandHref = PAGES.home, current }: { brandHref?: st
             <a key={href} href={href} aria-current={href === current ? 'page' : undefined}>{label}</a>
           ))}
         </nav>
+        <GitHubNavLink />
         <MobileMenu current={current} />
       </div>
     </header>

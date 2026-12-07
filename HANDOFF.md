@@ -1,5 +1,11 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-07): a GitHub link with a contributor count in the landing header
+Branch `feat/landing-github-link`.
+- **What:** `landing/app/github-link.tsx`: `GitHubLink` (GitHub mark, "GitHub", a mint count pill with a people icon; opens the repository in a new tab; the label says "Scraptron on GitHub, N contributors") and `GitHubNavLink`, which streams the count in through `Suspense` (the plain link first, so a slow GitHub never holds the page). `SiteHeader` shows it after the links and before Menu, at every width; under 700 px the word "GitHub" hides.
+- **Count:** `landing/lib/github.ts` `contributorCount()` asks `api.github.com/repos/bitcko/Scraptron/contributors?per_page=1&anon=1` (no token), reads the `rel="last"` page of the `Link` header (or the list length on one page; 204 is 0), with `next: { revalidate: 3600 }` and a 3 s timeout. Any failure (rate limit, outage) gives `null` and the plain link. One request an hour per server is well under GitHub's 60 an hour per address.
+- **Checked:** landing tests 14 files, 90 tests (new `lib/__tests__/github.test.ts`: slug, `Link` parsing, the request and its cache, 403, offline and 204; `app/__tests__/github-link.test.tsx`: link, new tab, label, singular, no count, in the header before Menu). In the browser on `next dev`: the header fits on one line at 1100 px with all seven links and the GitHub link (with a count put in by hand); at 375 px the mark and count sit between the brand and Menu with no sideways scroll. This office's address is over GitHub's unauthenticated limit, so the dev server showed the plain link: the fallback, seen live. Not seen live: a real count from GitHub (the tests cover it; check on scraptron.com after deploy).
+
 ## Latest (2026-12-07): no GitHub workflows in the public repository
 Branch `chore/remove-workflows`.
 - **What:** `.github/workflows/ci.yml` and `release.yml` are gone, at the owner's request. Both had already been manual only (`workflow_dispatch`); now nothing runs on GitHub at all.

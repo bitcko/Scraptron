@@ -270,6 +270,17 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                     }
                 });
             }
+            ServerMsg::RepoStatus { request_id, workspace } => {
+                let out = out.clone();
+                let dir = project_files::root_of(&cfg.workspaces, &workspace);
+                tokio::spawn(async move {
+                    let msg = match git::repo_status(&dir).await {
+                        Ok(st) => WorkerMsg::RepoStatus { request_id, ok: true, status: Some(st), error: String::new() },
+                        Err(error) => WorkerMsg::RepoStatus { request_id, ok: false, status: None, error },
+                    };
+                    out.send(msg);
+                });
+            }
             ServerMsg::ProjectFiles { request_id, workspace, path, read } => {
                 let out = out.clone();
                 let root = cfg.workspaces.clone();

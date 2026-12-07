@@ -227,11 +227,18 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(input): Json<ProjectInput>,
 ) -> ApiResult<Json<Project>> {
-    access::require_project(&s.db, &actor, id, Role::Manager).await?;
+    update_project(&s, &actor, id, input).await?;
+    Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
+}
+
+/// Changes a project, for the Projects page and the manager's `update_project` alike: a manager of the
+/// project only, the same checks either way, and the old and new values in Activity.
+pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: ProjectInput) -> ApiResult<()> {
+    access::require_project(&s.db, actor, id, Role::Manager).await?;
     let c = clean(input)?;
-    hosted_repo(&s, c.repo_url.as_deref())?;
+    hosted_repo(s, c.repo_url.as_deref())?;
     if let Some(Some(w)) = c.preferred_worker_id {
-        check_worker(&s.db, &actor, w).await?;
+        check_worker(&s.db, actor, w).await?;
     }
     let before = fetch(&s.db, id).await?;
     // Where the agents work, after this change.
@@ -243,13 +250,13 @@ async fn update(
     };
     let moved = kind != before.workspace_kind || folder != before.folder || (kind != "git" && worker != before.preferred_worker_id);
     if moved {
-        check_workspace(&s.db, &actor, &kind, &folder, worker).await?;
+        check_workspace(&s.db, actor, &kind, &folder, worker).await?;
         let busy: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sessions WHERE project_id = $1 AND status IN ('starting', 'running'))").bind(id).fetch_one(&s.db).await?;
         if busy {
             return Err(AppError::Conflict("An agent is working in this project. Change where it works once its turn ends.".into()));
         }
     }
-    check_reviewer(&s.db, &actor, c.reviewer_id.flatten()).await?;
+    check_reviewer(&s.db, actor, c.reviewer_id.flatten()).await?;
     let mut tx = s.db.begin().await?;
     sqlx::query(
         "UPDATE projects SET name = COALESCE($2, name), description = COALESCE($3, description),
@@ -291,6 +298,32 @@ async fn update(
         )
         .await?;
     }
+    // What a person reads in Activity: each plain field that changed, before and after.
+    let changed: Vec<(&str, &str, &str)> = [
+        ("name", before.name.as_str(), c.name.as_deref()),
+        ("description", before.description.as_str(), c.description.as_deref()),
+        ("repo", before.repo_url.as_str(), c.repo_url.as_deref()),
+        ("branch", before.default_branch.as_str(), c.default_branch.as_deref()),
+    ]
+    .into_iter()
+    .filter_map(|(k, old, new)| new.filter(|n| *n != old).map(|n| (k, old, n)))
+    .collect();
+    if !changed.is_empty() {
+        let before_v: serde_json::Map<String, serde_json::Value> = changed.iter().map(|(k, o, _)| (k.to_string(), json!(o))).collect();
+        let after_v: serde_json::Map<String, serde_json::Value> = changed.iter().map(|(k, _, n)| (k.to_string(), json!(n))).collect();
+        activity::log(
+            &mut *tx,
+            Entry {
+                project_id: Some(id),
+                kind: "project.updated",
+                user_id: Some(actor.id),
+                message: format!("{} changed the project {}: {}", actor.name, c.name.as_deref().unwrap_or(&before.name), changed.iter().map(|c| c.0).collect::<Vec<_>>().join(", ")),
+                detail: Some(json!({ "before": before_v, "after": after_v })),
+                ..Default::default()
+            },
+        )
+        .await?;
+    }
     tx.commit().await?;
     // A reviewer picked now also looks at what already waits in review and nobody has looked at yet.
     if let Some(Some(reviewer)) = c.reviewer_id.filter(|r| *r != before.reviewer_id) {
@@ -310,7 +343,7 @@ async fn update(
             });
         }
     }
-    Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
+    Ok(())
 }
 
 async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {

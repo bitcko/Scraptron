@@ -653,7 +653,7 @@ export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
 /** Something an agent did that you should know about. */
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(['reply', 'question', 'task_done', 'task_failed', 'agent_message', 'plan', 'project', 'worker_tools', 'invite_accepted', 'error']).catch('reply'),
+  kind: z.enum(['reply', 'question', 'task_done', 'task_failed', 'agent_message', 'plan', 'project', 'worker_tools', 'invite_accepted', 'error', 'manager_note']).catch('reply'),
   title: z.string(),
   body: z.string().default(''),
   link: z.string().default(''),
@@ -683,7 +683,7 @@ export interface WorkerInput {
 }
 
 /** Notification kinds a person may have shown on their own machines, in the order the app lists them. */
-export const DEVICE_KINDS = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached', 'invite_accepted', 'reply', 'error', 'agent_message', 'standup', 'worker_tools'] as const
+export const DEVICE_KINDS = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached', 'invite_accepted', 'reply', 'error', 'agent_message', 'standup', 'worker_tools', 'manager_note'] as const
 export type DeviceKind = (typeof DEVICE_KINDS)[number]
 export const DEFAULT_DEVICE_KINDS: DeviceKind[] = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached']
 
@@ -762,7 +762,7 @@ export type ManagerInfo = z.infer<typeof ManagerInfoSchema>
 /** A change to the company the manager asked for (hire or remove an agent, delete a team, add an MCP server): it waits for your approval. */
 export const ManagerChangeSchema = z.object({
   id: z.string(),
-  kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server']).or(z.string()),
+  kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server', 'archive_project', 'update_project']).or(z.string()),
   summary: z.string(),
   /** What it would do: for `create_agent`, `agent` holds the new agent's fields. */
   payload: z.record(z.string(), z.unknown()).default({}),

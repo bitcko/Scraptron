@@ -21,6 +21,9 @@ pub struct FileEntry {
     pub dir: bool,
     #[serde(default)]
     pub size: u64,
+    /// When it last changed (seconds since 1970), when the machine says.
+    #[serde(default)]
+    pub modified: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -80,7 +83,8 @@ pub fn list(root: &Path, ws: &WorkspaceSpec, rel: &str) -> Result<FilesListing, 
                 return None;
             }
             let meta = std::fs::metadata(e.path()).ok()?;
-            Some(FileEntry { name, dir: meta.is_dir(), size: if meta.is_dir() { 0 } else { meta.len() } })
+            let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+            Some(FileEntry { name, dir: meta.is_dir(), size: if meta.is_dir() { 0 } else { meta.len() }, modified })
         })
         .collect();
     entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));

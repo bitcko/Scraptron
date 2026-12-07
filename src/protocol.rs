@@ -324,6 +324,12 @@ pub enum ServerMsg {
         path: String,
         read: bool,
     },
+    /// Where a project's repository stands on this worker (branch, changes, commits, pull requests), for
+    /// the manager's `get_repo_status`. Read-only.
+    RepoStatus {
+        request_id: Uuid,
+        workspace: WorkspaceSpec,
+    },
     /// Comment on a GitHub issue with `gh` on this worker (`repo` is `owner/name`).
     CommentIssue {
         request_id: Uuid,
@@ -534,6 +540,15 @@ pub enum WorkerMsg {
         #[serde(default)]
         error: String,
     },
+    /// Answer to `RepoStatus`.
+    RepoStatus {
+        request_id: Uuid,
+        ok: bool,
+        #[serde(default)]
+        status: Option<RepoState>,
+        #[serde(default)]
+        error: String,
+    },
     /// Answer to `Transcribe`.
     Transcribed {
         request_id: Uuid,
@@ -569,6 +584,26 @@ pub enum WorkerMsg {
         #[serde(default)]
         work: Option<WorkState>,
     },
+}
+
+/// Where a project's repository stands on a worker (`RepoStatus`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RepoState {
+    pub branch: String,
+    /// Changed and new files not committed (`git status --porcelain`), the first 50.
+    pub uncommitted: Vec<String>,
+    /// How many there are in all.
+    pub uncommitted_count: u32,
+    /// The branch it tracks, if any; ahead and behind it as of the last fetch.
+    pub upstream: String,
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    /// The latest commits: `hash  date  author  subject`.
+    pub recent_commits: Vec<String>,
+    /// Open pull requests (GitHub, through `gh` on that machine): `#n title (branch) url`.
+    pub pull_requests: Vec<String>,
+    /// Why there are no pull requests listed, when it couldn't look.
+    pub pull_requests_note: String,
 }
 
 /// Where a chat's work stands in git, so a task that ends with nothing committed or pushed doesn't look done.

@@ -640,6 +640,12 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
                 s.hub.deliver_files(*request_id, m.clone());
             }
         }
+        // Answered on the same channel as files: both are one-off reads of a project's folder.
+        m @ WorkerMsg::RepoStatus { .. } => {
+            if let WorkerMsg::RepoStatus { request_id, .. } = &m {
+                s.hub.deliver_files(*request_id, m.clone());
+            }
+        }
         WorkerMsg::Transcribed { request_id, ok, text, error } => s.hub.deliver_speech(request_id, if ok { Ok(text) } else { Err(error) }),
         WorkerMsg::Commented { request_id, ok, error } => s.hub.deliver_comment(request_id, if ok { Ok(()) } else { Err(error) }),
         WorkerMsg::Issues { request_id, ok, repo, issues, error } => s.hub.deliver_issues(request_id, if ok { Ok((repo, issues)) } else { Err(error) }),

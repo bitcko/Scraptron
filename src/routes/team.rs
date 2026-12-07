@@ -62,6 +62,18 @@ struct Mate {
     busy: bool,
 }
 
+/// These agents (the person's own and those they may see), for a question that isn't about a project.
+async fn mates_among(db: &sqlx::PgPool, ids: &[Uuid]) -> Result<Vec<Mate>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT a.id, a.name, a.display_name, a.role, a.provider,
+                EXISTS (SELECT 1 FROM sessions se WHERE se.agent_id = a.id AND se.status IN ('starting', 'running')) AS busy
+         FROM agents a WHERE a.kind = 'agent' AND a.id = ANY($1) ORDER BY a.name",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
 /// The agents working on a project: assigned directly, or through a team on it.
 async fn mates(db: &sqlx::PgPool, project: Uuid) -> Result<Vec<Mate>, sqlx::Error> {
     sqlx::query_as(
@@ -106,17 +118,28 @@ struct AskBody {
 /// `POST /api/pm/ask`: send a teammate a question or request.
 async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<AskBody>) -> ApiResult<Json<Value>> {
     let (sess, actor) = caller(&s, pm).await?;
-    let project = match (sess.project_id, b.project.as_deref()) {
-        (Some(p), _) => p,
-        (None, Some(name)) => project_named(&s, &actor, name).await?,
+    let me: (String, String, String) = sqlx::query_as("SELECT name, display_name, kind FROM agents WHERE id = $1").bind(sess.agent_id).fetch_one(&s.db).await?;
+    let is_manager = me.2 == "manager";
+    let project = match (sess.project_id, b.project.as_deref().map(str::trim).filter(|p| !p.is_empty())) {
+        (Some(p), _) => Some(p),
+        (None, Some(name)) => Some(project_named(&s, &actor, name).await?),
+        // The manager may ask any of its person's agents something that isn't about a project ("are you set
+        // up for X?"): it goes to that agent's latest chat (see `target` below).
+        (None, None) if is_manager => None,
         (None, None) => return Err(AppError::bad("Say which project this is about.")),
     };
-    let project_name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(project).fetch_one(&s.db).await?;
+    let project_name: Option<String> = match project {
+        Some(p) => Some(sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(p).fetch_one(&s.db).await?),
+        None => None,
+    };
     let message = b.message.trim().to_string();
     if message.is_empty() || message.chars().count() > 8000 {
         return Err(AppError::bad("Write a message of up to 8000 characters."));
     }
-    let all = mates(&s.db, project).await?;
+    let all = match project {
+        Some(p) => mates(&s.db, p).await?,
+        None => mates_among(&s.db, &crate::access::visible_agents(&s.db, &actor).await?).await?,
+    };
     let ids: Vec<Uuid> = all.iter().map(|m| m.id).collect();
     let named = super::agents::named_agent(&s.db, &b.agent, &ids, actor.id).await?;
     let to = all
@@ -124,7 +147,11 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
         .find(|m| Some(m.id) == named)
         .ok_or_else(|| {
             let names: Vec<String> = all.iter().filter(|m| m.id != sess.agent_id).map(|m| label(&m.display_name, &m.name)).collect();
-            AppError::bad(format!("No teammate called {:?} on this project. Teammates: {}.", b.agent, if names.is_empty() { "none".into() } else { names.join(", ") }))
+            let list = if names.is_empty() { "none".to_string() } else { names.join(", ") };
+            AppError::bad(match project {
+                Some(_) => format!("No teammate called {:?} on this project. Teammates: {list}.", b.agent),
+                None => format!("No agent called {:?}. Agents: {list}.", b.agent),
+            })
         })?;
     if to.id == sess.agent_id {
         return Err(AppError::bad("That's you."));
@@ -137,12 +164,11 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
     if counted.is_none() {
         return Err(AppError::Conflict(format!("You already asked {MAX_ASKS_PER_TURN} teammates in this turn. Finish with what you have.")));
     }
-    let me: (String, String, String) = sqlx::query_as("SELECT name, display_name, kind FROM agents WHERE id = $1").bind(sess.agent_id).fetch_one(&s.db).await?;
-    let is_manager = me.2 == "manager";
     let from = if is_manager { "the CEO Manager".to_string() } else { label(&me.1, &me.0) };
     let to_label = label(&to.display_name, &to.name);
+    let on = project_name.as_deref().map(|p| format!(" on {p}")).unwrap_or_default();
     let prompt = format!(
-        "[Message from {} {from} on {project_name}, via Scraptron]\n{message}\n\n(Answer in your reply: Scraptron sends it back to them when you finish this turn. Keep it focused.)",
+        "[Message from {} {from}{on}, via Scraptron]\n{message}\n\n(Answer in your reply: Scraptron sends it back to them when you finish this turn. Keep it focused.)",
         if is_manager { "the project manager" } else { "your teammate" }
     );
     let data_in = json!({ "from": from, "from_agent_id": sess.agent_id, "direction": "in" });
@@ -154,8 +180,10 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
         Some(w) if !is_manager && !matches!(crate::access::run_access(&s.db, &actor, w).await?, Some(crate::access::WorkerAccess::Owner)) => Some(w),
         _ => None,
     };
+    // No project named: the agent's latest chat with this person (whatever it is about), or, with none
+    // yet, a new one on the only project it works on. An agent always works in some project's folder.
     let target: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM sessions WHERE agent_id = $1 AND project_id = $2 AND user_id = $3 AND status <> 'failed' AND ($4::uuid IS NULL OR worker_id = $4) ORDER BY updated_at DESC LIMIT 1",
+        "SELECT id FROM sessions WHERE agent_id = $1 AND ($2::uuid IS NULL OR project_id = $2) AND user_id = $3 AND status <> 'failed' AND ($4::uuid IS NULL OR worker_id = $4) ORDER BY updated_at DESC LIMIT 1",
     )
     .bind(to.id)
     .bind(project)
@@ -163,6 +191,30 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
     .bind(only_on)
     .fetch_optional(&s.db)
     .await?;
+    let project = match (project, target) {
+        (Some(p), _) => Some(p),
+        (None, Some(t)) => sqlx::query_scalar("SELECT project_id FROM sessions WHERE id = $1").bind(t).fetch_one(&s.db).await?,
+        (None, None) => {
+            let on: Vec<(Uuid, String)> = sqlx::query_as(
+                "SELECT p.id, p.name FROM projects p WHERE p.status <> 'archived' AND p.id = ANY($2)
+                   AND (p.id IN (SELECT project_id FROM project_agents WHERE agent_id = $1)
+                     OR p.id IN (SELECT pt.project_id FROM project_teams pt JOIN team_members tm ON tm.team_id = pt.team_id WHERE tm.agent_id = $1))
+                 ORDER BY p.name",
+            )
+            .bind(to.id)
+            .bind(crate::access::visible_projects(&s.db, &actor).await?)
+            .fetch_all(&s.db)
+            .await?;
+            match on.as_slice() {
+                [(p, _)] => Some(*p),
+                [] => return Err(AppError::bad(format!("{} has no chat yet and isn't on a project. Put it on one (assign_agents), or name a `project` to ask about.", label(&to.display_name, &to.name)))),
+                many => {
+                    let names: Vec<&str> = many.iter().map(|(_, n)| n.as_str()).collect();
+                    return Err(AppError::bad(format!("{} has no chat yet and works on {}. Name the `project` to ask in.", label(&to.display_name, &to.name), names.join(", "))));
+                }
+            }
+        }
+    };
     let msg_id: Uuid = sqlx::query_scalar(
         "INSERT INTO agent_messages (project_id, from_session, from_agent, to_agent, to_session, hops, message) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
@@ -197,7 +249,7 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
                 .take(80)
                 .collect();
             let from_agent = Some(FromAgent { shown: &m.shown, data: m.data.clone(), title, hops, asked: msg_id });
-            start_chat(&s, &actor, NewChat { from_agent, worker: only_on, ..NewChat::new(to.id, Some(project), &m.prompt) }).await
+            start_chat(&s, &actor, NewChat { from_agent, worker: only_on, ..NewChat::new(to.id, project, &m.prompt) }).await
         }
     };
     let to_session = match sent {
@@ -207,12 +259,12 @@ async fn ask(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
             return Err(e);
         }
     };
-    crate::notify::agent_message(&s, actor.id, &from, crate::notify::Recipient { label: &to_label, session: to_session, agent: to.id }, &message, Some(project)).await;
+    crate::notify::agent_message(&s, actor.id, &from, crate::notify::Recipient { label: &to_label, session: to_session, agent: to.id }, &message, project).await;
     // The sender's chat shows what it sent.
     super::sessions::add_message_data(&s, sess.id, "agent", &message, Some(json!({ "to": to_label, "to_agent_id": to.id, "direction": "out" }))).await?;
     crate::activity::log(
         &s.db,
-        crate::activity::Entry { project_id: Some(project), agent_id: Some(sess.agent_id), kind: "agent.message", message: format!("{from} asked {to_label}"), user_id: Some(actor.id), ..Default::default() },
+        crate::activity::Entry { project_id: project, agent_id: Some(sess.agent_id), kind: "agent.message", message: format!("{from} asked {to_label}"), user_id: Some(actor.id), ..Default::default() },
     )
     .await?;
     Ok(Json(json!({ "message": format!("Sent to {to_label}. Their answer reaches you as a message when they finish; keep working or end your turn.") })))

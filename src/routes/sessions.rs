@@ -1140,9 +1140,10 @@ pub async fn start_task(s: &AppState, actor: &Actor, id: Uuid, from: Option<&'st
         story: Option<String>,
         story_description: Option<String>,
         story_acceptance: Option<Vec<String>>,
+        handover: String,
     }
     let t: Row = sqlx::query_as(
-        "SELECT t.project_id, p.name AS project, t.title, t.description, t.assignee_id, t.worker_id, t.plan_id IS NOT NULL AS planned, t.acceptance,
+        "SELECT t.project_id, p.name AS project, t.title, t.description, t.assignee_id, t.worker_id, t.plan_id IS NOT NULL AS planned, t.acceptance, t.handover,
                 pt.title AS story, pt.description AS story_description, pt.acceptance AS story_acceptance
          FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN tasks pt ON pt.id = t.parent_id WHERE t.id = $1",
     )
@@ -1184,8 +1185,10 @@ pub async fn start_task(s: &AppState, actor: &Actor, id: Uuid, from: Option<&'st
         None => String::new(),
     };
     let done_when = if t.acceptance.is_empty() { String::new() } else { format!("\n\nDone when:\n{}", t.acceptance.iter().map(|a| format!("- {a}")).collect::<Vec<_>>().join("\n")) };
+    // Why this chat has it: taken over from another agent, or tried again after it failed.
+    let handover = if t.handover.trim().is_empty() { String::new() } else { format!("\n\nNote from the manager: {}", t.handover.trim()) };
     let brief = format!(
-        "{} {}: {}\n\n{}{done_when}{story}\n\nWork here. When you are done, reply with a short summary of what you changed and anything {} check.",
+        "{} {}: {}\n\n{}{done_when}{story}{handover}\n\nWork here. When you are done, reply with a short summary of what you changed and anything {} check.",
         if t.planned { "Task from the CEO, approved plan for" } else { "Task for" },
         t.project,
         t.title,

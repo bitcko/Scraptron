@@ -429,7 +429,11 @@ fn base_tools() -> Value {
         {
             "name": "get_company",
             "description": "List the projects (with teams and open task counts) and every agent with its role, when to use it, and how many sessions it is running.",
-            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+            "inputSchema": {
+                "type": "object",
+                "properties": { "include_archived": { "type": "boolean", "description": "Also list archived projects (left out by default)." } },
+                "additionalProperties": false
+            }
         },
         {
             "name": "propose_plan",
@@ -510,15 +514,15 @@ fn base_tools() -> Value {
         },
         {
             "name": "ask_agent",
-            "description": "Message an agent on a project (whatever tool it runs on): ask how a task is going, give extra instructions, or ask a question. It goes into their chat for that project; their answer reaches you as a later message when they finish.",
+            "description": "Message an agent (whatever tool it runs on): ask how a task is going, give extra instructions, or ask a question. With a project it goes into their chat for that project; without one (a general question like \"are you set up for X?\") into their latest chat, or a new one on the only project they work on. Their answer reaches you as a later message when they finish.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": { "type": "string", "description": "Agent name or person name (from get_company), or its id when two share a name." },
-                    "project": { "type": "string", "description": "The project this is about (name)." },
+                    "project": { "type": "string", "description": "The project this is about (name). Leave it out for a question that isn't about a project." },
                     "message": { "type": "string" }
                 },
-                "required": ["agent", "project", "message"],
+                "required": ["agent", "message"],
                 "additionalProperties": false
             }
         }
@@ -767,9 +771,211 @@ fn org_tools() -> Value {
     ])
 }
 
+/// The manager's tools for projects, plans and tasks (`/api/pm/work/*`).
+fn work_tools() -> Value {
+    json!([
+        {
+            "name": "update_project",
+            "description": "Change a project's name, description, branch, status (active, paused, done) or repository. A new repository is checked first, then waits for the CEO's approval; the other fields change right away. Also attaches a repository to a project that has none. Returns the project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name (from get_company), or its id." },
+                    "name": { "type": "string", "description": "New name (optional)." },
+                    "description": { "type": "string", "description": "New description (optional)." },
+                    "branch": { "type": "string", "description": "Default branch (optional)." },
+                    "repo": { "type": "string", "description": "Git URL or folder on the project's machine (optional; waits for the CEO)." },
+                    "status": { "type": "string", "enum": ["active", "paused", "done"], "description": "New status (optional). To archive, use archive_project." }
+                },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "archive_project",
+            "description": "Ask the CEO to archive a project: it keeps all its history, leaves get_company (unless include_archived) and takes no new plans. Refused while tasks run there. Waits for the CEO's approval.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project": { "type": "string", "description": "Project name or id." } },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "add_to_project",
+            "description": "Put agents and/or whole teams on a project that already exists. Agents are the same as assign_agents with a project; this also takes teams. One unknown name and nothing changes. Returns the project's agents and teams.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name or id." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names (optional)." }
+                },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "remove_from_project",
+            "description": "Take agents and/or teams off a project. Never deletes them. Refused while a named agent runs a task there (the error names it).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name or id." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names (optional)." }
+                },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_plans",
+            "description": "Find plans again, newest first: id, project, summary, status and task counts by status. Use it to get a plan_id for get_plan from an earlier chat.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Only this project (optional)." },
+                    "status": { "type": "string", "enum": ["proposed", "approved", "running", "done", "failed", "rejected"], "description": "Only plans in this state (optional)." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "description": "How many (default 20)." }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "create_task",
+            "description": "Add one task without a plan around it. Like a plan, it waits for the CEO's approval; nothing runs before that. Returns the task and its plan_id.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name or id." },
+                    "title": { "type": "string", "description": "Short title." },
+                    "description": { "type": "string", "description": "What to do, and how the agent knows it is done." },
+                    "agent": { "type": "string", "description": "Agent name (or person name)." },
+                    "after": { "type": "array", "items": { "type": "string" }, "description": "Ids of tasks in the same project that must finish first (optional)." }
+                },
+                "required": ["project", "title", "description", "agent"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "reassign_task",
+            "description": "Hand a task to another agent. A running task needs force: true: its chat stops and the new agent starts on it. The note goes into the new agent's brief so it knows why it took over.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "Task id (from get_plan or get_tasks), or its exact title." },
+                    "agent": { "type": "string", "description": "The agent to hand it to." },
+                    "note": { "type": "string", "description": "Why, and what to pick up (optional)." },
+                    "force": { "type": "boolean", "description": "Stop the running chat and hand it over anyway." },
+                    "project": { "type": "string", "description": "The task's project, when a title is used in several (optional)." }
+                },
+                "required": ["task", "agent"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "cancel_task",
+            "description": "Cancel a task that is waiting or running (a running chat stops). The reason stays in its history. A cancelled task can be run again with retry_task.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "Task id, or its exact title." },
+                    "reason": { "type": "string", "description": "Why it is cancelled." },
+                    "project": { "type": "string", "description": "The task's project, when a title is used in several (optional)." }
+                },
+                "required": ["task", "reason"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "retry_task",
+            "description": "Run a failed or cancelled task again in a new chat. The old chat stays linked (previous_sessions in get_plan). The note goes into the agent's brief: say what to do differently.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "Task id, or its exact title." },
+                    "note": { "type": "string", "description": "What to do differently this time (optional)." },
+                    "project": { "type": "string", "description": "The task's project, when a title is used in several (optional)." }
+                },
+                "required": ["task"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
+/// The manager's tools for seeing what agents made and where things stand (`/api/pm/watch/*`).
+fn watch_tools() -> Value {
+    json!([
+        {
+            "name": "get_session_artifacts",
+            "description": "List the files a chat created, changed or deleted (path, change, size, type, modified time). Use it to find a report or document an agent wrote, then read it with read_session_file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "session_id": { "type": "string", "description": "The chat's session id (from get_plan or get_tasks)." } },
+                "required": ["session_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "read_session_file",
+            "description": "Read the text of a file in a chat's folder (PDF, Word, Excel, PowerPoint, Markdown, text), in parts of about 40 000 characters. Only files inside that chat's folder.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "The chat's session id." },
+                    "path": { "type": "string", "description": "The file's path, as get_session_artifacts lists it." },
+                    "part": { "type": "integer", "minimum": 1, "description": "Which part (default 1)." }
+                },
+                "required": ["session_id", "path"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_repo_status",
+            "description": "Where a project's repository stands on its machine: branch, uncommitted changes, commits ahead and behind, recent commits, open pull requests (GitHub). Read-only. A project without git says so.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project": { "type": "string", "description": "Project name or id." } },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_usage",
+            "description": "What the CEO's agents used: turns, hours of agent time and the cost Claude Code reports, by project and agent. No token counts (Scraptron doesn't record them).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Only this project (optional)." },
+                    "agent": { "type": "string", "description": "Only this agent (optional)." },
+                    "since": { "type": "string", "description": "A date like 2026-12-01 (default: 30 days ago)." }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "notify_ceo",
+            "description": "Put a short note in the CEO's notifications (and on their devices) between chats: a task failed, a plan has waited a day for approval. At most 5 an hour, never the same note twice in a day. Don't use it to answer the CEO in this chat.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message": { "type": "string", "description": "The note: what happened and what the CEO should do." },
+                    "urgency": { "type": "string", "enum": ["low", "normal", "high"], "description": "Default normal." }
+                },
+                "required": ["message"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
 fn tools() -> Value {
     let mut t = base_tools();
     t.as_array_mut().unwrap().extend(org_tools().as_array().unwrap().iter().cloned());
+    t.as_array_mut().unwrap().extend(work_tools().as_array().unwrap().iter().cloned());
+    t.as_array_mut().unwrap().extend(watch_tools().as_array().unwrap().iter().cloned());
     t
 }
 
@@ -885,6 +1091,54 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
             let path = if name == "link_mcp_server" { "/org/mcp-servers/link" } else { "/org/mcp-servers/unlink" };
             need_text(name, args, &["server"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["server", "agents", "teams", "projects"]))))
         }
+        "update_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "PATCH", "/work/projects", Some(pick(&["project", "name", "description", "branch", "repo", "status"])))),
+        "archive_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", "/work/projects/archive", Some(pick(&["project"])))),
+        "add_to_project" | "remove_from_project" => {
+            let path = if name == "add_to_project" { "/work/projects/add" } else { "/work/projects/remove" };
+            need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["project", "agents", "teams"]))))
+        }
+        "list_plans" => {
+            let mut q = vec![];
+            for k in ["project", "status", "limit"] {
+                let v = match &args[k] {
+                    Value::String(v) => v.clone(),
+                    Value::Number(n) => n.to_string(),
+                    _ => continue,
+                };
+                let enc: String = v.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+                q.push(format!("{k}={enc}"));
+            }
+            pm_request(cfg, "GET", &format!("/work/plans?{}", q.join("&")), None)
+        }
+        "create_task" => need_text(name, args, &["project", "title", "description", "agent"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks", Some(pick(&["project", "title", "description", "agent", "after"])))),
+        "reassign_task" => need_text(name, args, &["task", "agent"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/reassign", Some(pick(&["task", "agent", "note", "force", "project"])))),
+        "cancel_task" => need_text(name, args, &["task", "reason"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/cancel", Some(pick(&["task", "reason", "project"])))),
+        "retry_task" => need_text(name, args, &["task"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/retry", Some(pick(&["task", "note", "project"])))),
+        "get_session_artifacts" | "read_session_file" => {
+            let id = match args["session_id"].as_str().map(str::trim).and_then(|v| v.parse::<uuid::Uuid>().ok()) {
+                Some(id) => id,
+                None => return Some(Err(format!("{name} needs `session_id`: a chat's id from get_plan or get_tasks."))),
+            };
+            if name == "get_session_artifacts" {
+                pm_request(cfg, "GET", &format!("/watch/sessions/{id}/files"), None)
+            } else {
+                need_text(name, args, &["path"]).and_then(|_| pm_request(cfg, "POST", &format!("/watch/sessions/{id}/read"), Some(pick(&["path", "part"]))))
+            }
+        }
+        "get_repo_status" | "get_usage" => {
+            let (path, keys): (&str, &[&str]) = if name == "get_repo_status" { ("/watch/repo", &["project"]) } else { ("/watch/usage", &["project", "agent", "since"]) };
+            if name == "get_repo_status" {
+                if let Err(e) = need_text(name, args, &["project"]) {
+                    return Some(Err(e));
+                }
+            }
+            let q: Vec<String> = keys
+                .iter()
+                .filter_map(|k| args[*k].as_str().map(|v| format!("{k}={}", v.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>())))
+                .collect();
+            pm_request(cfg, "GET", &format!("{path}?{}", q.join("&")), None)
+        }
+        "notify_ceo" => need_text(name, args, &["message"]).and_then(|_| pm_request(cfg, "POST", "/watch/notify", Some(pick(&["message", "urgency"])))),
         _ => return None,
     })
 }
@@ -904,7 +1158,7 @@ fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
             .set("X-Scraptron-PM-Session", &cfg.session)
     };
     let res = match name {
-        "get_company" => req("GET", "/company").call(),
+        "get_company" => req("GET", if args["include_archived"] == json!(true) { "/company?include_archived=true" } else { "/company" }).call(),
         "propose_plan" => {
             let mut body = args.clone();
             body["pm_session_id"] = json!(cfg.session);
@@ -938,8 +1192,12 @@ fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
         }
         "forget" => req("DELETE", &format!("/memory/{}", note_id(args)?)).call(),
         "ask_agent" => {
-            need_text(name, args, &["agent", "project", "message"])?;
-            req("POST", "/ask").send_json(json!({ "agent": args["agent"], "project": args["project"], "message": args["message"] }))
+            need_text(name, args, &["agent", "message"])?;
+            let mut body = json!({ "agent": args["agent"], "message": args["message"] });
+            if args["project"].is_string() {
+                body["project"] = args["project"].clone();
+            }
+            req("POST", "/ask").send_json(body)
         }
         "get_plan" | "get_session" => {
             let (key, path) = if name == "get_plan" {
@@ -1034,6 +1292,8 @@ mod tool_lists {
         let org = [
             "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
             "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
+            "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "reassign_task", "cancel_task", "retry_task",
+            "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
         ];
         for t in org {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");

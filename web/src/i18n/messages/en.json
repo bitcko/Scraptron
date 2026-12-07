@@ -954,6 +954,8 @@
     "changeRejected": "Change rejected. Nothing was changed.",
     "changesHistory": "Earlier changes",
     "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
+    "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
+    "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
     "settings": "Settings"
   },
   "Roles": {
@@ -1469,7 +1471,7 @@
     "caughtUpHint": "Nothing waits for you. Earlier notifications are under All.",
     "empty": "No notifications yet",
     "emptyHint": "When an agent replies, asks you something, finishes a task or messages a teammate, it shows up here.",
-    "devices": {"title": "On your machines", "sub": "Your own workers show these as the system's notifications, even with Scraptron closed. Turn a machine off on its Edit dialog on Workers.", "saved": "Saved", "kind": {"question": "An agent needs your choice", "task_done": "A task is ready for review", "task_failed": "A task failed or was stopped", "plan": "A plan waits for your approval", "task_overdue": "A card is past its due date", "cap_reached": "A monthly cap is reached", "invite_accepted": "Someone accepted your invite", "reply": "An agent replied", "error": "An agent stopped with an error", "agent_message": "Agents message each other", "standup": "Stand-up summaries", "worker_tools": "A machine is missing a tool"}},
+    "devices": {"title": "On your machines", "sub": "Your own workers show these as the system's notifications, even with Scraptron closed. Turn a machine off on its Edit dialog on Workers.", "saved": "Saved", "kind": {"question": "An agent needs your choice", "task_done": "A task is ready for review", "task_failed": "A task failed or was stopped", "plan": "A plan waits for your approval", "task_overdue": "A card is past its due date", "cap_reached": "A monthly cap is reached", "invite_accepted": "Someone accepted your invite", "reply": "An agent replied", "error": "An agent stopped with an error", "agent_message": "Agents message each other", "standup": "Stand-up summaries", "worker_tools": "A machine is missing a tool", "manager_note": "A note from your manager"}},
     "desktopHint": "Get desktop alerts while Scraptron is in another tab.",
     "desktopOn": "Turn on",
     "open": "Open"

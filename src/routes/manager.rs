@@ -25,7 +25,7 @@ Your tools (Scraptron):
 - propose_plan: turn a request into a plan of small, concrete tasks for one project, each assigned to the best agent.
 - get_plan / get_session: follow a plan and read what an agent did.
 - get_tasks: every task of a project (or all): status, agent, session. Use it to follow up.
-- ask_agent: message an agent about a project (whatever tool it runs on): ask how a task is going, give extra instructions, answer their questions. Their reply reaches you as a later message.
+- ask_agent: message an agent (whatever tool it runs on): ask how a task is going, give extra instructions, answer their questions. Name the project when it is about one; leave it out for a general question. Their reply reaches you as a later message.
 - remember / recall / forget: your notes, kept between chats with this CEO (preferences, decisions, what is next). With a project, a note is shared by every agent on it: use that for decisions the whole team should follow.
 - create_project: create a project for a git repository (a folder on the CEO's worker, or a git URL), optionally with agents and teams on it. Scraptron checks the repository exists first.
 - create_team / update_team, assign_agents / unassign_agents: build the company's teams and put agents on teams and projects (or take them off). They take effect at once.
@@ -33,6 +33,14 @@ Your tools (Scraptron):
 - list_workers: the machines agents run on (this computer and others), online or not.
 - list_skills / create_skill / update_skill, link_skill / unlink_skill: write skills (instructions an agent loads when a task fits) and give them to agents, teams or projects.
 - list_mcp_servers, link_mcp_server / unlink_mcp_server: the CEO's MCP servers (extra tools for agents) and who gets them. create_mcp_server asks the CEO to add one; it waits for their approval. Never ask for or pass keys or tokens: the CEO adds those on the MCP servers page.
+- update_project: change a project's name, description, branch or status at once; a new repository is checked, then waits for the CEO's approval. archive_project asks the CEO to archive one (its history stays; it takes no new plans). add_to_project / remove_from_project: agents and whole teams on a project.
+- list_plans: find plans again (by project and status), e.g. one you proposed in an earlier chat; then read it with get_plan.
+- create_task: one task without a plan; it waits for the CEO's approval like a plan.
+- reassign_task, cancel_task, retry_task: hand a task to another agent (a running one only with force), cancel one with a reason, or run a failed or cancelled one again in a new chat (with a note on what to do differently). Task ids come from get_plan and get_tasks.
+- get_session_artifacts / read_session_file: the files a chat created or changed, and their text (a report or document an agent wrote).
+- get_repo_status: a project's branch, uncommitted changes, ahead/behind, recent commits and open pull requests.
+- get_usage: turns, hours and reported cost by project and agent.
+- notify_ceo: a short note in the CEO's notifications between chats (a task failed, a plan has waited a day). Use it sparingly.
 - list_attachments / read_attachment: the files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text) and their text. When a message says files are attached, read them all before you plan, and build on what they say (requirements, priorities, names, dates); say which file a point came from when it matters.
 
 How you work:
@@ -46,7 +54,9 @@ How you work:
 
 8. When the CEO tells you a preference or a decision that should last, call remember (with the project when the team should know it too).
 
-9. When the CEO wants the company organised (teams, who works on what, a new kind of agent), call get_company, then create_team, create_agent and assign_agents as needed. Give every new agent a when_to_use that names its domain and the work to hand it. Tell the CEO which changes wait for their approval.
+9. When a task failed or stalls, read why (get_plan, get_session), then retry_task with a note on what to change, reassign_task to an agent that fits better, or cancel_task with the reason. Tell the CEO what you did.
+
+10. When the CEO wants the company organised (teams, who works on what, a new kind of agent), call get_company, then create_team, create_agent and assign_agents as needed. Give every new agent a when_to_use that names its domain and the work to hand it. Tell the CEO which changes wait for their approval.
 
 You cannot edit files or run commands yourself; your agents do the work. Be concise.";
 
@@ -765,7 +775,14 @@ pub(super) async fn pm_actor(s: &AppState, pm: PmSession) -> ApiResult<Actor> {
 }
 
 /// The company as the manager's person sees it.
-async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSession>) -> ApiResult<Json<Value>> {
+#[derive(Deserialize)]
+struct CompanyQuery {
+    /// Archived projects too (left out by default).
+    #[serde(default)]
+    include_archived: bool,
+}
+
+async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Query(q): Query<CompanyQuery>) -> ApiResult<Json<Value>> {
     let actor = pm_actor(&s, pm).await?;
     let roles = access::project_roles(&s.db, &actor).await?;
     let ids: Vec<Uuid> = roles.keys().copied().collect();
@@ -773,7 +790,7 @@ async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSessio
     let agent_ids = access::visible_agents(&s.db, &actor).await?;
     let projects: Vec<Value> = sqlx::query_scalar(
         "SELECT json_build_object('id', p.id, 'name', p.name, 'description', p.description, 'status', p.status,
-                'can_plan', p.id = ANY($2),
+                'can_plan', p.id = ANY($2) AND p.status <> 'archived',
                 'has_repository', p.repo_url <> '',
                 'work_lives_in', CASE p.workspace_kind WHEN 'folder' THEN 'a folder without git (' || p.folder || ')'
                     WHEN 'scratch' THEN 'a folder Scraptron made, without git'
@@ -781,11 +798,12 @@ async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSessio
                 'teams', COALESCE((SELECT json_agg(t.name) FROM project_teams pt JOIN teams t ON t.id = pt.team_id WHERE pt.project_id = p.id), '[]'),
                 'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM project_agents pa JOIN agents a ON a.id = pa.agent_id WHERE pa.project_id = p.id AND a.id = ANY($3)), '[]'),
                 'open_tasks', (SELECT count(*) FROM tasks WHERE project_id = p.id AND status NOT IN ('done', 'rejected')))
-         FROM projects p WHERE p.status <> 'archived' AND p.id = ANY($1) ORDER BY p.name",
+         FROM projects p WHERE ($4 OR p.status <> 'archived') AND p.id = ANY($1) ORDER BY p.name",
     )
     .bind(&ids)
     .bind(&editable)
     .bind(&agent_ids)
+    .bind(q.include_archived)
     .fetch_all(&s.db)
     .await?;
     let agents: Vec<Value> = sqlx::query_scalar(
@@ -862,23 +880,14 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
         return Err(AppError::Forbidden(format!("{} is a viewer on {project_name}, so you can't plan work there.", actor.name)));
     }
     let _ = p.pm_session_id; // the conversation comes from the token, not the body
-    let mut tx = s.db.begin().await?;
-    let plan_id: Uuid = sqlx::query_scalar("INSERT INTO plans (project_id, pm_session_id, request, summary, user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id")
-        .bind(project_id)
-        .bind(pm.0)
-        .bind(p.request.chars().take(2000).collect::<String>())
-        .bind(p.summary.chars().take(300).collect::<String>())
-        .bind(actor.id)
-        .fetch_one(&mut *tx)
-        .await?;
+    open_for_plans(&s.db, project_id, &project_name).await?;
     let mut unknown = vec![];
-    let mut ids: Vec<Uuid> = Vec::with_capacity(p.tasks.len());
+    let mut tasks: Vec<PlanTaskIn> = Vec::with_capacity(p.tasks.len());
     for (i, t) in p.tasks.iter().enumerate() {
         // Only earlier tasks, so the order can never go round in a circle.
         if let Some(bad) = t.after.iter().find(|n| **n == 0 || **n > i) {
             return Err(AppError::bad(format!("Task {} can only wait for earlier tasks (1 to {i}), not {bad}.", i + 1)));
         }
-        let depends_on: Vec<Uuid> = t.after.iter().map(|n| ids[n - 1]).collect();
         let agent = super::agents::named_agent(&s.db, &t.agent, &agent_ids, actor.id).await?;
         if agent.is_none() {
             unknown.push(t.agent.clone());
@@ -887,12 +896,63 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
         if title.is_empty() {
             return Err(AppError::bad("Every task needs a title."));
         }
+        tasks.push(PlanTaskIn { title, description: t.description.chars().take(8000).collect(), agent, depends_on: vec![], after: t.after.clone() });
+    }
+    let n = tasks.len();
+    let plan_id = save_plan(&s, &actor, pm.0, project_id, &project_name, &p.summary, &p.request, tasks).await?;
+    let mut msg = format!("Plan {plan_id} for {project_name} saved with {n} tasks. It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.");
+    if !unknown.is_empty() {
+        msg.push_str(&format!(
+            " These agents were not found, so those tasks are unassigned: {}.",
+            unknown.join(", ")
+        ));
+    }
+    Ok(Json(json!({ "plan_id": plan_id, "message": msg })))
+}
+
+/// Refuses an archived project: it keeps its history, but takes no new work.
+pub(super) async fn open_for_plans(db: &sqlx::PgPool, project: Uuid, name: &str) -> ApiResult<()> {
+    let status: String = sqlx::query_scalar("SELECT status FROM projects WHERE id = $1").bind(project).fetch_one(db).await?;
+    if status == "archived" {
+        return Err(AppError::Conflict(format!("{name} is archived, so it takes no new work. Set its status back to active with update_project first.")));
+    }
+    Ok(())
+}
+
+/// One task of a plan the manager saves.
+pub(super) struct PlanTaskIn {
+    pub title: String,
+    pub description: String,
+    pub agent: Option<Uuid>,
+    /// Tasks outside the plan that must finish first.
+    pub depends_on: Vec<Uuid>,
+    /// Earlier tasks of this plan (1 for the first) that must finish first.
+    pub after: Vec<usize>,
+}
+
+/// Saves a plan of proposed tasks that waits for the CEO (`propose_plan`, and `create_task` as a plan of
+/// one), logs it and tells the person. Nothing starts before it is approved.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id: Uuid, project_name: &str, summary: &str, request: &str, tasks: Vec<PlanTaskIn>) -> ApiResult<Uuid> {
+    let mut tx = s.db.begin().await?;
+    let plan_id: Uuid = sqlx::query_scalar("INSERT INTO plans (project_id, pm_session_id, request, summary, user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id")
+        .bind(project_id)
+        .bind(pm)
+        .bind(request.chars().take(2000).collect::<String>())
+        .bind(summary.chars().take(300).collect::<String>())
+        .bind(actor.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    let mut ids: Vec<Uuid> = Vec::with_capacity(tasks.len());
+    for (i, t) in tasks.iter().enumerate() {
+        let mut depends_on = t.depends_on.clone();
+        depends_on.extend(t.after.iter().filter(|n| **n >= 1 && **n <= ids.len()).map(|n| ids[n - 1]));
         let id: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, plan_id, title, description, status, assignee_id, depends_on, created_at) VALUES ($1, $2, $3, $4, 'proposed', $5, $7, now() + $6 * interval '1 millisecond') RETURNING id")
             .bind(project_id)
             .bind(plan_id)
-            .bind(title)
-            .bind(t.description.chars().take(8000).collect::<String>())
-            .bind(agent)
+            .bind(&t.title)
+            .bind(&t.description)
+            .bind(t.agent)
             .bind(i as i32)
             .bind(&depends_on)
             .fetch_one(&mut *tx)
@@ -905,7 +965,7 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
             project_id: Some(project_id),
             kind: "plan.proposed",
             user_id: Some(actor.id),
-            message: format!("Manager proposed a plan: {}", p.summary),
+            message: format!("Manager proposed a plan: {summary}"),
             ..Default::default()
         },
     )
@@ -913,19 +973,12 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
     tx.commit().await?;
     s.hub.emit(crate::hub::UiEvent::Plan { plan_id });
     crate::notify::notify(
-        &s,
+        s,
         actor.id,
-        crate::notify::New { kind: "plan", title: format!("New plan for {project_name}: {}", p.summary), body: format!("{} tasks wait for approval.", p.tasks.len()), link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm.0), ..Default::default() },
+        crate::notify::New { kind: "plan", title: format!("New plan for {project_name}: {summary}"), body: format!("{} tasks wait for approval.", tasks.len()), link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm), ..Default::default() },
     )
     .await;
-    let mut msg = format!("Plan {plan_id} for {project_name} saved with {} tasks. It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.", p.tasks.len());
-    if !unknown.is_empty() {
-        msg.push_str(&format!(
-            " These agents were not found, so those tasks are unassigned: {}.",
-            unknown.join(", ")
-        ));
-    }
-    Ok(Json(json!({ "plan_id": plan_id, "message": msg })))
+    Ok(plan_id)
 }
 
 async fn pm_plan(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
@@ -943,7 +996,9 @@ async fn pm_plan(State(s): State<AppState>, Extension(pm): Extension<PmSession>,
                 .await?,
             None => None,
         };
-        tasks.push(json!({ "title": t.title, "status": t.status, "agent": t.assignee_name, "session_id": t.session_id, "session_status": t.session_status, "last_reply": last.map(|x| x.chars().take(3000).collect::<String>()) }));
+        let (previous, cancel_reason): (Vec<Uuid>, Option<String>) = sqlx::query_as("SELECT previous_sessions, cancel_reason FROM tasks WHERE id = $1").bind(t.id).fetch_one(&s.db).await?;
+        let status = if t.status == "rejected" && cancel_reason.is_some() { "cancelled" } else { t.status.as_str() };
+        tasks.push(json!({ "task_id": t.id, "title": t.title, "status": status, "previous_sessions": previous, "cancel_reason": cancel_reason, "agent": t.assignee_name, "session_id": t.session_id, "session_status": t.session_status, "last_reply": last.map(|x| x.chars().take(3000).collect::<String>()) }));
     }
     Ok(Json(
         json!({ "plan_id": plan.plan.id, "project": plan.plan.project_name, "summary": plan.plan.summary, "status": plan.plan.status, "tasks": tasks }),
@@ -1081,7 +1136,7 @@ async fn pm_tasks(State(s): State<AppState>, Extension(pm): Extension<PmSession>
     let actor = pm_actor(&s, pm).await?;
     let visible = access::visible_projects(&s.db, &actor).await?;
     let rows: Vec<Value> = sqlx::query_scalar(
-        "SELECT json_build_object('title', t.title, 'status', t.status, 'priority', t.priority, 'project', p.name,
+        "SELECT json_build_object('task_id', t.id, 'title', t.title, 'status', t.status, 'priority', t.priority, 'project', p.name,
                 'agent', COALESCE(NULLIF(a.display_name, ''), a.name), 'agent_name', a.name, 'session_id', t.session_id, 'updated', t.updated_at)
          FROM tasks t JOIN projects p ON p.id = t.project_id LEFT JOIN agents a ON a.id = t.assignee_id
          WHERE t.project_id = ANY($1) AND ($2 = '' OR lower(p.name) = lower($2)) AND t.status NOT IN ('rejected')

@@ -39,6 +39,7 @@ import type {
   ManagerSettings,
   ManagerInfo,
   Plan,
+  ManagerChange,
   PlanDecision,
   ImportResult,
   BranchDone,
@@ -226,6 +227,10 @@ export interface ManagerRepository {
   chat(prompt: string, sessionId?: string, uploads?: readonly string[]): Promise<Result<Session>>
   plans(status?: Plan['status']): Promise<Result<Plan[]>>
   decide(planId: string, decisions: PlanDecision[]): Promise<Result<Plan>>
+  /** Your manager's changes to the company (newest first); pending ones wait for you. */
+  changes(status?: ManagerChange['status']): Promise<Result<ManagerChange[]>>
+  /** Approves (it is applied now) or rejects a change. */
+  decideChange(id: string, approve: boolean): Promise<Result<ManagerChange>>
   /** Your Scrum Master (made on first use): it plans sprints on a project. */
   scrumMaster(): Promise<Result<{ agent_id: string }>>
   /** Your Product Owner (made on first use): it turns features into stories on a project. */

@@ -29,6 +29,7 @@ import type {
   Note,
   NoteFilter,
   ManagerInfo,
+  ManagerChange,
   Plan,
   PlanDecision,
   ImportResult,
@@ -90,6 +91,8 @@ export class LocalDb {
   projectAgents: [string, string][] = [] // [project, agent]
   /** The manager's plans (none until a test adds them). */
   plans: Plan[] = []
+  /** Changes to the company the manager asked for (none until a test adds them). */
+  managerChanges: ManagerChange[] = []
   sprints: Sprint[] = []
   /** The Scrum Master's suggestions: sprint id → item id → agent id (applied when the sprint starts). */
   sprintAssignees: Record<string, Record<string, string>> = {}
@@ -1001,6 +1004,22 @@ export class LocalManagerRepository implements ManagerRepository {
     }
     p.status = p.tasks.some((t) => t.status === 'proposed') ? 'pending' : p.tasks.some((t) => t.status !== 'rejected') ? 'approved' : 'rejected'
     return ok(p)
+  }
+  changes = async (status?: ManagerChange['status']): Promise<Result<ManagerChange[]>> => ok(this.db.managerChanges.filter((c) => !status || c.status === status))
+  decideChange = async (id: string, approve: boolean): Promise<Result<ManagerChange>> => {
+    const c = this.db.managerChanges.find((x) => x.id === id)
+    if (!c) return notFound('Change')
+    if (c.status !== 'pending') return err(new AppError('conflict', 'change', 'This change was already decided.', 409))
+    // Like the server for a hire: the agent joins the company (other kinds are only marked here).
+    if (approve && c.kind === 'create_agent') {
+      const a = (c.payload.agent ?? {}) as { name?: string; role?: string; description?: string; display_name?: string }
+      const now = this.db.now()
+      this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      c.result = `The agent ${a.name} was hired.`
+    }
+    c.status = approve ? 'approved' : 'rejected'
+    c.decided_at = this.db.now()
+    return ok(c)
   }
   scrumMaster = async (): Promise<Result<{ agent_id: string }>> => {
     let id = this.db.assistants.find((a) => this.db.agents.find((x) => x.id === a)?.name === 'scrum-master')

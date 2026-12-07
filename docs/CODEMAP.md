@@ -82,6 +82,12 @@ Each person has their own manager: the `agents` row with `kind = 'manager'` and 
 2. The CEO approves the plan or picks tasks (`/plans/{id}/decide`). Approved tasks start sessions on their agents, or wait as `queued` until a worker has room.
 3. When each task session ends, the task moves to review and an update goes to the manager's chat. The manager reads it with get_plan / get_session and reports.
 
+### The company's structure (`routes/manager_org.rs`, `/api/pm/org/*`)
+
+The manager builds teams and puts agents on them with the same functions the Teams, Agents and Projects pages use (`teams::create_team` / `update_team` / `delete_team` / `add_member` / `remove_member`, `agents::create_agent` / `update_agent` / `delete_agent`, `projects::add_project_agent` / `remove_project_agent` / `add_project_team` / `remove_project_team`), so both follow one set of rules. Names go through one resolver per kind (`agents::named_agent`, `teams::named_team`, `projects::named_project`): the caller's own wins when two share a name; otherwise the answer lists the ids. A call with several names resolves them all first and writes in one transaction. Each write logs to `activity` with `detail = {before, after}`. Team names are unique per person (`teams_name_per_owner`, migration 0050).
+
+**Approval-gated:** `create_agent`, `delete_agent` and `delete_team` change who the company is, so they are the CEO's call, not the manager's. They save a `manager_changes` row (`pending`) and notify the person; the CEO Manager page lists them with the plans (`GET /api/manager/changes`), and `POST /api/manager/changes/{id}/decide` applies one as the person deciding, after the same checks again (a team deleted meanwhile, new work on the agent), or rejects it. The manager hears the outcome in its chat (`team::tell_manager`). Only the person whose manager asked may decide. Everything else (`create_team`, `update_team`, `assign_agents`, `unassign_agents`, `update_agent`, `list_workers`) takes effect at once: it shapes the company without hiring, removing or losing anything.
+
 ## Workers
 
 - **Connecting:**

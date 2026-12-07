@@ -1320,6 +1320,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
                     &agent.display_name
                 }
             ),
+            detail: None,
         },
     )
     .await;
@@ -1699,6 +1700,7 @@ pub async fn merge_chat(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Stri
             kind: "session.merged",
             user_id: Some(actor.id),
             message: format!("{} merged into {base}", session.branch),
+            detail: None,
         },
     )
     .await?;
@@ -1746,6 +1748,7 @@ async fn pull_request(State(s): State<AppState>, actor: Actor, Path(id): Path<Uu
             kind: "session.pull_request",
             user_id: Some(actor.id),
             message: format!("Pull request for {}: {}", session.branch, if url.is_empty() { &out.message } else { &url }),
+            detail: None,
         },
     )
     .await?;
@@ -1792,6 +1795,7 @@ pub async fn commit_chat(s: &AppState, actor: &Actor, id: Uuid, message: &str) -
             kind: "session.committed",
             user_id: Some(actor.id),
             message: format!("{} committed on {}", actor.name, session.branch),
+            detail: None,
         },
     )
     .await?;
@@ -1860,6 +1864,7 @@ pub async fn undo_last_turn(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<
             kind: "session.undone",
             user_id: Some(actor.id),
             message: format!("Undid the last turn of \"{}\"", session.title),
+            detail: None,
         },
     )
     .await?;

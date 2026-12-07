@@ -212,6 +212,7 @@ async fn create(
             kind: "task.created",
             message: format!("Task created: {title}"),
             user_id: Some(actor.id),
+            detail: None,
         },
     )
     .await?;
@@ -321,6 +322,7 @@ async fn update(
                 kind: "task.status",
                 message: format!("{} → {st}", before.title),
                 user_id: Some(actor.id),
+                detail: None,
             },
         )
         .await?;
@@ -346,6 +348,7 @@ async fn update(
                 kind: "task.assigned",
                 message: msg,
                 user_id: Some(actor.id),
+                detail: None,
             },
         )
         .await?;
@@ -391,7 +394,7 @@ async fn start(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) ->
     crate::routes::sessions::start_task(&s, &actor, id, None).await?;
     activity::log(
         &s.db,
-        Entry { project_id: Some(t.project_id), agent_id: Some(agent), task_id: Some(id), kind: "task.started", message: format!("Started: {}", t.title), user_id: Some(actor.id) },
+        Entry { project_id: Some(t.project_id), agent_id: Some(agent), task_id: Some(id), kind: "task.started", message: format!("Started: {}", t.title), user_id: Some(actor.id), detail: None },
     )
     .await?;
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
@@ -546,7 +549,7 @@ async fn move_card(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>
     rollup(&s.db, id).await?;
     activity::log(
         &s.db,
-        Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(id), kind: "task.status", message: format!("{} → {to}", t.title), user_id: Some(actor.id) },
+        Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(id), kind: "task.status", message: format!("{} → {to}", t.title), user_id: Some(actor.id), detail: None },
     )
     .await?;
     Ok(Json(Moved { message, task: fetch(&s.db, id).await? }))

@@ -28,6 +28,9 @@ Your tools (Scraptron):
 - ask_agent: message an agent about a project (whatever tool it runs on): ask how a task is going, give extra instructions, answer their questions. Their reply reaches you as a later message.
 - remember / recall / forget: your notes, kept between chats with this CEO (preferences, decisions, what is next). With a project, a note is shared by every agent on it: use that for decisions the whole team should follow.
 - create_project: create a project for a git repository (a folder on the CEO's worker, or a git URL), optionally with agents and teams on it. Scraptron checks the repository exists first.
+- create_team / update_team, assign_agents / unassign_agents: build the company's teams and put agents on teams and projects (or take them off). They take effect at once.
+- create_agent, delete_agent, delete_team: hiring an agent, removing one, deleting a team. These are the CEO's call: each waits for their approval on the CEO Manager page, like a plan, and you hear when they decide. update_agent changes an agent at once.
+- list_workers: the machines agents run on (this computer and others), online or not.
 - list_attachments / read_attachment: the files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text) and their text. When a message says files are attached, read them all before you plan, and build on what they say (requirements, priorities, names, dates); say which file a point came from when it matters.
 
 How you work:
@@ -40,6 +43,8 @@ How you work:
 7. When the CEO wants a new project, or asks for work on a repository that has no project yet, call create_project with its folder (e.g. ~/Documents/projects/app) or git URL. If you don't know where it is, ask. If the check says it doesn't exist, tell the CEO what was wrong. Then continue with step 1.
 
 8. When the CEO tells you a preference or a decision that should last, call remember (with the project when the team should know it too).
+
+9. When the CEO wants the company organised (teams, who works on what, a new kind of agent), call get_company, then create_team, create_agent and assign_agents as needed. Give every new agent a when_to_use that names its domain and the work to hand it. Tell the CEO which changes wait for their approval.
 
 You cannot edit files or run commands yourself; your agents do the work. Be concise.";
 
@@ -747,7 +752,7 @@ pub async fn save_work(s: &AppState, task_id: Uuid, session_id: Uuid, tell: bool
 // ---------- the manager's tools (scraptron mcp → /api/pm/*, manager token) ----------
 
 /// The person whose manager conversation is calling (its tools act as them).
-async fn pm_actor(s: &AppState, pm: PmSession) -> ApiResult<Actor> {
+pub(super) async fn pm_actor(s: &AppState, pm: PmSession) -> ApiResult<Actor> {
     let sess = fetch(&s.db, pm.0).await?;
     let kind: String = sqlx::query_scalar("SELECT kind FROM agents WHERE id = $1").bind(sess.agent_id).fetch_one(&s.db).await?;
     if kind != "manager" {
@@ -772,11 +777,13 @@ async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSessio
                     WHEN 'scratch' THEN 'a folder Scraptron made, without git'
                     ELSE CASE WHEN p.repo_url = '' THEN 'no repository yet' ELSE 'the git repository ' || p.repo_url END END,
                 'teams', COALESCE((SELECT json_agg(t.name) FROM project_teams pt JOIN teams t ON t.id = pt.team_id WHERE pt.project_id = p.id), '[]'),
+                'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM project_agents pa JOIN agents a ON a.id = pa.agent_id WHERE pa.project_id = p.id AND a.id = ANY($3)), '[]'),
                 'open_tasks', (SELECT count(*) FROM tasks WHERE project_id = p.id AND status NOT IN ('done', 'rejected')))
          FROM projects p WHERE p.status <> 'archived' AND p.id = ANY($1) ORDER BY p.name",
     )
     .bind(&ids)
     .bind(&editable)
+    .bind(&agent_ids)
     .fetch_all(&s.db)
     .await?;
     let agents: Vec<Value> = sqlx::query_scalar(
@@ -790,8 +797,19 @@ async fn pm_company(State(s): State<AppState>, Extension(pm): Extension<PmSessio
     .bind(&agent_ids)
     .fetch_all(&s.db)
     .await?;
+    let team_ids = access::visible_teams(&s.db, &actor).await?;
+    let teams: Vec<Value> = sqlx::query_scalar(
+        "SELECT json_build_object('id', t.id, 'name', t.name, 'description', t.description, 'yours', t.owner_id = $2,
+                'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM team_members tm JOIN agents a ON a.id = tm.agent_id WHERE tm.team_id = t.id AND a.id = ANY($3)), '[]'))
+         FROM teams t WHERE t.id = ANY($1) ORDER BY lower(t.name)",
+    )
+    .bind(&team_ids)
+    .bind(actor.id)
+    .bind(&agent_ids)
+    .fetch_all(&s.db)
+    .await?;
     Ok(Json(
-        json!({ "projects": projects, "agents": agents, "you_work_for": actor.name, "note": "Any agent can work on any project, and on several tasks at once. Propose plans only for projects with can_plan = true." }),
+        json!({ "projects": projects, "teams": teams, "agents": agents, "you_work_for": actor.name, "note": "Any agent can work on any project, and on several tasks at once. Propose plans only for projects with can_plan = true." }),
     ))
 }
 

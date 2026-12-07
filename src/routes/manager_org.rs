@@ -1,0 +1,678 @@
+//! The CEO Manager's tools for the company's structure: teams, agents, and who works on what
+//! (`scraptron mcp` → `/api/pm/org/*`, as the manager's person), and the CEO's approval of the changes
+//! that wait for it (`/api/manager/changes`).
+//!
+//! The same functions as the Teams, Agents and Projects pages do the writes (`teams::create_team`,
+//! `agents::create_agent`, `projects::add_project_agent`, …), so the rules are the same either way. A
+//! call with several names checks them all first and changes nothing when one is wrong. Hiring and
+//! removing an agent and deleting a team are the CEO's call: they wait as a change on the CEO Manager
+//! page and are applied, after a second check, when the CEO approves.
+
+use axum::extract::{Path, Query, State};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::FromRow;
+use uuid::Uuid;
+
+use super::manager::pm_actor;
+use super::{agents, projects, teams};
+use crate::access::{self, Actor, Role};
+use crate::auth::PmSession;
+use crate::error::{ApiResult, AppError};
+use crate::models::{AgentInput, TeamInput};
+use crate::state::AppState;
+
+/// The most names one call may carry.
+const MAX_NAMES: usize = 50;
+
+/// The manager's tools.
+pub fn pm() -> Router<AppState> {
+    Router::new()
+        .route("/org/teams", post(create_team).patch(update_team))
+        .route("/org/teams/delete", post(delete_team))
+        .route("/org/agents", post(create_agent).patch(update_agent))
+        .route("/org/agents/delete", post(delete_agent))
+        .route("/org/assign", post(assign))
+        .route("/org/unassign", post(unassign))
+        .route("/org/workers", get(list_workers))
+}
+
+/// The CEO's side: the changes waiting for them, and their decision.
+pub fn router() -> Router<AppState> {
+    Router::new().route("/manager/changes", get(list_changes)).route("/manager/changes/{id}/decide", post(decide))
+}
+
+// ---------- reading back what changed ----------
+
+/// A team as the manager reports it: its members and projects by name.
+async fn team_json(db: &sqlx::PgPool, id: Uuid) -> ApiResult<Value> {
+    Ok(sqlx::query_scalar(
+        "SELECT json_build_object('id', t.id, 'name', t.name, 'description', t.description,
+                'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM team_members tm JOIN agents a ON a.id = tm.agent_id WHERE tm.team_id = t.id), '[]'),
+                'projects', COALESCE((SELECT json_agg(p.name ORDER BY p.name) FROM project_teams pt JOIN projects p ON p.id = pt.project_id WHERE pt.team_id = t.id), '[]'))
+         FROM teams t WHERE t.id = $1",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?)
+}
+
+/// An agent as `get_company` shows it, with the projects it is on by itself.
+async fn agent_json(db: &sqlx::PgPool, id: Uuid) -> ApiResult<Value> {
+    Ok(sqlx::query_scalar(
+        "SELECT json_build_object('id', a.id, 'name', a.name, 'person_name', a.display_name, 'role', a.role, 'when_to_use', a.description,
+                'provider', a.provider, 'model', a.model,
+                'teams', COALESCE((SELECT json_agg(t.name ORDER BY t.name) FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.agent_id = a.id), '[]'),
+                'projects', COALESCE((SELECT json_agg(p.name ORDER BY p.name) FROM project_agents pa JOIN projects p ON p.id = pa.project_id WHERE pa.agent_id = a.id), '[]'))
+         FROM agents a WHERE a.id = $1",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await?)
+}
+
+// ---------- names ----------
+
+/// Letters and digits only, lowercase: "Dev Ops" and "devops" are the same here.
+fn squash(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// "No team called "Dev Ops" — did you mean DevOps?", or the names there are.
+fn unknown(what: &str, text: &str, names: &[String]) -> String {
+    let close: Vec<&String> = names.iter().filter(|n| squash(n) == squash(text) || (squash(text).len() >= 4 && squash(n).contains(&squash(text)))).collect();
+    if let Some(n) = close.first() {
+        return format!("No {what} called {text:?}. Did you mean {n:?}?");
+    }
+    if names.is_empty() {
+        format!("No {what} called {text:?}, and there are none yet.")
+    } else {
+        format!("No {what} called {text:?}. There are: {}.", names.join(", "))
+    }
+}
+
+/// The names of these rows, for the messages above.
+async fn names_of(db: &sqlx::PgPool, table: &str, ids: &[Uuid]) -> ApiResult<Vec<String>> {
+    let sql = match table {
+        "agents" => "SELECT name FROM agents WHERE id = ANY($1) AND kind = 'agent' ORDER BY lower(name)",
+        "teams" => "SELECT name FROM teams WHERE id = ANY($1) ORDER BY lower(name)",
+        _ => "SELECT name FROM projects WHERE id = ANY($1) AND status <> 'archived' ORDER BY lower(name)",
+    };
+    Ok(sqlx::query_scalar(sql).bind(ids).fetch_all(db).await?)
+}
+
+/// A team the person may change (their own), by name or id.
+async fn own_team(s: &AppState, actor: &Actor, text: &str) -> ApiResult<Uuid> {
+    let visible = access::visible_teams(&s.db, actor).await?;
+    let Some(id) = teams::named_team(&s.db, text, &visible, actor.id).await? else {
+        return Err(AppError::bad(unknown("team", text.trim(), &names_of(&s.db, "teams", &visible).await?)));
+    };
+    teams::editable(&s.db, actor, id).await.map_err(|e| match e {
+        AppError::Forbidden(_) => AppError::Forbidden(format!("{} isn't {}'s team, so it can't be changed from here. Only its owner can.", text.trim(), actor.name)),
+        e => e,
+    })?;
+    Ok(id)
+}
+
+/// Agents by name (or id), all or nothing: the error names every one that wasn't found.
+async fn agents_named(s: &AppState, actor: &Actor, texts: &[String]) -> ApiResult<Vec<(Uuid, String)>> {
+    let texts: Vec<&str> = texts.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
+    if texts.is_empty() {
+        return Err(AppError::bad("Name at least one agent (`agents`)."));
+    }
+    if texts.len() > MAX_NAMES {
+        return Err(AppError::bad(format!("At most {MAX_NAMES} agents in one call.")));
+    }
+    let visible = access::visible_agents(&s.db, actor).await?;
+    let mut found: Vec<(Uuid, String)> = vec![];
+    let mut missing = vec![];
+    for t in &texts {
+        match agents::named_agent(&s.db, t, &visible, actor.id).await? {
+            Some(id) if !found.iter().any(|f| f.0 == id) => {
+                let name: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+                found.push((id, name));
+            }
+            Some(_) => {}
+            None => missing.push(*t),
+        }
+    }
+    if !missing.is_empty() {
+        let names = names_of(&s.db, "agents", &visible).await?;
+        let each: Vec<String> = missing.iter().map(|m| unknown("agent", m, &names)).collect();
+        return Err(AppError::bad(format!("Nothing was changed. {}", each.join(" "))));
+    }
+    Ok(found)
+}
+
+/// A project the person manages, by name or id.
+async fn managed_project(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+    let visible = access::visible_projects(&s.db, actor).await?;
+    let Some(id) = projects::named_project(&s.db, text, &visible).await? else {
+        return Err(AppError::bad(unknown("project", text.trim(), &names_of(&s.db, "projects", &visible).await?)));
+    };
+    let name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    if access::project_role(&s.db, actor, id).await? < Some(Role::Manager) {
+        return Err(AppError::Forbidden(format!("{} isn't a manager of {name}, so who works on it can't be changed from here.", actor.name)));
+    }
+    Ok((id, name))
+}
+
+// ---------- teams ----------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewTeam {
+    name: String,
+    #[serde(default)]
+    description: String,
+    /// Agents to put on it right away.
+    #[serde(default)]
+    agents: Vec<String>,
+}
+
+async fn create_team(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewTeam>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let members = if b.agents.iter().all(|a| a.trim().is_empty()) { vec![] } else { agents_named(&s, &actor, &b.agents).await? };
+    let mut tx = s.db.begin().await?;
+    let id = teams::create_team(&mut tx, &actor, &TeamInput { name: Some(b.name), description: Some(b.description), color: None }).await?;
+    for (agent, _) in &members {
+        teams::add_member(&mut tx, &actor, id, *agent, None).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(json!({ "team": team_json(&s.db, id).await?, "message": "Team created." })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TeamChange {
+    team: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+}
+
+async fn update_team(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<TeamChange>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    if b.name.is_none() && b.description.is_none() {
+        return Err(AppError::bad("Give a new `name` or `description`; nothing else changes here (assign_agents changes who is on it)."));
+    }
+    let id = own_team(&s, &actor, &b.team).await?;
+    let mut tx = s.db.begin().await?;
+    teams::update_team(&mut tx, &actor, id, &TeamInput { name: b.name, description: b.description, color: None }).await?;
+    tx.commit().await?;
+    Ok(Json(json!({ "team": team_json(&s.db, id).await?, "message": "Team changed." })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TeamRemoval {
+    team: String,
+    /// Delete it even with agents or projects on it (they are taken off first).
+    #[serde(default)]
+    force: bool,
+}
+
+/// What still uses a team: its agents and its projects, by name.
+async fn team_in_use(db: &sqlx::PgPool, id: Uuid) -> ApiResult<(Vec<String>, Vec<String>)> {
+    let t = team_json(db, id).await?;
+    let list = |k: &str| t[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
+    Ok((list("agents"), list("projects")))
+}
+
+fn in_use_message(name: &str, agents: &[String], projects: &[String]) -> String {
+    let mut parts = vec![];
+    if !agents.is_empty() {
+        parts.push(format!("agents {}", agents.join(", ")));
+    }
+    if !projects.is_empty() {
+        parts.push(format!("projects {}", projects.join(", ")));
+    }
+    format!("The team {name} still has {}. Take them off first (unassign_agents), or ask again with force: true to take them off with it.", parts.join(" and "))
+}
+
+async fn delete_team(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<TeamRemoval>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let id = own_team(&s, &actor, &b.team).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let (agents, projects) = team_in_use(&s.db, id).await?;
+    let in_use = !agents.is_empty() || !projects.is_empty();
+    if !b.force && in_use {
+        return Err(AppError::Conflict(in_use_message(&name, &agents, &projects)));
+    }
+    let summary = if in_use {
+        format!("Delete the team {name} (taking off {} agents and {} projects)", agents.len(), projects.len())
+    } else {
+        format!("Delete the team {name}")
+    };
+    propose(&s, &actor, pm.0, "delete_team", summary, json!({ "team_id": id, "name": name, "force": b.force })).await
+}
+
+// ---------- agents ----------
+
+/// The manager picks agents by `when_to_use`: one that doesn't say what to hand it can't be picked.
+fn check_when_to_use(text: &str) -> ApiResult<()> {
+    let words = text.split_whitespace().count();
+    if words < 6 || text.trim().chars().count() < 40 {
+        return Err(AppError::bad(
+            "when_to_use is how agents get picked, so it needs a sentence or two: the domain first, then the work to hand this agent, \
+             e.g. \"Backend and APIs in Rust: new endpoints, database migrations, background jobs and fixing failing server tests.\"",
+        ));
+    }
+    Ok(())
+}
+
+fn provider_text(p: &Option<String>) -> ApiResult<Option<String>> {
+    Ok(match p.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some(p) => Some(crate::validate::one_of("provider", p, crate::validate::PROVIDERS).map_err(|_| AppError::bad(format!("provider must be one of: {}.", crate::validate::PROVIDERS.join(", "))))?.to_string()),
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewAgent {
+    name: String,
+    #[serde(default)]
+    role: Option<String>,
+    /// `description` in the app: what the manager reads to pick it.
+    #[serde(default)]
+    when_to_use: Option<String>,
+    #[serde(default)]
+    person_name: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    teams: Vec<String>,
+}
+
+async fn create_agent(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewAgent>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let name = crate::validate::agent_name(&b.name)?;
+    let role = b.role.as_deref().map(str::trim).filter(|r| !r.is_empty()).ok_or_else(|| AppError::bad("Give the agent a `role`, e.g. Backend developer."))?.to_string();
+    let when = b.when_to_use.as_deref().map(str::trim).unwrap_or("").to_string();
+    check_when_to_use(&when)?;
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agents WHERE owner_id = $1 AND lower(name) = lower($2))").bind(actor.id).bind(&name).fetch_one(&s.db).await?;
+    if taken {
+        return Err(AppError::Conflict(format!("{} already has an agent called {name}. Use it (update_agent changes it), or pick another name.", actor.name)));
+    }
+    let mut team_ids = vec![];
+    for t in b.teams.iter().map(|t| t.trim()).filter(|t| !t.is_empty()) {
+        team_ids.push(own_team(&s, &actor, t).await?);
+    }
+    let input = json!({
+        "name": name, "role": role, "description": when,
+        "display_name": b.person_name.as_deref().map(str::trim).unwrap_or(""),
+        "provider": provider_text(&b.provider)?, "model": b.model.as_deref().map(str::trim).filter(|m| !m.is_empty()),
+        "team_ids": team_ids,
+    });
+    let parsed: AgentInput = serde_json::from_value(input.clone()).map_err(|e| AppError::bad(e.to_string()))?;
+    agents::check_input(&parsed)?;
+    let on = if b.teams.is_empty() { String::new() } else { format!(" on {}", b.teams.join(", ")) };
+    propose(&s, &actor, pm.0, "create_agent", format!("Hire {name}, {role}{on}"), json!({ "agent": input })).await
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentChange {
+    agent: String,
+    #[serde(default)]
+    role: Option<String>,
+    #[serde(default)]
+    when_to_use: Option<String>,
+    #[serde(default)]
+    person_name: Option<String>,
+    #[serde(default)]
+    provider: Option<String>,
+    #[serde(default)]
+    model: Option<String>,
+}
+
+/// An agent the person may change (their own), by name, person name or id.
+async fn own_agent(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+    let (id, name) = agents_named(s, actor, &[text.to_string()]).await?.remove(0);
+    agents::editable(&s.db, actor, id).await.map_err(|e| match e {
+        AppError::Forbidden(_) => AppError::Forbidden(format!("{name} isn't {}'s agent, so it can't be changed from here. Only its owner can.", actor.name)),
+        e => e,
+    })?;
+    Ok((id, name))
+}
+
+async fn update_agent(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<AgentChange>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let f = &b;
+    if f.role.is_none() && f.when_to_use.is_none() && f.person_name.is_none() && f.provider.is_none() && f.model.is_none() {
+        return Err(AppError::bad("Give at least one of role, when_to_use, person_name, provider or model to change."));
+    }
+    let (id, _) = own_agent(&s, &actor, &b.agent).await?;
+    if let Some(w) = &f.when_to_use {
+        check_when_to_use(w)?;
+    }
+    if f.role.as_deref().is_some_and(|r| r.trim().is_empty()) {
+        return Err(AppError::bad("An agent needs a role; give the new one, or leave role out."));
+    }
+    let input: AgentInput = serde_json::from_value(json!({
+        "role": f.role.as_deref().map(str::trim), "description": f.when_to_use.as_deref().map(str::trim),
+        "display_name": f.person_name.as_deref().map(str::trim), "provider": provider_text(&f.provider)?,
+        "model": f.model.as_deref().map(str::trim),
+    }))
+    .map_err(|e| AppError::bad(e.to_string()))?;
+    // Another tool: the old tool's model means nothing to it, unless a model comes with the change.
+    let input = if input.provider.is_some() && input.model.is_none() { AgentInput { model: Some(String::new()), ..input } } else { input };
+    agents::update_agent(&s, &actor, id, &input).await?;
+    Ok(Json(json!({ "agent": agent_json(&s.db, id).await?, "message": "Agent changed. Chats it is running now go on as they started; its next one uses this." })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgentRemoval {
+    agent: String,
+}
+
+/// Why an agent can't go yet: its running chats and open tasks, by name. Empty when it can.
+async fn agent_busy(db: &sqlx::PgPool, id: Uuid) -> ApiResult<Vec<String>> {
+    let tasks: Vec<String> = sqlx::query_scalar(
+        "SELECT format('task %s on %s (%s)', t.title, p.name, t.status) FROM tasks t JOIN projects p ON p.id = t.project_id
+         WHERE t.assignee_id = $1 AND t.status IN ('proposed', 'approved', 'queued', 'running', 'review') ORDER BY t.created_at",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    let chats: Vec<String> = sqlx::query_scalar(
+        "SELECT format('a chat on %s (session %s)', COALESCE(p.name, 'no project'), se.id) FROM sessions se LEFT JOIN projects p ON p.id = se.project_id
+         WHERE se.agent_id = $1 AND se.status IN ('starting', 'running') AND (se.task_id IS NULL OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.session_id = se.id AND t.status = 'running'))",
+    )
+    .bind(id)
+    .fetch_all(db)
+    .await?;
+    Ok(tasks.into_iter().chain(chats).collect())
+}
+
+async fn delete_agent(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<AgentRemoval>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let (id, name) = own_agent(&s, &actor, &b.agent).await?;
+    let busy = agent_busy(&s.db, id).await?;
+    if !busy.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "{name} still has work: {}. Move its tasks to another agent (reassign them on the board or in a new plan) or let them finish, then ask again.",
+            busy.join("; ")
+        )));
+    }
+    propose(&s, &actor, pm.0, "delete_agent", format!("Remove the agent {name}"), json!({ "agent_id": id, "name": name })).await
+}
+
+// ---------- who works where ----------
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Assignment {
+    agents: Vec<String>,
+    #[serde(default)]
+    team: Option<String>,
+    #[serde(default)]
+    project: Option<String>,
+}
+
+/// The team and project an assignment names (at least one), checked: the person's own team, a project
+/// they manage.
+async fn targets(s: &AppState, actor: &Actor, b: &Assignment) -> ApiResult<(Option<Uuid>, Option<(Uuid, String)>)> {
+    let team = b.team.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let project = b.project.as_deref().map(str::trim).filter(|p| !p.is_empty());
+    if team.is_none() && project.is_none() {
+        return Err(AppError::bad("Say where: a `team`, a `project`, or both."));
+    }
+    let team = match team {
+        Some(t) => Some(own_team(s, actor, t).await?),
+        None => None,
+    };
+    let project = match project {
+        Some(p) => Some(managed_project(s, actor, p).await?),
+        None => None,
+    };
+    Ok((team, project))
+}
+
+async fn assign(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<Assignment>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let (team, project) = targets(&s, &actor, &b).await?;
+    let found = agents_named(&s, &actor, &b.agents).await?;
+    let (mut added, mut already) = (vec![], vec![]);
+    let mut tx = s.db.begin().await?;
+    for (id, name) in &found {
+        let mut new = false;
+        if let Some(t) = team {
+            new |= teams::add_member(&mut tx, &actor, t, *id, None).await?;
+        }
+        if let Some((p, _)) = &project {
+            new |= projects::add_project_agent(&mut tx, &actor, *p, *id).await?;
+        }
+        if new { added.push(name.clone()) } else { already.push(name.clone()) }
+    }
+    tx.commit().await?;
+    result(&s, team, project, added, already, "added", "already_there").await
+}
+
+async fn unassign(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<Assignment>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let (team, project) = targets(&s, &actor, &b).await?;
+    let found = agents_named(&s, &actor, &b.agents).await?;
+    if let Some((p, pname)) = &project {
+        let ids: Vec<Uuid> = found.iter().map(|f| f.0).collect();
+        let running: Vec<String> = sqlx::query_scalar(
+            "SELECT format('%s is running task %s', a.name, t.title) FROM tasks t JOIN agents a ON a.id = t.assignee_id
+             WHERE t.project_id = $1 AND t.assignee_id = ANY($2) AND t.status = 'running' ORDER BY a.name",
+        )
+        .bind(p)
+        .bind(&ids)
+        .fetch_all(&s.db)
+        .await?;
+        if !running.is_empty() {
+            return Err(AppError::Conflict(format!("Nothing was changed: {} on {pname}. Wait until it finishes, or stop it first.", running.join("; "))));
+        }
+    }
+    let (mut removed, mut not_there) = (vec![], vec![]);
+    let mut tx = s.db.begin().await?;
+    for (id, name) in &found {
+        let mut gone = false;
+        if let Some(t) = team {
+            gone |= teams::remove_member(&mut tx, &actor, t, *id).await?;
+        }
+        if let Some((p, _)) = &project {
+            gone |= projects::remove_project_agent(&mut tx, &actor, *p, *id).await?;
+        }
+        if gone { removed.push(name.clone()) } else { not_there.push(name.clone()) }
+    }
+    tx.commit().await?;
+    result(&s, team, project, removed, not_there, "removed", "were_not_there").await
+}
+
+/// What an assignment left: the team and the project's agents as they are now.
+async fn result(s: &AppState, team: Option<Uuid>, project: Option<(Uuid, String)>, changed: Vec<String>, same: Vec<String>, changed_key: &str, same_key: &str) -> ApiResult<Json<Value>> {
+    let mut out = json!({ changed_key: changed, same_key: same });
+    if let Some(t) = team {
+        out["team"] = team_json(&s.db, t).await?;
+    }
+    if let Some((p, name)) = project {
+        let (direct, via_teams): (Value, Value) = sqlx::query_as(
+            "SELECT COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM project_agents pa JOIN agents a ON a.id = pa.agent_id WHERE pa.project_id = $1), '[]'),
+                    COALESCE((SELECT json_agg(DISTINCT a.name) FROM project_teams pt JOIN team_members tm ON tm.team_id = pt.team_id JOIN agents a ON a.id = tm.agent_id WHERE pt.project_id = $1), '[]')",
+        )
+        .bind(p)
+        .fetch_one(&s.db)
+        .await?;
+        out["project"] = json!({ "name": name, "agents": direct, "agents_through_teams": via_teams });
+    }
+    Ok(Json(out))
+}
+
+// ---------- workers ----------
+
+async fn list_workers(State(s): State<AppState>, Extension(pm): Extension<PmSession>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    Ok(Json(json!({ "workers": super::workers::summaries(&s, &actor).await? })))
+}
+
+// ---------- changes that wait for the CEO ----------
+
+#[derive(Serialize, FromRow)]
+struct Change {
+    id: Uuid,
+    kind: String,
+    summary: String,
+    payload: Value,
+    status: String,
+    result: String,
+    created_at: DateTime<Utc>,
+    decided_at: Option<DateTime<Utc>>,
+}
+
+const CHANGE_SELECT: &str = "SELECT id, kind, summary, payload, status, result, created_at, decided_at FROM manager_changes";
+
+/// Saves a change for its person to approve, and tells them.
+async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind: &str, summary: String, payload: Value) -> ApiResult<Json<Value>> {
+    let id: Uuid = sqlx::query_scalar("INSERT INTO manager_changes (user_id, pm_session_id, kind, summary, payload) VALUES ($1, $2, $3, $4, $5) RETURNING id")
+        .bind(actor.id)
+        .bind(pm_session)
+        .bind(kind)
+        .bind(&summary)
+        .bind(&payload)
+        .fetch_one(&s.db)
+        .await?;
+    crate::notify::notify(
+        s,
+        actor.id,
+        crate::notify::New { kind: "plan", title: format!("The manager asks: {summary}"), body: "It waits for your approval.".into(), link: "/ceo".into(), session_id: Some(pm_session), ..Default::default() },
+    )
+    .await;
+    Ok(Json(json!({
+        "change_id": id,
+        "status": "pending",
+        "summary": summary,
+        "message": format!("Saved as change {id}. It waits for {}'s approval on the CEO Manager page; nothing changes before that. You hear when it is decided.", actor.name),
+    })))
+}
+
+#[derive(Deserialize)]
+struct ChangeFilter {
+    status: Option<String>,
+}
+
+/// Your own manager's changes, newest first.
+async fn list_changes(State(s): State<AppState>, actor: Actor, Query(f): Query<ChangeFilter>) -> ApiResult<Json<Vec<Change>>> {
+    Ok(Json(
+        sqlx::query_as(&format!("{CHANGE_SELECT} WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) ORDER BY created_at DESC LIMIT 50"))
+            .bind(actor.id)
+            .bind(f.status)
+            .fetch_all(&s.db)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision {
+    approve: bool,
+}
+
+/// The CEO approves (it is applied now, after checking again) or rejects a change; the manager hears which.
+/// When it can no longer be applied, it stays waiting and the answer says why.
+async fn decide(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(d): Json<Decision>) -> ApiResult<Json<Change>> {
+    // Held until it is decided: a second approval at the same moment waits, then finds it decided.
+    let mut lock = s.db.begin().await?;
+    let row: Option<(String, Value, String, Option<Uuid>, String)> = sqlx::query_as("SELECT kind, payload, status, pm_session_id, summary FROM manager_changes WHERE id = $1 AND user_id = $2 FOR UPDATE")
+        .bind(id)
+        .bind(actor.id)
+        .fetch_optional(&mut *lock)
+        .await?;
+    let (kind, payload, status, pm_session, summary) = row.ok_or_else(|| AppError::not_found("Change"))?;
+    if status != "pending" {
+        return Err(AppError::Conflict("This change was already decided.".into()));
+    }
+    let (status, result) = if d.approve { ("approved", apply(&s, &actor, &kind, &payload).await?) } else { ("rejected", String::new()) };
+    sqlx::query("UPDATE manager_changes SET status = $2, result = $3, decided_at = now() WHERE id = $1").bind(id).bind(status).bind(&result).execute(&mut *lock).await?;
+    lock.commit().await?;
+    if let Some(pm) = pm_session {
+        let note = if d.approve { format!("Update: the CEO approved \"{summary}\" (change {id}). {result}") } else { format!("Update: the CEO rejected \"{summary}\" (change {id}). Nothing was changed.") };
+        super::team::tell_manager(&s, pm, &note).await;
+    }
+    Ok(Json(sqlx::query_as(&format!("{CHANGE_SELECT} WHERE id = $1")).bind(id).fetch_one(&s.db).await?))
+}
+
+/// Does what an approved change asks, as the person approving it, after the same checks as when it was
+/// asked (things may have moved since). Returns what was done.
+async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<String> {
+    let id_of = |k: &str| p[k].as_str().and_then(|v| v.parse::<Uuid>().ok()).ok_or_else(|| AppError::bad("This change is damaged; reject it."));
+    match kind {
+        "create_agent" => {
+            let mut input: AgentInput = serde_json::from_value(p["agent"].clone()).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
+            // A team deleted since it was asked: say so rather than hire it with fewer teams.
+            let wanted = input.team_ids.take().unwrap_or_default();
+            let own: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM teams WHERE owner_id = $1 AND id = ANY($2)").bind(actor.id).bind(&wanted).fetch_all(&s.db).await?;
+            if own.len() != wanted.len() {
+                return Err(AppError::Conflict("A team this agent was to join is gone. Reject this, and ask the manager again.".into()));
+            }
+            input.team_ids = Some(own);
+            let id = agents::create_agent(s, actor, &input).await?;
+            let a = agent_json(&s.db, id).await?;
+            let teams: Vec<&str> = a["teams"].as_array().map(|t| t.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            let on = if teams.is_empty() { String::new() } else { format!(" It is on {}.", teams.join(", ")) };
+            Ok(format!("The agent {} was hired.{on}", a["name"].as_str().unwrap_or("")))
+        }
+        "delete_agent" => {
+            let id = id_of("agent_id")?;
+            let name = agents::editable(&s.db, actor, id).await?.name;
+            let busy = agent_busy(&s.db, id).await?;
+            if !busy.is_empty() {
+                return Err(AppError::Conflict(format!("{name} has work again: {}. Reject this, or approve it once that is done.", busy.join("; "))));
+            }
+            agents::delete_agent(s, actor, id).await?;
+            Ok(format!("The agent {name} was removed."))
+        }
+        "delete_team" => {
+            let id = id_of("team_id")?;
+            let name = teams::editable(&s.db, actor, id).await?.name;
+            let (agents, projects) = team_in_use(&s.db, id).await?;
+            let force = p["force"].as_bool().unwrap_or(false);
+            if !force && (!agents.is_empty() || !projects.is_empty()) {
+                return Err(AppError::Conflict(format!("{} Reject this one.", in_use_message(&name, &agents, &projects))));
+            }
+            let mut tx = s.db.begin().await?;
+            teams::delete_team(&mut tx, actor, id).await?;
+            tx.commit().await?;
+            let mut msg = format!("The team {name} was deleted.");
+            if !agents.is_empty() {
+                msg.push_str(&format!(" Taken off it: {}.", agents.join(", ")));
+            }
+            if !projects.is_empty() {
+                msg.push_str(&format!(" It left the projects {}.", projects.join(", ")));
+            }
+            Ok(msg)
+        }
+        _ => Err(AppError::bad("This change is damaged; reject it.")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn close_names_are_suggested() {
+        let names = vec!["DevOps".to_string(), "Backend".to_string()];
+        assert_eq!(unknown("team", "Dev Ops", &names), "No team called \"Dev Ops\". Did you mean \"DevOps\"?");
+        assert_eq!(unknown("team", "Mobile", &names), "No team called \"Mobile\". There are: DevOps, Backend.");
+        assert_eq!(unknown("team", "Mobile", &[]), "No team called \"Mobile\", and there are none yet.");
+    }
+
+    #[test]
+    fn when_to_use_must_say_something() {
+        assert!(check_when_to_use("").is_err());
+        assert!(check_when_to_use("backend").is_err());
+        assert!(check_when_to_use("Backend and APIs in Rust: new endpoints, migrations, background jobs.").is_ok());
+    }
+}

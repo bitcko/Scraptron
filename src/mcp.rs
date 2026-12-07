@@ -521,6 +521,125 @@ fn tools() -> Value {
                 "required": ["agent", "project", "message"],
                 "additionalProperties": false
             }
+        },
+        {
+            "name": "create_team",
+            "description": "Create a team in the CEO's company, optionally with agents on it right away. Team names are unique among the CEO's teams. Returns the team with its agents.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Team name, e.g. Backend." },
+                    "description": { "type": "string", "description": "What the team works on (optional)." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (or ids) to put on it (optional). One unknown name and nothing is created." }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "update_team",
+            "description": "Rename a team or change its description. Who is on it stays the same: use assign_agents / unassign_agents for that.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "team": { "type": "string", "description": "Team name (from get_company), or its id when two share a name." },
+                    "name": { "type": "string", "description": "New name (optional)." },
+                    "description": { "type": "string", "description": "New description (optional)." }
+                },
+                "required": ["team"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "delete_team",
+            "description": "Ask the CEO to delete a team. It waits for their approval on the CEO Manager page; nothing changes before that. Refused while agents or projects are on it, unless force is true (then they are taken off with it). Agents and projects themselves stay.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "team": { "type": "string", "description": "Team name, or its id." },
+                    "force": { "type": "boolean", "description": "Take its agents and projects off it too (default false)." }
+                },
+                "required": ["team"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "create_agent",
+            "description": "Ask the CEO to hire a new agent. It waits for their approval on the CEO Manager page; nothing changes before that. when_to_use is how you pick agents later, so write the domain first, then the concrete work to hand it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Short id-like name, e.g. backend-dev (letters, digits, - _ . :)." },
+                    "role": { "type": "string", "description": "Its job title, e.g. Backend developer." },
+                    "when_to_use": { "type": "string", "description": "The domain, then the work to give it, e.g. \"Backend and APIs in Rust: new endpoints, database migrations, background jobs, failing server tests.\"" },
+                    "person_name": { "type": "string", "description": "A person's name for it, e.g. Omar (optional)." },
+                    "provider": { "type": "string", "description": "The tool it runs on: claude, codex or gemini (optional; Claude Code if left out)." },
+                    "model": { "type": "string", "description": "Model name for that tool (optional; the tool's default if left out)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names to put it on (optional)." }
+                },
+                "required": ["name", "role", "when_to_use"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "update_agent",
+            "description": "Change an agent's role, when_to_use, person name, tool or model. Chats it is running go on as they started; its next chat uses the change.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "string", "description": "Agent name or person name (from get_company), or its id when two share a name." },
+                    "role": { "type": "string" },
+                    "when_to_use": { "type": "string" },
+                    "person_name": { "type": "string" },
+                    "provider": { "type": "string", "description": "claude, codex or gemini." },
+                    "model": { "type": "string" }
+                },
+                "required": ["agent"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "delete_agent",
+            "description": "Ask the CEO to remove an agent. It waits for their approval on the CEO Manager page. Refused while the agent has open tasks or running chats; the answer names them.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "agent": { "type": "string", "description": "Agent name or person name, or its id." } },
+                "required": ["agent"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "assign_agents",
+            "description": "Put agents on a team, on a project, or both. Agents already there stay and are listed as already_there. One unknown name and nothing changes. Returns the team and project as they are now.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agents": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Agent names, person names or ids." },
+                    "team": { "type": "string", "description": "Team name (optional if project is given)." },
+                    "project": { "type": "string", "description": "Project name (optional if team is given)." }
+                },
+                "required": ["agents"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "unassign_agents",
+            "description": "Take agents off a team, a project, or both. The agents themselves stay. Refused while one of them runs a task on that project.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agents": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+                    "team": { "type": "string" },
+                    "project": { "type": "string" }
+                },
+                "required": ["agents"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_workers",
+            "description": "The machines agents can run on: name, whether it is this computer, online now, last seen, which tools it has. Use a name from here as create_project's worker.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         }
     ])
 }
@@ -595,7 +714,43 @@ fn is_uuid(s: &str) -> bool {
     s.len() == 36 && s.chars().all(|c| c.is_ascii_hexdigit() || c == '-')
 }
 
+/// The manager's tools for the company's structure (`routes/manager_org.rs`); `None` for other tools.
+fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, String>> {
+    // Only the fields each tool has: the server refuses others, and says which.
+    let pick = |keys: &[&str]| {
+        let mut body = json!({});
+        for k in keys {
+            if !args[*k].is_null() {
+                body[*k] = args[*k].clone();
+            }
+        }
+        body
+    };
+    Some(match name {
+        "create_team" => need_text(name, args, &["name"]).and_then(|_| pm_request(cfg, "POST", "/org/teams", Some(pick(&["name", "description", "agents"])))),
+        "update_team" => need_text(name, args, &["team"]).and_then(|_| pm_request(cfg, "PATCH", "/org/teams", Some(pick(&["team", "name", "description"])))),
+        "delete_team" => need_text(name, args, &["team"]).and_then(|_| pm_request(cfg, "POST", "/org/teams/delete", Some(pick(&["team", "force"])))),
+        "create_agent" => need_text(name, args, &["name", "role", "when_to_use"])
+            .and_then(|_| pm_request(cfg, "POST", "/org/agents", Some(pick(&["name", "role", "when_to_use", "person_name", "provider", "model", "teams"])))),
+        "update_agent" => need_text(name, args, &["agent"])
+            .and_then(|_| pm_request(cfg, "PATCH", "/org/agents", Some(pick(&["agent", "role", "when_to_use", "person_name", "provider", "model"])))),
+        "delete_agent" => need_text(name, args, &["agent"]).and_then(|_| pm_request(cfg, "POST", "/org/agents/delete", Some(pick(&["agent"])))),
+        "assign_agents" | "unassign_agents" => {
+            if !args["agents"].is_array() {
+                return Some(Err(format!("{name} needs `agents`: a list of agent names, and a `team` or `project` (or both).")));
+            }
+            let path = if name == "assign_agents" { "/org/assign" } else { "/org/unassign" };
+            pm_request(cfg, "POST", path, Some(pick(&["agents", "team", "project"])))
+        }
+        "list_workers" => pm_request(cfg, "GET", "/org/workers", None),
+        _ => return None,
+    })
+}
+
 fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    if let Some(r) = org_call(cfg, name, args) {
+        return r;
+    }
     let base = cfg.server.trim_end_matches('/');
     let agent = ureq::AgentBuilder::new()
         .timeout(std::time::Duration::from_secs(30))
@@ -733,6 +888,13 @@ mod tool_lists {
         for t in ["get_company", "propose_plan", "get_tasks", "ask_agent", "create_project", "remember", "recall", "forget"] {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");
         }
+        // The company's structure is the manager's to run (with the CEO's approval for the big changes).
+        let org = ["create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers"];
+        for t in org {
+            assert!(manager.contains(&t.to_string()), "manager lacks {t}");
+            let def = tools().as_array().unwrap().iter().find(|d| d["name"] == t).cloned().unwrap();
+            assert_eq!(def["inputSchema"]["additionalProperties"], json!(false), "{t}");
+        }
         let mut agent = names(agent_tools());
         agent.extend(names(team_tools()));
         for t in ["update_plan", "ask_user", "list_teammates", "ask_agent", "remember", "recall", "forget", "review_task"] {
@@ -748,6 +910,7 @@ mod tool_lists {
             assert_eq!(d.len(), n.len(), "{n:?}");
         }
         assert!(!agent.contains(&"create_project".to_string()), "only the manager creates projects");
+        assert!(!agent.contains(&"assign_agents".to_string()) && !names(po_tools()).contains(&"create_agent".to_string()), "only the manager changes the company");
         assert!(!manager.contains(&"review_task".to_string()), "reviewing is an agent's work");
         let po = names(po_tools());
         assert_eq!(po, ["get_project_context", "get_backlog", "propose_stories"], "the Product Owner's own tools only");

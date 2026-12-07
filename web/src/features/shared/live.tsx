@@ -25,7 +25,11 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
           // A sprint proposed or decided, its items' progress, its retrospective.
           if (e.type === 'sprint' || e.type === 'session') qc.invalidateQueries({ queryKey: ['sprints'] })
           if (e.type === 'worker') qc.invalidateQueries({ queryKey: ['workers'] })
-          if (e.type === 'notification') qc.invalidateQueries({ queryKey: ['notifications'] })
+          if (e.type === 'notification') {
+            qc.invalidateQueries({ queryKey: ['notifications'] })
+            // The manager asked for a change to the company (it comes with a notification).
+            qc.invalidateQueries({ queryKey: ['manager-changes'] })
+          }
           for (const l of listeners.current) l(e)
         },
         setConnected,

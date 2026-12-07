@@ -33,11 +33,11 @@ It stops if a private file or something that looks like a secret is in the tree.
 2. **Create `bitcko/Scraptron`** as a public repository, empty (no README, no licence: they are in the snapshot).
 3. **Push the snapshot:** in `../scraptron-public`, add the remote and push `main`.
 4. **Settings → General:** allow only squash merging (one commit per pull request), and "Automatically delete head branches".
-5. **Settings → Rules → Rulesets** for `main`: require a pull request with 1 approval and review from Code Owners, require the `ci` checks (server, web, landing) to pass, block force pushes and deletion. Only you bypass.
-6. **Settings → Actions → General:** "Require approval for all outside collaborators" (at least first-time contributors); workflow permissions read-only by default (the release workflow asks for `contents: write` itself).
+5. **Settings → Rules → Rulesets** for `main`: require a pull request with 1 approval and review from Code Owners, block force pushes and deletion. Only you bypass.
+6. **Settings → Actions → General:** "Require approval for all outside collaborators" (at least first-time contributors); workflow permissions read-only by default. The repository has no workflows (removed 2026-12-07), so this only matters if one is added later.
 7. **Settings → Code security:** turn on private vulnerability reporting (SECURITY.md points to it), Dependabot alerts and security updates, secret scanning and push protection.
 8. **CLA bot:** install [CLA Assistant](https://cla-assistant.io) on the repository with the text of `CLA.md` (a gist). It comments on each first pull request and blocks merging until the contributor signs.
-9. **First release:** push a `v0.1.0` tag. `.github/workflows/release.yml` builds every platform's `scraptron` and the installers onto the release, so `curl -fsSL https://github.com/bitcko/Scraptron/releases/latest/download/install.sh | sh` works for anyone.
+9. **First release:** build every platform's `scraptron` with `make release`, named as in the README ("Making the files"), and attach them with `scripts/install.sh` and `scripts/install.ps1` to a `v0.1.0` release (`gh release create`), so `curl -fsSL https://github.com/bitcko/Scraptron/releases/latest/download/install.sh | sh` works for anyone.
 10. **Landing page:** set `SCRAPTRON_CONTACT_EMAIL`, and check the links to the repository.
 
 ## Afterwards

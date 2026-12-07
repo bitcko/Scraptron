@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-07): no GitHub workflows in the public repository
+Branch `chore/remove-workflows`.
+- **What:** `.github/workflows/ci.yml` and `release.yml` are gone, at the owner's request. Both had already been manual only (`workflow_dispatch`); now nothing runs on GitHub at all.
+- **What that means:** checks run on the machine before every pull request (AGENTS.md "Workflow", CONTRIBUTING.md step 4). Release files are built with `make release` on each platform and attached by hand with the installers (`gh release create`; README "Making the files", PUBLIC-RELEASE.md step 9). No release exists yet, so the install line answers 404 until the first one is made. Deploys were already from this machine (`scripts/deploy.sh`).
+- **Docs updated:** AGENTS.md, CONTRIBUTING.md, README.md, docs/HOSTING.md, docs/PUBLIC-RELEASE.md (the ruleset no longer requires `ci` checks). `docs/research/architecture-audit-2026-12.md` still mentions `ci.yml`: it's a dated record, left as it was.
+- **Checked:** `git grep` finds no other reference to the two workflow files outside that audit and the landing demo's made-up log (`landing/lib/demo.ts`). No code changed.
+
 ## Latest (2026-12-07): a page-not-found page for the landing site
 Branch `feat/landing-404`.
 - **What:** `landing/app/not-found.tsx`, the root `not-found` file, so every address the site doesn't have (and `notFound()` in `/docs/[...slug]`) shows the site's own page instead of Next's default: header and footer, "404 · not found", a short `git checkout` error for fun, "Back to home" and "Read the docs", and six cards (`LOST_LINKS`: Home, How it works, Install, Docs, Security, Contact) with a line each. Its title is "Page not found · Scraptron"; Next sends it with status 404 and `noindex`. Styles at the end of `landing/app/landing.css` (`.lost*`); the terminal line wraps on phones.

@@ -39,7 +39,7 @@ Then open <http://localhost:4780> and create your account.
 - **What it does:** downloads one `scraptron` file (server, web app and this machine's worker) to `~/.scraptron/bin`, installs Postgres with Homebrew, apt, dnf, apk, pacman or winget when the machine has none, and starts `scraptron serve`.
 - **Its own database:** with no `DATABASE_URL`, `scraptron serve` makes a Postgres database of its own in `~/.scraptron/postgres` (on `127.0.0.1` only, with a password only you can read, agents kept away from it) and starts and stops it with the server. Set `DATABASE_URL` to use another one.
 - **Options:** `SCRAPTRON_NO_START=1` installs only; `SCRAPTRON_VERSION=v1.2.3` picks a release; `SCRAPTRON_DOWNLOAD` points at another place for the files (the repository is private for now, so the release links need it public, or the files hosted elsewhere).
-- **Making the files:** `make release` builds one file with the web app inside; pushing a tag `v*` builds them for macOS, Linux and Windows on GitHub (`.github/workflows/release.yml`) and attaches them and the installers to the release. `make one-step-test` checks the whole install in a clean container.
+- **Making the files:** `make release` builds one file with the web app inside; for a release, build it on each platform, name the files as the installers expect (`scraptron-Darwin-arm64`, `scraptron-Darwin-x86_64`, `scraptron-Linux-x86_64`, `scraptron-Linux-aarch64`, `scraptron-Windows-x86_64.exe`) and attach them with `scripts/install.sh` and `scripts/install.ps1` to a GitHub release (`gh release create v1.2.3 <files>`). Nothing builds them on GitHub: the repository has no workflows. `make one-step-test` checks the whole install in a clean container.
 
 ## Run it from the source
 

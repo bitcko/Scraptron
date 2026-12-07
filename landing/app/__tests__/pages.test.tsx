@@ -13,16 +13,17 @@ describe('site header, footer and testing note', () => {
   it('links the new pages, marks the current one, and has no link into the app', () => {
     const h = html(<SiteHeader current="/contact" />)
     expect(h).toContain('href="/how-it-works"')
-    expect(h).toContain('href="/status"')
+    expect(h).not.toContain('href="/status"')
     expect(h).toMatch(/href="\/contact" aria-current="page"/)
     expect(h).not.toMatch(/Open Scraptron|localhost:4780/)
   })
 
-  it('says the project is in early access and open source, with a link to the status page', () => {
-    expect(html(<TestingNote />)).toMatch(/Early access · open source · self-hosted.*href="\/status"/)
+  it('says the project is in early access and open source, with no status page', () => {
+    expect(html(<TestingNote />)).toMatch(/Early access · open source · self-hosted/)
+    expect(html(<TestingNote />)).not.toContain('/status')
     expect(html(<TestingNote />)).not.toMatch(/personal/i)
     const f = html(<SiteFooter />)
-    for (const href of ['/', '/how-it-works', '/how-it-works#board', '/how-it-works#tools', '/security', '/install', '/status', '/contact']) expect(f).toContain(`href="${href}"`)
+    for (const href of ['/', '/how-it-works', '/how-it-works#board', '/how-it-works#tools', '/security', '/install', '/contact']) expect(f).toContain(`href="${href}"`)
   })
 })
 
@@ -36,17 +37,18 @@ describe('menu on narrow screens', () => {
   it('groups every page, marks the current one and ends with Install', () => {
     const h = html(<MobileMenu current="/security" />)
     for (const g of ['Product', 'The project']) expect(h).toContain(`<p>${g}</p>`)
-    for (const href of ['/', '/how-it-works', '/security', '/install', '/docs', '/self-hosted', '/enterprise', '/status', '/contact']) expect(h).toContain(`href="${href}"`)
+    for (const href of ['/', '/how-it-works', '/security', '/install', '/docs', '/self-hosted', '/enterprise', '/contact']) expect(h).toContain(`href="${href}"`)
     expect(h).toMatch(/href="\/security" aria-current="page"/)
     expect(h).toMatch(/class="btn btn-primary menu-cta" href="\/install">Install Scraptron/)
   })
 })
 
 describe('how it works', () => {
-  it('sends the old Board and Your tools addresses to their sections', async () => {
+  it('sends the old Board and Your tools addresses to their sections, and the old status page home', async () => {
     expect(await config.redirects!()).toEqual([
       { source: '/board', destination: '/how-it-works#board', permanent: true },
       { source: '/tools', destination: '/how-it-works#tools', permanent: true },
+      { source: '/status', destination: '/', permanent: false },
     ])
   })
 

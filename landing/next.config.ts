@@ -14,6 +14,8 @@ const config: NextConfig = {
     return [
       { source: '/board', destination: '/how-it-works#board', permanent: true },
       { source: '/tools', destination: '/how-it-works#tools', permanent: true },
+      // The status page is gone; old links land on the home page.
+      { source: '/status', destination: '/', permanent: false },
     ]
   },
   turbopack: {

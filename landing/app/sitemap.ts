@@ -12,7 +12,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     ...['/security', '/install', '/self-hosted', '/enterprise'].map((p) => ({ url: `${site}${p}`, changeFrequency: 'monthly' as const, priority: 0.7 })),
     { url: `${site}/docs`, changeFrequency: 'weekly', priority: 0.8 },
     ...DOC_SLUGS.map((slug) => ({ url: `${site}${docHref(slug)}`, changeFrequency: 'monthly' as const, priority: 0.6 })),
-    { url: `${site}/status`, changeFrequency: 'monthly', priority: 0.5 },
     { url: `${site}/contact`, changeFrequency: 'yearly', priority: 0.5 },
   ]
 }

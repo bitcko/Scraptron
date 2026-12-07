@@ -56,7 +56,7 @@ export function SiteFooter() {
         ))}
       </div>
       <div className="wrap footer-base">
-        <p>Early access. Open source under AGPL-3.0 and Apache-2.0. <a href={PAGES.status}>What works today</a>.</p>
+        <p>Early access. Open source under AGPL-3.0 and Apache-2.0.</p>
         <p>Self-hosted. Your agents run on your machines.</p>
       </div>
     </footer>
@@ -86,13 +86,12 @@ export function Closing({ title, text, actions = DEFAULT_ACTIONS }: { title: str
   )
 }
 
-/** The short note under the header: early access, open source, and where to read what works today. */
+/** The short note under the header: early access, open source, self-hosted. */
 export function TestingNote() {
   return (
     <p className="testing-note">
       <span className="dot on" aria-hidden="true"></span>
       <span>Early access · open source · self-hosted</span>
-      <a href={PAGES.status}>What works today</a>
     </p>
   )
 }

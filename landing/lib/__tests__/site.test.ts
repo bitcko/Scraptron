@@ -5,12 +5,11 @@ import { FOOTER_NAV, MENU_GROUPS, PAGES, SITE_NAV } from '../nav'
 import { REASONS, reasonFrom } from '../contact'
 import { detailPage } from '../details'
 import { contactEmail } from '../site'
-import { NOT_YET, WORKS } from '../status'
 import { CONNECT_APPS, connectApp, connectCommand } from '../tools'
 
 describe('site pages and links', () => {
   it('links every new page from the header and the footer', () => {
-    for (const page of [PAGES.how, PAGES.status, PAGES.contact]) {
+    for (const page of [PAGES.how, PAGES.contact]) {
       expect(SITE_NAV.some((l) => l.href === page)).toBe(true)
       expect(FOOTER_NAV.some((l) => l.href === page)).toBe(true)
     }
@@ -39,11 +38,6 @@ describe('site pages and links', () => {
       if (was === undefined) delete process.env.SCRAPTRON_CONTACT_EMAIL
       else process.env.SCRAPTRON_CONTACT_EMAIL = was
     }
-  })
-
-  it('lists what works and what hasn’t been tried', () => {
-    expect(WORKS.length).toBeGreaterThan(4)
-    expect(NOT_YET.some((w) => /hosted server/i.test(w))).toBe(true)
   })
 })
 

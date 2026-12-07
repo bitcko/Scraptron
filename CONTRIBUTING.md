@@ -7,7 +7,7 @@ Thanks for helping. This page says how a change gets in, what it needs, and what
 1. **Talk first for anything big.** Open an issue (bug or idea) before a large change, a new dependency or a new screen, so nobody builds something that won't be merged.
 2. **Fork and branch.** You can't push to this repository: fork it, make a branch, and open a pull request against `main`.
 3. **Sign the CLA once.** On your first pull request a bot asks you to sign the [Contributor License Agreement](CLA.md) with one comment. A pull request can't be merged before that.
-4. **CI runs.** On your first pull request a maintainer starts the checks by hand (GitHub holds a first-time contributor's workflows). After that they run on every push.
+4. **Run the checks yourself.** The repository has no CI: run the checks under "What a pull request needs" on your machine before you open the pull request, and say in it that they pass. A maintainer runs them again before merging.
 5. **Review.** A maintainer reviews every pull request; only maintainers merge. Expect questions and requests: they are about the code, not about you.
 
 ## What a pull request needs

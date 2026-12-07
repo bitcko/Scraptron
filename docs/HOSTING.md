@@ -135,7 +135,7 @@ Use a git URL (`git@github.com:you/app.git` or `https://…`) for each project. 
 
 ## Deploying from your machine
 
-`scripts/deploy.sh` deploys the public repository's `main` (push first); nothing runs in CI (the GitHub workflows run only when started by hand).
+`scripts/deploy.sh` deploys the public repository's `main` (push first); nothing runs in CI (the repository has no GitHub workflows).
 
 ```bash
 AWS_PROFILE=<your profile> scripts/deploy.sh app

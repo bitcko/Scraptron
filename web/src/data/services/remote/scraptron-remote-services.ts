@@ -157,6 +157,8 @@ export class ManagerRemoteService {
     this.http.request('POST', '/manager/chat', { prompt, ...(session_id ? { session_id } : {}), ...(uploads.length ? { uploads } : {}) })
   plans = (status?: string) => this.http.request('GET', `/plans${status ? `?status=${status}` : ''}`)
   decide = (id: string, tasks: PlanDecision[]) => this.http.request('POST', `/plans/${id}/decide`, { tasks })
+  changes = (status?: string) => this.http.request('GET', `/manager/changes${status ? `?status=${encodeURIComponent(status)}` : ''}`)
+  decideChange = (id: string, approve: boolean) => this.http.request('POST', `/manager/changes/${encodeURIComponent(id)}/decide`, { approve })
   settings = (who: AssistantKind = 'manager') => this.http.request('GET', SETTINGS[who])
   productOwner = () => this.http.request('GET', '/product-owner')
   scrumMaster = () => this.http.request('GET', '/scrum-master')

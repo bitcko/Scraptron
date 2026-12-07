@@ -104,6 +104,22 @@ pub async fn list(State(s): State<AppState>, actor: Actor) -> ApiResult<Json<Vec
     Ok(Json(out))
 }
 
+/// The workers `actor` may see, in a few words each, for the CEO Manager's `list_workers`.
+pub async fn summaries(s: &AppState, actor: &Actor) -> ApiResult<Vec<serde_json::Value>> {
+    let rows = sqlx::query_as::<_, Worker>(&format!("{WORKER_SELECT} ORDER BY w.is_local DESC, w.created_at")).fetch_all(&s.db).await?;
+    let mut out = vec![];
+    for w in rows {
+        if let Some(w) = for_actor(s, actor, w).await? {
+            let tools: Vec<&str> = crate::tools::Tool::ALL.iter().filter(|t| w.tools.get(t.id()).is_some_and(serde_json::Value::is_string)).map(|t| t.id()).collect();
+            out.push(serde_json::json!({
+                "name": w.name, "this_computer": w.is_local, "online": w.online, "last_seen": w.last_seen,
+                "running_sessions": w.running, "owner": w.owner_name, "yours": w.own, "tools": tools,
+            }));
+        }
+    }
+    Ok(out)
+}
+
 /// The worker if it is `actor`'s (or they are an admin).
 async fn owned_worker(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Worker> {
     let w = fetch_worker(s, id).await?;

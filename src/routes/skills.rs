@@ -131,9 +131,16 @@ async fn create(State(s): State<AppState>, actor: Actor, Json(i): Json<Input>) -
         Some(md) => parse_skill_md(md)?,
         None => (i.name.clone().unwrap_or_default(), i.description.clone().unwrap_or_default(), i.body.clone().unwrap_or_default()),
     };
-    let files = i.files.unwrap_or_default();
-    let (name, description) = check(&name, &description, &body, &files)?;
-    let have: i64 = sqlx::query_scalar("SELECT count(*) FROM skills WHERE owner_id = $1").bind(actor.id).fetch_one(&s.db).await?;
+    let id = create_skill(&s.db, &actor, &name, &description, &body, i.files.unwrap_or_default()).await?;
+    Ok((StatusCode::CREATED, Json(fetch(&s.db, &actor, id).await?)))
+}
+
+// ----- shared with the CEO Manager's tools (`routes/manager_org.rs`) -----
+
+/// A new skill of `actor`'s, after the same checks as the Skills page.
+pub async fn create_skill(db: &sqlx::PgPool, actor: &Actor, name: &str, description: &str, body: &str, files: BTreeMap<String, String>) -> ApiResult<Uuid> {
+    let (name, description) = check(name, description, body, &files)?;
+    let have: i64 = sqlx::query_scalar("SELECT count(*) FROM skills WHERE owner_id = $1").bind(actor.id).fetch_one(db).await?;
     if have >= MAX_SKILLS {
         return Err(AppError::bad(format!("You have {MAX_SKILLS} skills already. Delete ones you don't use first.")));
     }
@@ -143,19 +150,23 @@ async fn create(State(s): State<AppState>, actor: Actor, Json(i): Json<Input>) -
         .bind(&description)
         .bind(body.trim())
         .bind(serde_json::to_value(&files).unwrap_or_default())
-        .fetch_optional(&s.db)
+        .fetch_optional(db)
         .await?
         .ok_or_else(|| AppError::Conflict(format!("You have a skill called {name} already.")))?;
-    Ok((StatusCode::CREATED, Json(fetch(&s.db, &actor, id).await?)))
+    crate::activity::log(
+        db,
+        crate::activity::Entry { kind: "skill.created", user_id: Some(actor.id), message: format!("Skill {name} written"), detail: Some(serde_json::json!({ "before": null, "after": { "name": name, "description": description } })), ..Default::default() },
+    )
+    .await?;
+    Ok(id)
 }
 
-async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<Input>) -> ApiResult<Json<Skill>> {
-    let old = fetch(&s.db, &actor, id).await?;
-    let (name, description, body) = match &i.skill_md {
-        Some(md) => parse_skill_md(md)?,
-        None => (i.name.unwrap_or(old.name), i.description.unwrap_or(old.description), i.body.unwrap_or(old.body)),
-    };
-    let files = match i.files {
+/// Changes a skill of `actor`'s (left out: unchanged). Its version goes up.
+pub async fn update_skill(db: &sqlx::PgPool, actor: &Actor, id: Uuid, name: Option<String>, description: Option<String>, body: Option<String>, files: Option<BTreeMap<String, String>>) -> ApiResult<()> {
+    let old = fetch(db, actor, id).await?;
+    let before = serde_json::json!({ "name": old.name, "description": old.description, "version": old.version });
+    let (name, description, body) = (name.unwrap_or(old.name), description.unwrap_or(old.description), body.unwrap_or(old.body));
+    let files = match files {
         Some(f) => f,
         None => serde_json::from_value(old.files).unwrap_or_default(),
     };
@@ -167,12 +178,48 @@ async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
         .bind(&description)
         .bind(body.trim())
         .bind(serde_json::to_value(&files).unwrap_or_default())
-        .execute(&s.db)
+        .execute(db)
         .await;
     match res {
         Err(sqlx::Error::Database(e)) if e.is_unique_violation() => return Err(AppError::Conflict(format!("You have a skill called {name} already."))),
         r => r?,
     };
+    crate::activity::log(
+        db,
+        crate::activity::Entry { kind: "skill.updated", user_id: Some(actor.id), message: format!("Skill {name} changed"), detail: Some(serde_json::json!({ "before": before, "after": { "name": name, "description": description, "version": old.version + 1 } })), ..Default::default() },
+    )
+    .await?;
+    Ok(())
+}
+
+/// One of `actor`'s skills by name (any case) or id.
+pub async fn named_skill(db: &sqlx::PgPool, actor: &Actor, text: &str) -> ApiResult<Option<(Uuid, String)>> {
+    Ok(sqlx::query_as("SELECT id, name FROM skills WHERE owner_id = $1 AND (id::text = lower($2) OR lower(name) = lower($2))").bind(actor.id).bind(text.trim()).fetch_optional(db).await?)
+}
+
+/// `actor`'s skills in a few words each, with where each is given (by name).
+pub async fn summaries(db: &sqlx::PgPool, actor: &Actor) -> ApiResult<Vec<Value>> {
+    Ok(sqlx::query_scalar(
+        "SELECT json_build_object('id', k.id, 'name', k.name, 'description', k.description, 'version', k.version,
+                'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM agent_skills x JOIN agents a ON a.id = x.agent_id WHERE x.skill_id = k.id), '[]'),
+                'teams', COALESCE((SELECT json_agg(t.name ORDER BY t.name) FROM team_skills x JOIN teams t ON t.id = x.team_id WHERE x.skill_id = k.id), '[]'),
+                'projects', COALESCE((SELECT json_agg(p.name ORDER BY p.name) FROM project_skills x JOIN projects p ON p.id = x.project_id WHERE x.skill_id = k.id), '[]'))
+         FROM skills k WHERE k.owner_id = $1 ORDER BY k.name",
+    )
+    .bind(actor.id)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<Input>) -> ApiResult<Json<Skill>> {
+    let (name, description, body) = match &i.skill_md {
+        Some(md) => {
+            let (n, d, b) = parse_skill_md(md)?;
+            (Some(n), Some(d), Some(b))
+        }
+        None => (i.name, i.description, i.body),
+    };
+    update_skill(&s.db, &actor, id, name, description, body, i.files).await?;
     Ok(Json(fetch(&s.db, &actor, id).await?))
 }
 

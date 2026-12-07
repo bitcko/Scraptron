@@ -1,0 +1,62 @@
+import { screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it } from 'vitest'
+import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
+import { ManagerChangeSchema } from '@/domain/models'
+import { ManagerScreen } from '@/features/manager/components/manager-screen'
+import { renderApp } from '@/test/render-app'
+
+function hire(db: LocalDb, id: string, name: string) {
+  db.managerChanges.push(ManagerChangeSchema.parse({
+    id,
+    kind: 'create_agent',
+    summary: `Hire ${name}, Mobile developer`,
+    payload: { agent: { name, role: 'Mobile developer', description: 'Flutter apps for iOS and Android: screens, state and store builds.', display_name: 'Lina' } },
+    created_at: new Date().toISOString(),
+  }))
+}
+
+describe('Changes the manager asks for', () => {
+  it('waits for approval and hires the agent when approved', async () => {
+    const db = new LocalDb()
+    hire(db, 'c1', 'mobile-dev')
+    renderApp(<ManagerScreen />, { db })
+    const user = userEvent.setup()
+    expect(await screen.findByText('Hire mobile-dev, Mobile developer', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByText('Flutter apps for iOS and Android: screens, state and store builds.')).toBeInTheDocument()
+    expect(db.agents.some((a) => a.name === 'mobile-dev')).toBe(false)
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    // Said in the toast, and kept on the decided change below.
+    expect(await screen.findAllByText('The agent mobile-dev was hired.')).toHaveLength(2)
+    expect(db.agents.some((a) => a.name === 'mobile-dev')).toBe(true)
+    expect(await screen.findByText('Earlier changes')).toBeInTheDocument()
+  })
+
+  it('changes nothing when rejected', async () => {
+    const db = new LocalDb()
+    hire(db, 'c2', 'mobile-dev')
+    renderApp(<ManagerScreen />, { db })
+    const user = userEvent.setup()
+    await screen.findByText('Hire mobile-dev, Mobile developer', {}, { timeout: 3000 })
+    await user.click(screen.getByRole('button', { name: 'Reject' }))
+    expect(await screen.findByText('Change rejected. Nothing was changed.')).toBeInTheDocument()
+    expect(db.agents.some((a) => a.name === 'mobile-dev')).toBe(false)
+    expect(db.managerChanges[0]!.status).toBe('rejected')
+  })
+
+  it('says what an MCP server would run before it is approved', async () => {
+    const db = new LocalDb()
+    db.managerChanges.push(ManagerChangeSchema.parse({
+      id: 'c3', kind: 'create_mcp_server', summary: 'Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)',
+      payload: { server: { name: 'github', transport: 'stdio', command: 'npx' } }, created_at: new Date().toISOString(),
+    }))
+    renderApp(<ManagerScreen />, { db })
+    expect(await screen.findByText('Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByText(/lets this program run on your machines/)).toBeInTheDocument()
+  })
+
+  it('says when nothing waits', async () => {
+    renderApp(<ManagerScreen />, { db: new LocalDb() })
+    expect(await screen.findByText('No plans waiting', {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+})

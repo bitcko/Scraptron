@@ -5706,3 +5706,364 @@ async fn sign_up_is_off_on_a_normal_server(db: PgPool) {
     let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "a@example.com"})).send(&app).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// A CEO Manager chat of the owner's, and a way to call its tools (`/api/pm/…`) as it.
+struct ManagerChat {
+    app: Router,
+    security: Arc<Security>,
+    session: uuid::Uuid,
+}
+
+impl ManagerChat {
+    async fn new(db: &PgPool) -> (Self, AppState) {
+        let security = Arc::new(Security::new(TOKEN.into(), 4780, false));
+        let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+        let app = scraptron::app(state.clone());
+        setup(&app).await;
+        scraptron::routes::manager::ensure_manager(db).await.unwrap();
+        let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(db).await.unwrap();
+        let mgr: uuid::Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(owner).fetch_one(db).await.unwrap();
+        let session = uuid::Uuid::new_v4();
+        sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id) VALUES ($1, $2, 'claude', 'm', 'running', $3)").bind(session).bind(mgr).bind(owner).execute(db).await.unwrap();
+        (Self { app, security, session }, state)
+    }
+
+    async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        let mut req = Request::builder()
+            .method(method)
+            .uri(format!("/api/pm{path}"))
+            .header("host", "localhost:4780")
+            .header("x-scraptron-pm-session", self.session.to_string())
+            .header("x-scraptron-pm-token", self.security.pm_token_for(self.session));
+        let body = match body {
+            Some(b) => {
+                req = req.header("content-type", "application/json");
+                Body::from(b.to_string())
+            }
+            None => Body::empty(),
+        };
+        let res = self.app.clone().oneshot(req.body(body).unwrap()).await.unwrap();
+        let st = res.status();
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        (st, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (StatusCode, Value) {
+        self.call("POST", path, Some(body)).await
+    }
+
+    /// Approves (or rejects) a change it asked for, as the CEO.
+    async fn decide(&self, change: &Value, approve: bool) -> (StatusCode, Value) {
+        Call::new("POST", &format!("/api/manager/changes/{}/decide", change["change_id"].as_str().unwrap())).json(json!({ "approve": approve })).send(&self.app).await
+    }
+}
+
+fn err_text(v: &Value) -> String {
+    v["error"].as_str().unwrap_or_default().to_string()
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_builds_teams_and_puts_agents_on_them(db: PgPool) {
+    let (m, _) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    let (_, sara) = Call::new("POST", "/api/agents").json(json!({"name": "backend-dev", "display_name": "Sara", "description": "Rust APIs"})).send(app).await;
+    Call::new("POST", "/api/agents").json(json!({"name": "frontend-dev"})).send(app).await;
+    let (_, shop) = Call::new("POST", "/api/projects").json(json!({"name": "Shop"})).send(app).await;
+    let shop_id = shop["id"].as_str().unwrap().to_string();
+
+    // A team with agents on it, named as people name them (person name, any case).
+    let (s, t) = m.post("/org/teams", json!({"name": "Backend", "description": "APIs", "agents": ["sara", "Frontend-Dev"]})).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["team"]["agents"], json!(["backend-dev", "frontend-dev"]));
+    // The same name again (any case): refused.
+    let (s, e) = m.post("/org/teams", json!({"name": "backend"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    // One unknown agent: nothing is created, and the message says which and what there is.
+    let (s, e) = m.post("/org/teams", json!({"name": "Ops", "agents": ["sara", "nobody"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(err_text(&e).contains("Nothing was changed") && err_text(&e).contains("\"nobody\""), "{e}");
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM teams WHERE name = 'Ops')").fetch_one(&db).await.unwrap());
+    // A close name is suggested.
+    let (s, e) = m.call("PATCH", "/org/teams", Some(json!({"team": "Back end", "description": "x"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Did you mean \"Backend\""), "{e}");
+
+    // Rename: the activity log keeps before and after.
+    let (s, t) = m.call("PATCH", "/org/teams", Some(json!({"team": "backend", "name": "Platform", "description": "APIs and data"}))).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["team"]["name"], "Platform");
+    let detail: Value = sqlx::query_scalar("SELECT detail FROM activity WHERE kind = 'team.updated'").fetch_one(&db).await.unwrap();
+    assert_eq!(detail["before"]["name"], "Backend");
+    assert_eq!(detail["after"]["name"], "Platform");
+
+    // Someone else's teams and agents: their names don't block ours, and theirs can't be changed from here.
+    let bob: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('bob@x', 'Bob', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let bobs_team: uuid::Uuid = sqlx::query_scalar("INSERT INTO teams (name, owner_id) VALUES ('Mobile', $1) RETURNING id").bind(bob).fetch_one(&db).await.unwrap();
+    let (s, t) = m.post("/org/teams", json!({"name": "Mobile"})).await;
+    assert_eq!(s, StatusCode::OK, "two people may each have a Mobile team: {t}");
+    let (s, e) = m.call("PATCH", "/org/teams", Some(json!({"team": bobs_team.to_string(), "name": "Mine"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "a team they can't see isn't found: {e}");
+    // Bob's team on our project: visible, but not ours to change.
+    sqlx::query("INSERT INTO project_teams (project_id, team_id) VALUES ($1::uuid, $2)").bind(&shop_id).bind(bobs_team).execute(&db).await.unwrap();
+    let (s, e) = m.post("/org/assign", json!({"agents": ["sara"], "team": bobs_team.to_string()})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+
+    // Two agents of other people with the same name, both on our project: the name is ambiguous, the id isn't.
+    let carol: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('carol@x', 'Carol', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let mut qa = vec![];
+    for who in [bob, carol] {
+        let id: uuid::Uuid = sqlx::query_scalar("INSERT INTO agents (name, owner_id) VALUES ('qa', $1) RETURNING id").bind(who).fetch_one(&db).await.unwrap();
+        sqlx::query("INSERT INTO project_agents (project_id, agent_id) VALUES ($1::uuid, $2)").bind(&shop_id).bind(id).execute(&db).await.unwrap();
+        qa.push(id);
+    }
+    let (s, e) = m.post("/org/assign", json!({"agents": ["qa"], "team": "Platform"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Several agents are called"), "{e}");
+    let (s, r) = m.post("/org/assign", json!({"agents": [qa[0].to_string()], "team": "Platform"})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["added"], json!(["qa"]));
+
+    // Assigning: to a team and a project at once; again is fine and says so; nowhere is refused.
+    let (s, r) = m.post("/org/assign", json!({"agents": ["sara"], "project": "shop", "team": "Mobile"})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["added"], json!(["backend-dev"]));
+    assert!(r["project"]["agents"].as_array().unwrap().contains(&json!("backend-dev")), "{r}");
+    assert_eq!(r["team"]["agents"], json!(["backend-dev"]));
+    let (_, r) = m.post("/org/assign", json!({"agents": ["sara"], "project": "Shop"})).await;
+    assert_eq!(r["already_there"], json!(["backend-dev"]));
+    assert_eq!(m.post("/org/assign", json!({"agents": ["sara"]})).await.0, StatusCode::BAD_REQUEST);
+    // One unknown agent: no one is added.
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM team_members").fetch_one(&db).await.unwrap();
+    let (s, _) = m.post("/org/assign", json!({"agents": ["frontend-dev", "ghost"], "team": "Mobile"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM team_members").fetch_one(&db).await.unwrap(), before);
+
+    // get_company shows teams (even those with no project) and who is on each project by themselves.
+    let (_, c) = m.call("GET", "/company", None).await;
+    let names: Vec<&str> = c["teams"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"Platform") && names.contains(&"Mobile"), "{c}");
+    let shop_row = c["projects"].as_array().unwrap().iter().find(|p| p["name"] == "Shop").unwrap();
+    assert!(shop_row["agents"].as_array().unwrap().contains(&json!("backend-dev")), "{c}");
+    let sara_row = c["agents"].as_array().unwrap().iter().find(|a| a["name"] == "backend-dev").unwrap();
+    assert_eq!(sara_row["teams"].as_array().unwrap().len(), 2, "{c}");
+
+    // Taking an agent off a project while it runs a task there: refused, naming the task.
+    let sara_id = uuid::Uuid::parse_str(sara["id"].as_str().unwrap()).unwrap();
+    let task: uuid::Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id) VALUES ($1::uuid, 'Build the cart', 'running', $2) RETURNING id").bind(&shop_id).bind(sara_id).fetch_one(&db).await.unwrap();
+    let (s, e) = m.post("/org/unassign", json!({"agents": ["sara"], "project": "Shop"})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(err_text(&e).contains("Build the cart"), "{e}");
+    sqlx::query("UPDATE tasks SET status = 'done' WHERE id = $1").bind(task).execute(&db).await.unwrap();
+    let (s, r) = m.post("/org/unassign", json!({"agents": ["sara"], "project": "Shop", "team": "Mobile"})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["removed"], json!(["backend-dev"]));
+    assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)").bind(sara_id).fetch_one(&db).await.unwrap(), "the agent itself stays");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity WHERE kind IN ('project.agent_removed', 'team.member_removed')").fetch_one(&db).await.unwrap(), 2);
+
+    // Workers: this computer, with whether it is online.
+    sqlx::query("INSERT INTO workers (name, token_hash, is_local) VALUES ('This Mac', 'x', true)").execute(&db).await.unwrap();
+    let (s, w) = m.call("GET", "/org/workers", None).await;
+    assert_eq!(s, StatusCode::OK, "{w}");
+    assert_eq!(w["workers"][0]["name"], "This Mac");
+    assert_eq!(w["workers"][0]["this_computer"], true);
+    assert_eq!(w["workers"][0]["online"], false);
+
+    // Only a manager chat has these tools.
+    sqlx::query("UPDATE sessions SET agent_id = $2 WHERE id = $1").bind(m.session).bind(sara_id).execute(&db).await.unwrap();
+    assert_eq!(m.post("/org/teams", json!({"name": "Sneaky"})).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn hiring_and_removing_wait_for_the_ceo(db: PgPool) {
+    let (m, _) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    m.post("/org/teams", json!({"name": "Mobile"})).await;
+
+    // A when_to_use that says nothing makes an agent no one picks: refused.
+    let (s, e) = m.post("/org/agents", json!({"name": "mobile-dev", "role": "Mobile developer", "when_to_use": "mobile"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(err_text(&e).contains("when_to_use"), "{e}");
+    let (s, e) = m.post("/org/agents", json!({"name": "mobile-dev", "role": "Mobile developer", "when_to_use": "Flutter apps for iOS and Android: screens, state, store builds.", "teams": ["Nope"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "an unknown team: {e}");
+
+    // A hire waits: nothing exists until the CEO approves.
+    let (s, c) = m.post("/org/agents", json!({"name": "mobile-dev", "role": "Mobile developer", "person_name": "Lina", "when_to_use": "Flutter apps for iOS and Android: screens, state, store builds.", "teams": ["mobile"]})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["status"], "pending");
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE name = 'mobile-dev')").fetch_one(&db).await.unwrap());
+    let (_, list) = Call::new("GET", "/api/manager/changes?status=pending").send(app).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    assert_eq!(list[0]["summary"], "Hire mobile-dev, Mobile developer on mobile");
+    // Someone else's change isn't theirs to decide.
+    let bob: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('bob@x', 'Bob', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    sqlx::query("UPDATE manager_changes SET user_id = $1").bind(bob).execute(&db).await.unwrap();
+    assert_eq!(m.decide(&c, true).await.0, StatusCode::NOT_FOUND);
+    sqlx::query("UPDATE manager_changes SET user_id = (SELECT id FROM users WHERE role = 'admin' LIMIT 1)").execute(&db).await.unwrap();
+    let (s, d) = m.decide(&c, true).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["status"], "approved");
+    assert_eq!(d["result"], "The agent mobile-dev was hired. It is on Mobile.");
+    let (_, company) = m.call("GET", "/company", None).await;
+    let lina = company["agents"].as_array().unwrap().iter().find(|a| a["name"] == "mobile-dev").unwrap().clone();
+    assert_eq!(lina["person_name"], "Lina");
+    assert_eq!(lina["teams"], json!(["Mobile"]));
+    // The manager hears of it, and it can't be decided twice.
+    let note: String = sqlx::query_scalar("SELECT prompt FROM agent_inbox WHERE session_id = $1").bind(m.session).fetch_one(&db).await.unwrap();
+    assert!(note.contains("approved") && note.contains("mobile-dev"), "{note}");
+    assert_eq!(m.decide(&c, true).await.0, StatusCode::CONFLICT);
+    // The same name again: refused at once.
+    assert_eq!(m.post("/org/agents", json!({"name": "Mobile-Dev", "role": "x", "when_to_use": "Flutter apps for iOS and Android: screens, state, store builds."})).await.0, StatusCode::CONFLICT);
+
+    // Changing an agent: at once.
+    let (s, u) = m.call("PATCH", "/org/agents", Some(json!({"agent": "lina", "role": "Mobile lead", "provider": "codex"}))).await;
+    assert_eq!(s, StatusCode::OK, "{u}");
+    assert_eq!(u["agent"]["role"], "Mobile lead");
+    assert_eq!(u["agent"]["provider"], "codex");
+    assert_eq!(m.call("PATCH", "/org/agents", Some(json!({"agent": "lina", "provider": "nope"}))).await.0, StatusCode::BAD_REQUEST);
+
+    // Removing an agent with open work: refused, naming it.
+    let (_, shop) = Call::new("POST", "/api/projects").json(json!({"name": "Shop"})).send(app).await;
+    let lina_id = uuid::Uuid::parse_str(lina["id"].as_str().unwrap()).unwrap();
+    let task: uuid::Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id) VALUES ($1::uuid, 'Build the app', 'approved', $2) RETURNING id")
+        .bind(shop["id"].as_str().unwrap())
+        .bind(lina_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let (s, e) = m.post("/org/agents/delete", json!({"agent": "mobile-dev"})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(err_text(&e).contains("Build the app"), "{e}");
+    sqlx::query("UPDATE tasks SET status = 'done' WHERE id = $1").bind(task).execute(&db).await.unwrap();
+    let (s, c) = m.post("/org/agents/delete", json!({"agent": "mobile-dev"})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)").bind(lina_id).fetch_one(&db).await.unwrap(), "still there until approved");
+    // Rejected: nothing happens, and the manager hears that too.
+    let (s, d) = m.decide(&c, false).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["status"], "rejected");
+    assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)").bind(lina_id).fetch_one(&db).await.unwrap());
+    let (_, c) = m.post("/org/agents/delete", json!({"agent": "mobile-dev"})).await;
+    assert_eq!(m.decide(&c, true).await.0, StatusCode::OK);
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE id = $1)").bind(lina_id).fetch_one(&db).await.unwrap());
+
+    // Deleting a team in use: refused without force; with force it waits, then takes them off.
+    Call::new("POST", "/api/agents").json(json!({"name": "backend-dev"})).send(app).await;
+    m.post("/org/assign", json!({"agents": ["backend-dev"], "team": "Mobile"})).await;
+    let (s, e) = m.post("/org/teams/delete", json!({"team": "Mobile"})).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(err_text(&e).contains("backend-dev") && err_text(&e).contains("force"), "{e}");
+    let (s, c) = m.post("/org/teams/delete", json!({"team": "Mobile", "force": true})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM teams WHERE name = 'Mobile')").fetch_one(&db).await.unwrap());
+    let (s, d) = m.decide(&c, true).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["result"], "The team Mobile was deleted. Taken off it: backend-dev.");
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM teams WHERE name = 'Mobile')").fetch_one(&db).await.unwrap());
+    assert!(sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM agents WHERE name = 'backend-dev')").fetch_one(&db).await.unwrap(), "its agents stay");
+    let detail: Value = sqlx::query_scalar("SELECT detail FROM activity WHERE kind = 'team.deleted'").fetch_one(&db).await.unwrap();
+    assert_eq!(detail["before"]["members"], json!(["backend-dev"]));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_sets_up_six_teams(db: PgPool) {
+    let (m, _) = ManagerChat::new(&db).await;
+    let teams = ["Backend", "Frontend", "Mobile", "DevOps", "QA", "Design"];
+    for t in teams {
+        let (s, r) = m.post("/org/teams", json!({"name": t, "description": format!("The {t} team")})).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+    }
+    let (_, c) = m.post("/org/agents", json!({"name": "tech-lead", "role": "Tech lead", "when_to_use": "Cross-team technical decisions: architecture reviews, design docs and unblocking other agents."})).await;
+    assert_eq!(m.decide(&c, true).await.0, StatusCode::OK);
+    for t in teams {
+        let (s, r) = m.post("/org/assign", json!({"agents": ["tech-lead"], "team": t})).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        assert_eq!(r["added"], json!(["tech-lead"]));
+    }
+    let (_, company) = m.call("GET", "/company", None).await;
+    let lead = company["agents"].as_array().unwrap().iter().find(|a| a["name"] == "tech-lead").unwrap();
+    let mut on: Vec<&str> = lead["teams"].as_array().unwrap().iter().map(|t| t.as_str().unwrap()).collect();
+    on.sort();
+    let mut want = teams.to_vec();
+    want.sort();
+    assert_eq!(on, want);
+    // Every team is there, each with the lead, and none is left without it.
+    let listed = company["teams"].as_array().unwrap();
+    assert_eq!(listed.len(), 6, "{company}");
+    assert!(listed.iter().all(|t| t["agents"] == json!(["tech-lead"])), "{company}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_writes_skills_and_gives_out_mcp_servers(db: PgPool) {
+    let (m, _) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    Call::new("POST", "/api/agents").json(json!({"name": "backend-dev", "display_name": "Sara"})).send(app).await;
+    Call::new("POST", "/api/projects").json(json!({"name": "Shop"})).send(app).await;
+    m.post("/org/teams", json!({"name": "Backend", "agents": ["sara"]})).await;
+
+    // A skill: written at once, checked as on the Skills page.
+    assert_eq!(m.post("/org/skills", json!({"name": "Release Steps", "description": "x", "body": "y"})).await.0, StatusCode::BAD_REQUEST);
+    let (s, k) = m.post("/org/skills", json!({"name": "release-steps", "description": "Use when tagging a release.", "body": "1. Tag\n2. Push", "files": {"checklist.md": "- tests"}})).await;
+    assert_eq!(s, StatusCode::OK, "{k}");
+    assert_eq!(k["skill"]["version"], 1);
+    assert_eq!(m.post("/org/skills", json!({"name": "release-steps", "description": "Again.", "body": "z"})).await.0, StatusCode::CONFLICT);
+    let (s, k) = m.call("PATCH", "/org/skills", Some(json!({"skill": "Release-Steps", "body": "1. Tag\n2. Push\n3. Announce"}))).await;
+    assert_eq!(s, StatusCode::OK, "{k}");
+    assert_eq!(k["skill"]["version"], 2);
+
+    // Given to an agent, a team and a project at once; again says it was there; one unknown name changes nothing.
+    let (s, g) = m.post("/org/skills/link", json!({"skill": "release-steps", "agents": ["sara"], "teams": ["backend"], "projects": ["shop"]})).await;
+    assert_eq!(s, StatusCode::OK, "{g}");
+    assert_eq!(g["given_to"].as_array().unwrap().len(), 3, "{g}");
+    assert_eq!(g["skill"]["agents"], json!(["backend-dev"]));
+    assert_eq!(g["skill"]["teams"], json!(["Backend"]));
+    let (_, g) = m.post("/org/skills/link", json!({"skill": "release-steps", "agents": ["sara"]})).await;
+    assert_eq!(g["already_had_it"], json!(["agent backend-dev"]));
+    let (s, e) = m.post("/org/skills/unlink", json!({"skill": "release-steps", "agents": ["sara"], "projects": ["nowhere"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Nothing was changed"), "{e}");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_skills").fetch_one(&db).await.unwrap(), 1);
+    let (_, g) = m.post("/org/skills/unlink", json!({"skill": "release-steps", "agents": ["sara"]})).await;
+    assert_eq!(g["taken_from"], json!(["agent backend-dev"]));
+    assert_eq!(m.post("/org/skills/link", json!({"skill": "release-steps"})).await.0, StatusCode::BAD_REQUEST, "nobody named");
+    // Another person's skill isn't found by its name or id.
+    let bob: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('bob@x', 'Bob', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let bobs: uuid::Uuid = sqlx::query_scalar("INSERT INTO skills (owner_id, name, description) VALUES ($1, 'secret-sauce', 'x') RETURNING id").bind(bob).fetch_one(&db).await.unwrap();
+    assert_eq!(m.post("/org/skills/link", json!({"skill": bobs.to_string(), "agents": ["sara"]})).await.0, StatusCode::BAD_REQUEST);
+    let (_, list) = m.call("GET", "/org/skills", None).await;
+    assert_eq!(list["skills"].as_array().unwrap().len(), 1, "only their own: {list}");
+
+    // An MCP server runs a program on the CEO's machines: it waits for approval, and takes no keys.
+    let (s, e) = m.post("/org/mcp-servers", json!({"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "secrets": {"GITHUB_TOKEN": "x"}})).await;
+    assert!(s.is_client_error(), "keys never come through the chat: {s} {e}");
+    assert_eq!(m.post("/org/mcp-servers", json!({"name": "bad", "command": "--rm"})).await.0, StatusCode::BAD_REQUEST);
+    let (s, c) = m.post("/org/mcp-servers", json!({"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "notes": "Needs GITHUB_TOKEN"})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["summary"], "Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)");
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM mcp_servers WHERE name = 'github')").fetch_one(&db).await.unwrap());
+    assert_eq!(m.post("/org/mcp-servers/link", json!({"server": "github", "agents": ["sara"]})).await.0, StatusCode::BAD_REQUEST, "not there until approved");
+    let (s, d) = m.decide(&c, true).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert!(d["result"].as_str().unwrap().contains("no keys yet"), "{d}");
+    let (_, list) = m.call("GET", "/org/mcp-servers", None).await;
+    assert_eq!(list["mcp_servers"][0]["command"], "npx");
+    assert_eq!(list["mcp_servers"][0]["keys"], json!([]));
+    // The CEO adds the key in the app; the manager sees its name, never its value.
+    let sid: String = list["mcp_servers"][0]["id"].as_str().unwrap().to_string();
+    Call::new("PATCH", &format!("/api/mcp-servers/{sid}")).json(json!({"secrets": {"GITHUB_TOKEN": "ghp_secret_value"}})).send(app).await;
+    let (_, list) = m.call("GET", "/org/mcp-servers", None).await;
+    assert_eq!(list["mcp_servers"][0]["keys"], json!(["GITHUB_TOKEN"]));
+    assert!(!list.to_string().contains("ghp_secret_value"));
+    // Given to a team: its agents' chats get it (as their person's).
+    let (s, g) = m.post("/org/mcp-servers/link", json!({"server": "GitHub", "teams": ["Backend"]})).await;
+    assert_eq!(s, StatusCode::OK, "{g}");
+    assert_eq!(g["mcp_server"]["teams"], json!(["Backend"]));
+    let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    let sara: uuid::Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE name = 'backend-dev'").fetch_one(&db).await.unwrap();
+    let state = AppState { db: db.clone(), security: m.security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+    let specs = scraptron::routes::mcp_servers::for_chat(&state, sara, None, Some(owner)).await.unwrap();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].name, "github");
+    let (_, g) = m.post("/org/mcp-servers/unlink", json!({"server": "github", "teams": ["Backend"]})).await;
+    assert_eq!(g["taken_from"], json!(["team Backend"]));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity WHERE kind IN ('uses.given', 'uses.taken')").fetch_one(&db).await.unwrap(), 6);
+}

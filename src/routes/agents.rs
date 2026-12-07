@@ -183,45 +183,7 @@ async fn create(
     actor: Actor,
     Json(i): Json<AgentInput>,
 ) -> ApiResult<(StatusCode, Json<Agent>)> {
-    let c = clean(&i)?;
-    let name = c.name.ok_or_else(|| AppError::bad("Name is required."))?;
-    let color = c.color.unwrap_or_else(|| import::color_for(&name));
-    let local = c.local.unwrap_or_default();
-    check_local(c.provider.as_deref().unwrap_or("claude"), &local, c.model.as_deref().unwrap_or(""))?;
-    let mut tx = s.db.begin().await?;
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO agents (name, avatar, color, role, description, instructions, provider, model, permission_mode, display_name, owner_id, git_access, local_server)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'claude'), $8, COALESCE($9, 'manual'), $10, $11, COALESCE($12, false), $13) RETURNING id",
-    )
-    .bind(&name)
-    .bind(c.avatar.unwrap_or_default())
-    .bind(color)
-    .bind(c.role.unwrap_or_default())
-    .bind(c.description.unwrap_or_default())
-    .bind(c.instructions.unwrap_or_default())
-    .bind(c.provider)
-    .bind(c.model.unwrap_or_default())
-    .bind(c.permission_mode)
-    .bind(c.display_name.unwrap_or_default())
-    .bind(actor.id)
-    .bind(i.git_access)
-    .bind(&local)
-    .fetch_one(&mut *tx)
-    .await?;
-    if let Some(teams) = &i.team_ids {
-        set_teams(&mut tx, &actor, id, teams).await?;
-    }
-    activity::log(
-        &mut *tx,
-        Entry {
-            agent_id: Some(id),
-            kind: "agent.created",
-            message: format!("Agent {name} hired"),
-            ..Default::default()
-        },
-    )
-    .await?;
-    tx.commit().await?;
+    let id = create_agent(&s, &actor, &i).await?;
     Ok((StatusCode::CREATED, Json(fetch_for(&s.db, &actor, id, false).await?)))
 }
 
@@ -231,10 +193,107 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(i): Json<AgentInput>,
 ) -> ApiResult<Json<Agent>> {
-    fetch_for(&s.db, &actor, id, true).await?;
-    let c = clean(&i)?;
+    editable(&s.db, &actor, id).await?;
+    update_agent(&s, &actor, id, &i).await?;
+    Ok(Json(fetch_for(&s.db, &actor, id, false).await?))
+}
+
+async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    editable(&s.db, &actor, id).await?;
+    delete_agent(&s, &actor, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ----- shared with the CEO Manager's tools (`routes/manager_org.rs`) -----
+
+/// The agent, if it is `actor`'s own to change ("not found" when they can't see it).
+pub async fn editable(db: &sqlx::PgPool, actor: &Actor, id: Uuid) -> ApiResult<Agent> {
+    fetch_for(db, actor, id, true).await
+}
+
+/// What `AgentInput` is checked against before anything is written: the same rules for the Agents page
+/// and the manager's `create_agent`.
+pub fn check_input(i: &AgentInput) -> ApiResult<()> {
+    let c = clean(i)?;
+    if let (Some(p), Some(l)) = (c.provider.as_deref(), c.local.as_deref()) {
+        check_local(p, l, c.model.as_deref().unwrap_or(""))?;
+    }
+    Ok(())
+}
+
+/// Hires an agent for `actor`. Teams in `team_ids` count only when they are `actor`'s own.
+pub async fn create_agent(s: &AppState, actor: &Actor, i: &AgentInput) -> ApiResult<Uuid> {
+    let c = clean(i)?;
+    let name = c.name.ok_or_else(|| AppError::bad("Name is required."))?;
+    let color = c.color.unwrap_or_else(|| import::color_for(&name));
+    let local = c.local.unwrap_or_default();
+    check_local(c.provider.as_deref().unwrap_or("claude"), &local, c.model.as_deref().unwrap_or(""))?;
+    let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agents WHERE owner_id = $1 AND lower(name) = lower($2))").bind(actor.id).bind(&name).fetch_one(&s.db).await?;
+    if taken {
+        return Err(AppError::Conflict(format!("You already have an agent called {name}. Pick another name, or change that agent.")));
+    }
     let mut tx = s.db.begin().await?;
-    let n = sqlx::query(
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO agents (name, avatar, color, role, description, instructions, provider, model, permission_mode, display_name, owner_id, git_access, local_server)
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'claude'), $8, COALESCE($9, 'manual'), $10, $11, COALESCE($12, false), $13) RETURNING id",
+    )
+    .bind(&name)
+    .bind(c.avatar.unwrap_or_default())
+    .bind(color)
+    .bind(c.role.clone().unwrap_or_default())
+    .bind(c.description.clone().unwrap_or_default())
+    .bind(c.instructions.unwrap_or_default())
+    .bind(&c.provider)
+    .bind(c.model.clone().unwrap_or_default())
+    .bind(c.permission_mode)
+    .bind(c.display_name.clone().unwrap_or_default())
+    .bind(actor.id)
+    .bind(i.git_access)
+    .bind(&local)
+    .fetch_one(&mut *tx)
+    .await?;
+    if let Some(teams) = &i.team_ids {
+        set_teams(&mut tx, actor, id, teams).await?;
+    }
+    activity::log(
+        &mut *tx,
+        Entry {
+            agent_id: Some(id),
+            kind: "agent.created",
+            message: format!("Agent {name} hired"),
+            user_id: Some(actor.id),
+            detail: Some(serde_json::json!({ "before": null, "after": {
+                "name": name, "person_name": c.display_name, "role": c.role, "when_to_use": c.description,
+                "provider": c.provider.as_deref().unwrap_or("claude"), "model": c.model,
+            } })),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Changes an agent in place (`editable` first). Chats it is running keep going as they started; the next
+/// one uses the new settings.
+pub async fn update_agent(s: &AppState, actor: &Actor, id: Uuid, i: &AgentInput) -> ApiResult<()> {
+    let c = clean(i)?;
+    if let Some(n) = &c.name {
+        let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agents WHERE owner_id = $1 AND lower(name) = lower($2) AND id <> $3)").bind(actor.id).bind(n).bind(id).fetch_one(&s.db).await?;
+        if taken {
+            return Err(AppError::Conflict(format!("You already have an agent called {n}. Pick another name.")));
+        }
+    }
+    let mut tx = s.db.begin().await?;
+    let before: Option<serde_json::Value> = sqlx::query_scalar(
+        "SELECT json_build_object('name', name, 'person_name', display_name, 'role', role, 'when_to_use', description, 'provider', provider, 'model', model)
+         FROM agents WHERE id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let before = before.ok_or_else(|| AppError::not_found("Agent"))?;
+    sqlx::query(
         "UPDATE agents SET name = COALESCE($2, name), avatar = COALESCE($3, avatar), color = COALESCE($4, color),
              role = COALESCE($5, role), description = COALESCE($6, description), instructions = COALESCE($7, instructions),
              provider = COALESCE($8, provider), model = COALESCE($9, model), permission_mode = COALESCE($10, permission_mode),
@@ -256,35 +315,61 @@ async fn update(
     .bind(i.git_access)
     .bind(c.local)
     .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if n == 0 {
-        return Err(AppError::not_found("Agent"));
-    }
+    .await?;
     let (provider, local, model): (String, String, String) = sqlx::query_as("SELECT provider, local_server, model FROM agents WHERE id = $1").bind(id).fetch_one(&mut *tx).await?;
     check_local(&provider, &local, &model)?;
     if let Some(teams) = &i.team_ids {
-        set_teams(&mut tx, &actor, id, teams).await?;
+        set_teams(&mut tx, actor, id, teams).await?;
+    }
+    let (after, name): (serde_json::Value, String) = sqlx::query_as(
+        "SELECT json_build_object('name', name, 'person_name', display_name, 'role', role, 'when_to_use', description, 'provider', provider, 'model', model), name
+         FROM agents WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if before != after {
+        activity::log(
+            &mut *tx,
+            Entry {
+                agent_id: Some(id),
+                kind: "agent.updated",
+                message: format!("Agent {name} changed"),
+                user_id: Some(actor.id),
+                detail: Some(serde_json::json!({ "before": before, "after": after })),
+                ..Default::default()
+            },
+        )
+        .await?;
     }
     tx.commit().await?;
-    Ok(Json(fetch_for(&s.db, &actor, id, false).await?))
+    Ok(())
 }
 
-async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
-    fetch_for(&s.db, &actor, id, true).await?;
-    let name: Option<String> = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1").bind(id).fetch_optional(&s.db).await?;
-    super::sessions::delete_sessions(&s, super::sessions::Deleted::Agent(id)).await?;
-    let name = name.ok_or_else(|| AppError::not_found("Agent"))?;
+/// Removes an agent (`editable` first) and its chats; running ones are stopped.
+pub async fn delete_agent(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<String> {
+    let before: Option<(String, serde_json::Value)> = sqlx::query_as(
+        "SELECT name, json_build_object('name', name, 'person_name', display_name, 'role', role, 'when_to_use', description, 'provider', provider, 'model', model,
+                'teams', COALESCE((SELECT json_agg(t.name) FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE tm.agent_id = a.id), '[]'))
+         FROM agents a WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
+    let (name, before) = before.ok_or_else(|| AppError::not_found("Agent"))?;
+    super::sessions::delete_sessions(s, super::sessions::Deleted::Agent(id)).await?;
     activity::log(
         &s.db,
         Entry {
             kind: "agent.deleted",
             message: format!("Agent {name} removed"),
+            user_id: Some(actor.id),
+            detail: Some(serde_json::json!({ "before": before, "after": null })),
             ..Default::default()
         },
     )
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(name)
 }
 
 #[derive(Serialize)]

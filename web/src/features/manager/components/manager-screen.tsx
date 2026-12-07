@@ -1,9 +1,9 @@
-import { Check, ClipboardList, Crown, Settings2, X } from 'lucide-react'
+import { Building2, Check, ClipboardList, Crown, Settings2, X } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { quoted } from '@/domain/services'
-import type { Agent, Plan } from '@/domain/models'
+import type { Agent, ManagerChange, Plan } from '@/domain/models'
 import { displayName } from '@/domain/services'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { QueryState } from '@/features/shared/page'
@@ -46,13 +46,16 @@ export function ManagerScreen() {
             )}
           </Card>
           <section aria-label={t('plans')} className="flex flex-col gap-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ClipboardList size={17} /> {t('waiting')} <Badge tone={vm.pending.length ? 'amber' : 'slate'}>{vm.pending.length}</Badge></h2>
-            {vm.pending.length === 0 && (
+            <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ClipboardList size={17} /> {t('waiting')} <Badge tone={vm.pending.length + vm.pendingChanges.length ? 'amber' : 'slate'}>{vm.pending.length + vm.pendingChanges.length}</Badge></h2>
+            {vm.pendingChanges.map((c) => <PendingChange key={c.id} change={c} busy={vm.decideChange.isRunning} onDecide={(approve) => vm.decideChange.execute(c.id, approve)} />)}
+            {vm.pending.length === 0 && vm.pendingChanges.length === 0 && (
               <Card><Empty title={t('noPlans')}>{t('noPlansBody')}</Empty></Card>
             )}
             {vm.pending.map((p) => <PendingPlan key={p.id} plan={p} agents={vm.agents} busy={vm.decide.isRunning} onDecide={(d) => vm.decide.execute(p.id, d)} />)}
             {vm.others.length > 0 && <h2 className="mt-2 text-[15px] font-semibold">{t('history')}</h2>}
             {vm.others.map((p) => <PlanSummary key={p.id} plan={p} />)}
+            {vm.decidedChanges.length > 0 && <h2 className="mt-2 text-[15px] font-semibold">{t('changesHistory')}</h2>}
+            {vm.decidedChanges.map((c) => <ChangeSummary key={c.id} change={c} />)}
           </section>
         </div>
       </QueryState>
@@ -122,6 +125,52 @@ function PlanSummary({ plan }: { plan: Plan }) {
         ))}
       </ul>
       <Link to={routes.projectOffice(plan.project_id)} className="mt-2 inline-block text-[12.5px] text-accent hover:underline">{t('watch')}</Link>
+    </Card>
+  )
+}
+
+/** What a hire would bring: the new agent's role and when to use it. */
+function hireDetails(c: ManagerChange) {
+  if (c.kind !== 'create_agent') return null
+  const a = (c.payload.agent ?? {}) as { role?: string; description?: string; display_name?: string; provider?: string | null }
+  return a
+}
+
+function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy: boolean; onDecide: (approve: boolean) => void }) {
+  const t = useTranslations('Manager')
+  const hire = hireDetails(change)
+  return (
+    <Card className="border-amber-500/40 p-4">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted"><Building2 size={13} /> {t('changeKind')} · {timeAgo(change.created_at)}</p>
+          <h3 className="font-semibold">{change.summary}</h3>
+        </div>
+        <Badge tone="amber">{t('needsApproval')}</Badge>
+      </div>
+      {hire && (
+        <dl className="mt-2 grid gap-1 text-[12.5px]">
+          {hire.display_name && <div><dt className="inline font-medium">{t('hirePerson')}: </dt><dd className="inline text-muted">{hire.display_name}</dd></div>}
+          {hire.role && <div><dt className="inline font-medium">{t('hireRole')}: </dt><dd className="inline text-muted">{hire.role}</dd></div>}
+          {hire.description && <div><dt className="inline font-medium">{t('hireWhen')}: </dt><dd className="inline text-muted">{hire.description}</dd></div>}
+        </dl>
+      )}
+      {change.kind === 'create_mcp_server' && <p className="mt-2 text-[12.5px] text-muted">{t('mcpServerNote')}</p>}
+      <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+        <Button variant="ghost" disabled={busy} onClick={() => onDecide(false)}><X size={15} /> {t('rejectChange')}</Button>
+        <Button variant="primary" disabled={busy} onClick={() => onDecide(true)}><Check size={15} /> {t('approveChange')}</Button>
+      </div>
+    </Card>
+  )
+}
+
+function ChangeSummary({ change }: { change: ManagerChange }) {
+  const t = useTranslations('Manager')
+  return (
+    <Card className="p-4">
+      <p className="text-[12px] font-medium text-muted">{t('changeKind')} · {timeAgo(change.decided_at ?? change.created_at)} · {t(`status.${change.status}`)}</p>
+      <h3 className="font-semibold">{change.summary}</h3>
+      {change.result && <p className="mt-1 line-clamp-3 text-[12.5px] text-muted">{change.result}</p>}
     </Card>
   )
 }

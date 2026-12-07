@@ -5,6 +5,7 @@ use axum::{Json, Router};
 use uuid::Uuid;
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::FromRow;
 
 use crate::access::{self, Actor, Role};
@@ -340,30 +341,7 @@ async fn add_team(
         return Err(AppError::not_found("Team"));
     }
     let mut tx = s.db.begin().await?;
-    let added = sqlx::query(
-        "INSERT INTO project_teams (project_id, team_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(id)
-    .bind(team_id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if added > 0 {
-        let team: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = $1")
-            .bind(team_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        activity::log(
-            &mut *tx,
-            Entry {
-                project_id: Some(id),
-                kind: "project.team_added",
-                message: format!("Team {team} joined the project"),
-                ..Default::default()
-            },
-        )
-        .await?;
-    }
+    add_project_team(&mut tx, &actor, id, team_id).await?;
     tx.commit().await?;
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
 }
@@ -374,11 +352,9 @@ async fn remove_team(
     Path((id, team_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Project>> {
     access::require_project(&s.db, &actor, id, Role::Manager).await?;
-    sqlx::query("DELETE FROM project_teams WHERE project_id = $1 AND team_id = $2")
-        .bind(id)
-        .bind(team_id)
-        .execute(&s.db)
-        .await?;
+    let mut tx = s.db.begin().await?;
+    remove_project_team(&mut tx, &actor, id, team_id).await?;
+    tx.commit().await?;
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
 }
 
@@ -392,31 +368,7 @@ async fn add_agent(
         return Err(AppError::not_found("Agent"));
     }
     let mut tx = s.db.begin().await?;
-    let added = sqlx::query(
-        "INSERT INTO project_agents (project_id, agent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-    )
-    .bind(id)
-    .bind(agent_id)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    if added > 0 {
-        let agent: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1")
-            .bind(agent_id)
-            .fetch_one(&mut *tx)
-            .await?;
-        activity::log(
-            &mut *tx,
-            Entry {
-                project_id: Some(id),
-                agent_id: Some(agent_id),
-                kind: "project.agent_added",
-                message: format!("{agent} joined the project"),
-                ..Default::default()
-            },
-        )
-        .await?;
-    }
+    add_project_agent(&mut tx, &actor, id, agent_id).await?;
     tx.commit().await?;
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
 }
@@ -427,12 +379,77 @@ async fn remove_agent(
     Path((id, agent_id)): Path<(Uuid, Uuid)>,
 ) -> ApiResult<Json<Project>> {
     access::require_project(&s.db, &actor, id, Role::Manager).await?;
-    sqlx::query("DELETE FROM project_agents WHERE project_id = $1 AND agent_id = $2")
-        .bind(id)
-        .bind(agent_id)
-        .execute(&s.db)
-        .await?;
+    let mut tx = s.db.begin().await?;
+    remove_project_agent(&mut tx, &actor, id, agent_id).await?;
+    tx.commit().await?;
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
+}
+
+// ----- who works on a project: shared with the CEO Manager's tools (`routes/manager_org.rs`) -----
+// Callers check first: the manager role on the project, and a team or agent the person can see.
+
+/// Puts a team on a project. True when it wasn't there before.
+pub async fn add_project_team(tx: &mut sqlx::PgConnection, actor: &Actor, project: Uuid, team: Uuid) -> ApiResult<bool> {
+    let added = sqlx::query("INSERT INTO project_teams (project_id, team_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(project).bind(team).execute(&mut *tx).await?.rows_affected() > 0;
+    if added {
+        let name: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = $1").bind(team).fetch_one(&mut *tx).await?;
+        log_membership(tx, actor, project, None, "project.team_added", format!("Team {name} joined the project"), json!({ "team": name }), true).await?;
+    }
+    Ok(added)
+}
+
+/// Takes a team off a project. True when it was on it.
+pub async fn remove_project_team(tx: &mut sqlx::PgConnection, actor: &Actor, project: Uuid, team: Uuid) -> ApiResult<bool> {
+    let name: Option<String> = sqlx::query_scalar("DELETE FROM project_teams pt USING teams t WHERE pt.project_id = $1 AND pt.team_id = $2 AND t.id = pt.team_id RETURNING t.name")
+        .bind(project)
+        .bind(team)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if let Some(name) = &name {
+        log_membership(tx, actor, project, None, "project.team_removed", format!("Team {name} left the project"), json!({ "team": name }), false).await?;
+    }
+    Ok(name.is_some())
+}
+
+/// Puts an agent on a project. True when it wasn't there before.
+pub async fn add_project_agent(tx: &mut sqlx::PgConnection, actor: &Actor, project: Uuid, agent: Uuid) -> ApiResult<bool> {
+    let added = sqlx::query("INSERT INTO project_agents (project_id, agent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(project).bind(agent).execute(&mut *tx).await?.rows_affected() > 0;
+    if added {
+        let name: String = sqlx::query_scalar("SELECT name FROM agents WHERE id = $1").bind(agent).fetch_one(&mut *tx).await?;
+        log_membership(tx, actor, project, Some(agent), "project.agent_added", format!("{name} joined the project"), json!({ "agent": name }), true).await?;
+    }
+    Ok(added)
+}
+
+/// Takes an agent off a project (its own place there; a team it is on may still bring it). True when it was on it.
+pub async fn remove_project_agent(tx: &mut sqlx::PgConnection, actor: &Actor, project: Uuid, agent: Uuid) -> ApiResult<bool> {
+    let name: Option<String> = sqlx::query_scalar("DELETE FROM project_agents pa USING agents a WHERE pa.project_id = $1 AND pa.agent_id = $2 AND a.id = pa.agent_id RETURNING a.name")
+        .bind(project)
+        .bind(agent)
+        .fetch_optional(&mut *tx)
+        .await?;
+    if let Some(name) = &name {
+        log_membership(tx, actor, project, Some(agent), "project.agent_removed", format!("{name} left the project"), json!({ "agent": name }), false).await?;
+    }
+    Ok(name.is_some())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn log_membership(tx: &mut sqlx::PgConnection, actor: &Actor, project: Uuid, agent: Option<Uuid>, kind: &str, message: String, what: serde_json::Value, joined: bool) -> ApiResult<()> {
+    activity::log(
+        &mut *tx,
+        Entry {
+            project_id: Some(project),
+            agent_id: agent,
+            kind,
+            message,
+            user_id: Some(actor.id),
+            detail: Some(if joined { json!({ "before": null, "after": what }) } else { json!({ "before": what, "after": null }) }),
+            ..Default::default()
+        },
+    )
+    .await?;
+    Ok(())
 }
 
 // ----- members -----
@@ -614,4 +631,14 @@ async fn link_repo(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>
     )
     .await?;
     Ok(Json(serde_json::json!({ "url": url, "github": format!("{owner}/{name}") })))
+}
+
+/// The project `text` names (its name, any case, or its id) among `among`. Project names are unique, so
+/// there is at most one.
+pub async fn named_project(db: &sqlx::PgPool, text: &str, among: &[Uuid]) -> ApiResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar("SELECT id FROM projects WHERE (id::text = lower($1) OR lower(name) = lower($1)) AND id = ANY($2) ORDER BY id LIMIT 1")
+        .bind(text.trim())
+        .bind(among)
+        .fetch_optional(db)
+        .await?)
 }

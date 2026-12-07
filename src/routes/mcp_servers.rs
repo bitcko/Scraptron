@@ -83,24 +83,24 @@ async fn fetch(db: &sqlx::PgPool, actor: &Actor, id: Uuid) -> ApiResult<Row> {
     sqlx::query_as::<_, Row>(&format!("{SELECT} WHERE m.id = $1 AND m.owner_id = $2")).bind(id).bind(actor.id).fetch_optional(db).await?.ok_or_else(|| AppError::not_found("MCP server"))
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Input {
+pub struct Input {
     #[serde(default)]
-    name: Option<String>,
+    pub name: Option<String>,
     #[serde(default)]
-    transport: Option<String>,
+    pub transport: Option<String>,
     #[serde(default)]
-    command: Option<String>,
+    pub command: Option<String>,
     #[serde(default)]
-    args: Option<Vec<String>>,
+    pub args: Option<Vec<String>>,
     #[serde(default)]
-    url: Option<String>,
+    pub url: Option<String>,
     /// Values to set; `null` removes one. Left out, the secrets stay as they are.
     #[serde(default)]
-    secrets: Option<BTreeMap<String, Option<String>>>,
+    pub secrets: Option<BTreeMap<String, Option<String>>>,
     #[serde(default)]
-    notes: Option<String>,
+    pub notes: Option<String>,
 }
 
 /// What a stored server must be, checked whole after the input is applied.
@@ -159,12 +159,25 @@ async fn list(State(s): State<AppState>, actor: Actor) -> ApiResult<Json<Vec<Mcp
 }
 
 async fn create(State(s): State<AppState>, actor: Actor, Json(i): Json<Input>) -> ApiResult<(StatusCode, Json<McpServer>)> {
+    let id = create_server(&s, &actor, i).await?;
+    Ok((StatusCode::CREATED, Json(fetch(&s.db, &actor, id).await?.into())))
+}
+
+// ----- shared with the CEO Manager's tools (`routes/manager_org.rs`) -----
+
+/// Checks a new server's fields as `create_server` will, without saving anything. Returns its name.
+pub fn check_new(i: &Input) -> ApiResult<String> {
+    Ok(clean(i.name.as_deref().unwrap_or(""), i.transport.as_deref().unwrap_or("stdio"), i.command.as_deref().unwrap_or(""), i.args.as_deref().unwrap_or(&[]), i.url.as_deref().unwrap_or(""), i.notes.as_deref().unwrap_or(""))?.name)
+}
+
+/// A new server of `actor`'s, after the same checks as the MCP servers page.
+pub async fn create_server(s: &AppState, actor: &Actor, i: Input) -> ApiResult<Uuid> {
     let c = clean(i.name.as_deref().unwrap_or(""), i.transport.as_deref().unwrap_or("stdio"), i.command.as_deref().unwrap_or(""), i.args.as_deref().unwrap_or(&[]), i.url.as_deref().unwrap_or(""), i.notes.as_deref().unwrap_or(""))?;
     let have: i64 = sqlx::query_scalar("SELECT count(*) FROM mcp_servers WHERE owner_id = $1").bind(actor.id).fetch_one(&s.db).await?;
     if have >= MAX_SERVERS {
         return Err(AppError::bad(format!("You have {MAX_SERVERS} servers already. Delete ones you don't use first.")));
     }
-    let secrets = sealed(&s, serde_json::Map::new(), &i.secrets.unwrap_or_default())?;
+    let secrets = sealed(s, serde_json::Map::new(), &i.secrets.unwrap_or_default())?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO mcp_servers (owner_id, name, transport, command, args, url, secrets, notes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          ON CONFLICT (owner_id, name) DO NOTHING RETURNING id",
@@ -180,7 +193,33 @@ async fn create(State(s): State<AppState>, actor: Actor, Json(i): Json<Input>) -
     .fetch_optional(&s.db)
     .await?
     .ok_or_else(|| AppError::Conflict(format!("You have a server called {} already.", c.name)))?;
-    Ok((StatusCode::CREATED, Json(fetch(&s.db, &actor, id).await?.into())))
+    let what = if c.transport == "stdio" { serde_json::json!({ "name": c.name, "command": c.command, "args": c.args }) } else { serde_json::json!({ "name": c.name, "url": c.url }) };
+    crate::activity::log(
+        &s.db,
+        crate::activity::Entry { kind: "mcp_server.created", user_id: Some(actor.id), message: format!("MCP server {} added", c.name), detail: Some(serde_json::json!({ "before": null, "after": what })), ..Default::default() },
+    )
+    .await?;
+    Ok(id)
+}
+
+/// One of `actor`'s servers by name (any case) or id.
+pub async fn named_server(db: &sqlx::PgPool, actor: &Actor, text: &str) -> ApiResult<Option<(Uuid, String)>> {
+    Ok(sqlx::query_as("SELECT id, name FROM mcp_servers WHERE owner_id = $1 AND (id::text = lower($2) OR lower(name) = lower($2))").bind(actor.id).bind(text.trim()).fetch_optional(db).await?)
+}
+
+/// `actor`'s servers in a few words each: what runs, which keys it has (names only), where it is given.
+pub async fn summaries(db: &sqlx::PgPool, actor: &Actor) -> ApiResult<Vec<Value>> {
+    Ok(sqlx::query_scalar(
+        "SELECT json_build_object('id', m.id, 'name', m.name, 'transport', m.transport, 'command', m.command, 'args', m.args, 'url', m.url, 'notes', m.notes,
+                'keys', COALESCE((SELECT json_agg(k ORDER BY k) FROM jsonb_object_keys(m.secrets) AS k), '[]'),
+                'agents', COALESCE((SELECT json_agg(a.name ORDER BY a.name) FROM agent_mcp_servers x JOIN agents a ON a.id = x.agent_id WHERE x.server_id = m.id), '[]'),
+                'teams', COALESCE((SELECT json_agg(t.name ORDER BY t.name) FROM team_mcp_servers x JOIN teams t ON t.id = x.team_id WHERE x.server_id = m.id), '[]'),
+                'projects', COALESCE((SELECT json_agg(p.name ORDER BY p.name) FROM project_mcp_servers x JOIN projects p ON p.id = x.project_id WHERE x.server_id = m.id), '[]'))
+         FROM mcp_servers m WHERE m.owner_id = $1 ORDER BY m.name",
+    )
+    .bind(actor.id)
+    .fetch_all(db)
+    .await?)
 }
 
 async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<Input>) -> ApiResult<Json<McpServer>> {

@@ -146,7 +146,7 @@ pub async fn accept_task(s: &AppState, actor: &Actor, t: &Task, merge: bool) -> 
     super::issues::issues_done(s, actor, id);
     crate::activity::log(
         &s.db,
-        crate::activity::Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(id), kind: "task.accepted", user_id: Some(actor.id), message: format!("{} accepted \"{}\"", actor.name, t.title) },
+        crate::activity::Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(id), kind: "task.accepted", user_id: Some(actor.id), message: format!("{} accepted \"{}\"", actor.name, t.title), detail: None },
     )
     .await?;
     tell_plan_manager(s, id, &format!("Update: {} accepted task \"{}\"; it is done.", actor.name, t.title)).await;
@@ -216,7 +216,7 @@ async fn send_back(s: &AppState, t: &Task, by: &str, comment: &str, user: Option
     }
     crate::activity::log(
         &s.db,
-        crate::activity::Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(t.id), kind: "task.changes", user_id: user, message: format!("{by} asked for changes on \"{}\"", t.title) },
+        crate::activity::Entry { project_id: Some(t.project_id), agent_id: t.assignee_id, task_id: Some(t.id), kind: "task.changes", user_id: user, message: format!("{by} asked for changes on \"{}\"", t.title), detail: None },
     )
     .await?;
     sessions::emit_session(s, chat).await;

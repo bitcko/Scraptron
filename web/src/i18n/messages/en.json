@@ -944,6 +944,16 @@
     },
     "askedBy": "asked by {name}",
     "managersOnly": "Only a manager of this project can approve or reject it.",
+    "changeKind": "Change to your company",
+    "hirePerson": "Name",
+    "hireRole": "Role",
+    "hireWhen": "When to use it",
+    "approveChange": "Approve",
+    "rejectChange": "Reject",
+    "changeApproved": "Done",
+    "changeRejected": "Change rejected. Nothing was changed.",
+    "changesHistory": "Earlier changes",
+    "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
     "settings": "Settings"
   },
   "Roles": {

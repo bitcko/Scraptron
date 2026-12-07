@@ -32,9 +32,11 @@ describe('asking GitHub', () => {
     const fetch = vi.fn().mockResolvedValue(new Response('[{}]', { status: 200, headers: { link: '<https://x/contributors?per_page=1&page=5>; rel="last"' } }))
     vi.stubGlobal('fetch', fetch)
     expect(await contributorCount('o/r')).toBe(5)
-    const [url, init] = fetch.mock.calls[0]
-    expect(url).toBe('https://api.github.com/repos/o/r/contributors?per_page=1&anon=1')
-    expect(init.next).toEqual({ revalidate: 3600 })
+    expect(fetch).toHaveBeenCalledOnce()
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.github.com/repos/o/r/contributors?per_page=1&anon=1',
+      expect.objectContaining({ next: { revalidate: 3600 } }),
+    )
   })
 
   it('says nothing when GitHub refuses or is out of reach', async () => {

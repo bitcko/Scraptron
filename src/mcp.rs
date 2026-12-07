@@ -514,15 +514,15 @@ fn base_tools() -> Value {
         },
         {
             "name": "ask_agent",
-            "description": "Message an agent on a project (whatever tool it runs on): ask how a task is going, give extra instructions, or ask a question. It goes into their chat for that project; their answer reaches you as a later message when they finish.",
+            "description": "Message an agent (whatever tool it runs on): ask how a task is going, give extra instructions, or ask a question. With a project it goes into their chat for that project; without one (a general question like \"are you set up for X?\") into their latest chat, or a new one on the only project they work on. Their answer reaches you as a later message when they finish.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "agent": { "type": "string", "description": "Agent name or person name (from get_company), or its id when two share a name." },
-                    "project": { "type": "string", "description": "The project this is about (name)." },
+                    "project": { "type": "string", "description": "The project this is about (name). Leave it out for a question that isn't about a project." },
                     "message": { "type": "string" }
                 },
-                "required": ["agent", "project", "message"],
+                "required": ["agent", "message"],
                 "additionalProperties": false
             }
         }
@@ -905,10 +905,77 @@ fn work_tools() -> Value {
     ])
 }
 
+/// The manager's tools for seeing what agents made and where things stand (`/api/pm/watch/*`).
+fn watch_tools() -> Value {
+    json!([
+        {
+            "name": "get_session_artifacts",
+            "description": "List the files a chat created, changed or deleted (path, change, size, type, modified time). Use it to find a report or document an agent wrote, then read it with read_session_file.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "session_id": { "type": "string", "description": "The chat's session id (from get_plan or get_tasks)." } },
+                "required": ["session_id"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "read_session_file",
+            "description": "Read the text of a file in a chat's folder (PDF, Word, Excel, PowerPoint, Markdown, text), in parts of about 40 000 characters. Only files inside that chat's folder.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string", "description": "The chat's session id." },
+                    "path": { "type": "string", "description": "The file's path, as get_session_artifacts lists it." },
+                    "part": { "type": "integer", "minimum": 1, "description": "Which part (default 1)." }
+                },
+                "required": ["session_id", "path"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_repo_status",
+            "description": "Where a project's repository stands on its machine: branch, uncommitted changes, commits ahead and behind, recent commits, open pull requests (GitHub). Read-only. A project without git says so.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "project": { "type": "string", "description": "Project name or id." } },
+                "required": ["project"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_usage",
+            "description": "What the CEO's agents used: turns, hours of agent time and the cost Claude Code reports, by project and agent. No token counts (Scraptron doesn't record them).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Only this project (optional)." },
+                    "agent": { "type": "string", "description": "Only this agent (optional)." },
+                    "since": { "type": "string", "description": "A date like 2026-12-01 (default: 30 days ago)." }
+                },
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "notify_ceo",
+            "description": "Put a short note in the CEO's notifications (and on their devices) between chats: a task failed, a plan has waited a day for approval. At most 5 an hour, never the same note twice in a day. Don't use it to answer the CEO in this chat.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "message": { "type": "string", "description": "The note: what happened and what the CEO should do." },
+                    "urgency": { "type": "string", "enum": ["low", "normal", "high"], "description": "Default normal." }
+                },
+                "required": ["message"],
+                "additionalProperties": false
+            }
+        }
+    ])
+}
+
 fn tools() -> Value {
     let mut t = base_tools();
     t.as_array_mut().unwrap().extend(org_tools().as_array().unwrap().iter().cloned());
     t.as_array_mut().unwrap().extend(work_tools().as_array().unwrap().iter().cloned());
+    t.as_array_mut().unwrap().extend(watch_tools().as_array().unwrap().iter().cloned());
     t
 }
 
@@ -1047,6 +1114,31 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
         "reassign_task" => need_text(name, args, &["task", "agent"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/reassign", Some(pick(&["task", "agent", "note", "force", "project"])))),
         "cancel_task" => need_text(name, args, &["task", "reason"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/cancel", Some(pick(&["task", "reason", "project"])))),
         "retry_task" => need_text(name, args, &["task"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/retry", Some(pick(&["task", "note", "project"])))),
+        "get_session_artifacts" | "read_session_file" => {
+            let id = match args["session_id"].as_str().map(str::trim).and_then(|v| v.parse::<uuid::Uuid>().ok()) {
+                Some(id) => id,
+                None => return Some(Err(format!("{name} needs `session_id`: a chat's id from get_plan or get_tasks."))),
+            };
+            if name == "get_session_artifacts" {
+                pm_request(cfg, "GET", &format!("/watch/sessions/{id}/files"), None)
+            } else {
+                need_text(name, args, &["path"]).and_then(|_| pm_request(cfg, "POST", &format!("/watch/sessions/{id}/read"), Some(pick(&["path", "part"]))))
+            }
+        }
+        "get_repo_status" | "get_usage" => {
+            let (path, keys): (&str, &[&str]) = if name == "get_repo_status" { ("/watch/repo", &["project"]) } else { ("/watch/usage", &["project", "agent", "since"]) };
+            if name == "get_repo_status" {
+                if let Err(e) = need_text(name, args, &["project"]) {
+                    return Some(Err(e));
+                }
+            }
+            let q: Vec<String> = keys
+                .iter()
+                .filter_map(|k| args[*k].as_str().map(|v| format!("{k}={}", v.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>())))
+                .collect();
+            pm_request(cfg, "GET", &format!("{path}?{}", q.join("&")), None)
+        }
+        "notify_ceo" => need_text(name, args, &["message"]).and_then(|_| pm_request(cfg, "POST", "/watch/notify", Some(pick(&["message", "urgency"])))),
         _ => return None,
     })
 }
@@ -1100,8 +1192,12 @@ fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
         }
         "forget" => req("DELETE", &format!("/memory/{}", note_id(args)?)).call(),
         "ask_agent" => {
-            need_text(name, args, &["agent", "project", "message"])?;
-            req("POST", "/ask").send_json(json!({ "agent": args["agent"], "project": args["project"], "message": args["message"] }))
+            need_text(name, args, &["agent", "message"])?;
+            let mut body = json!({ "agent": args["agent"], "message": args["message"] });
+            if args["project"].is_string() {
+                body["project"] = args["project"].clone();
+            }
+            req("POST", "/ask").send_json(body)
         }
         "get_plan" | "get_session" => {
             let (key, path) = if name == "get_plan" {
@@ -1197,6 +1293,7 @@ mod tool_lists {
             "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
             "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
             "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "reassign_task", "cancel_task", "retry_task",
+            "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
         ];
         for t in org {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");

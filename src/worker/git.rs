@@ -298,6 +298,52 @@ pub struct Worktree {
     pub base: String,
 }
 
+/// Where the repository in `dir` stands, read-only: branch, uncommitted files, ahead and behind its upstream
+/// (as of the last fetch: nothing is fetched), recent commits and open pull requests on GitHub.
+pub async fn repo_status(dir: &Path) -> Result<crate::protocol::RepoState, String> {
+    if git(Some(dir), &["rev-parse", "--is-inside-work-tree"]).await.is_err() {
+        return Err("not a git repository".into());
+    }
+    let branch = git(Some(dir), &["rev-parse", "--abbrev-ref", "HEAD"]).await.unwrap_or_default();
+    let status = git(Some(dir), &["status", "--porcelain"]).await.unwrap_or_default();
+    let lines: Vec<String> = status.lines().filter(|l| !l.trim().is_empty()).map(|l| l.trim().to_string()).collect();
+    let upstream = git(Some(dir), &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]).await.unwrap_or_default();
+    let (ahead, behind) = if upstream.is_empty() {
+        (None, None)
+    } else {
+        let counts = git(Some(dir), &["rev-list", "--left-right", "--count", "HEAD...@{u}"]).await.unwrap_or_default();
+        let mut n = counts.split_whitespace().map(|v| v.parse::<u32>().ok());
+        (n.next().flatten(), n.next().flatten())
+    };
+    let log = git(Some(dir), &["log", "-10", "--format=%h  %ad  %an  %s", "--date=short"]).await.unwrap_or_default();
+    let mut out = crate::protocol::RepoState {
+        branch,
+        uncommitted_count: lines.len() as u32,
+        uncommitted: lines.into_iter().take(50).collect(),
+        upstream,
+        ahead,
+        behind,
+        recent_commits: log.lines().map(str::to_string).collect(),
+        ..Default::default()
+    };
+    let remote = git(Some(dir), &["remote", "get-url", "origin"]).await.unwrap_or_default();
+    if github_slug(&remote).is_empty() {
+        out.pull_requests_note = if remote.is_empty() { "No remote is set, so there are no pull requests.".into() } else { "The remote isn't on GitHub, so pull requests aren't listed.".into() };
+    } else {
+        match gh(&["pr", "list", "--state", "open", "--limit", "10", "--json", "number,title,headRefName,url"], Some(dir), 20).await {
+            Ok(json) => {
+                let prs: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap_or_default();
+                out.pull_requests = prs
+                    .iter()
+                    .map(|p| format!("#{} {} ({}) {}", p["number"], p["title"].as_str().unwrap_or(""), p["headRefName"].as_str().unwrap_or(""), p["url"].as_str().unwrap_or("")))
+                    .collect();
+            }
+            Err(e) => out.pull_requests_note = format!("Pull requests couldn't be listed: {e}"),
+        }
+    }
+    Ok(out)
+}
+
 /// Runs git with an argument list (no shell), never prompting for credentials.
 pub(super) async fn git(dir: Option<&Path>, args: &[&str]) -> Result<String, String> {
     let mut cmd = super::guard::git();

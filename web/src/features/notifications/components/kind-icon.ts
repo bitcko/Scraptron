@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowLeftRight, Bell, CheckCircle2, ClipboardList, FolderPlus, MessageCircleQuestion, MessageSquareText, UserPlus, Wrench, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowLeftRight, Bell, CheckCircle2, ClipboardList, FolderPlus, Megaphone, MessageCircleQuestion, MessageSquareText, UserPlus, Wrench, XCircle } from 'lucide-react'
 import type { Notification } from '@/domain/models'
 
 /** The icon and colour of each kind of notification. */
@@ -13,4 +13,5 @@ export const KIND_ICON: Record<Notification['kind'], { icon: typeof Bell; tone: 
   worker_tools: { icon: Wrench, tone: 'text-warn' },
   invite_accepted: { icon: UserPlus, tone: 'text-ok' },
   error: { icon: AlertTriangle, tone: 'text-danger' },
+  manager_note: { icon: Megaphone, tone: 'text-accent' },
 }

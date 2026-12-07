@@ -1058,6 +1058,38 @@ fn fake_worker(state: &AppState, wid: uuid::Uuid) {
             match m {
                 scraptron::protocol::ServerMsg::ListDir { request_id, path, hidden } => hub.deliver_dir(request_id, scraptron::worker::files::list_dir(&path, hidden)),
                 scraptron::protocol::ServerMsg::CheckRepo { request_id, repo_url, branch } => hub.deliver_repo(request_id, scraptron::worker::git::check_repo(&repo_url, &branch).await),
+                scraptron::protocol::ServerMsg::GetDiff { request_id, worktree, base_commit, .. } => {
+                    let r = scraptron::worker::git::diff(std::path::Path::new(&worktree), &base_commit).await;
+                    let (ok, stat, patch, error) = match r {
+                        Ok((stat, patch)) => (true, stat, patch, String::new()),
+                        Err(e) => (false, String::new(), String::new(), e),
+                    };
+                    hub.deliver_diff(request_id, scraptron::hub::DiffReply { ok, stat, patch, error, work: None });
+                }
+                scraptron::protocol::ServerMsg::ProjectFiles { request_id, workspace, path, read } => {
+                    use scraptron::worker::project_files as pf;
+                    let root = std::env::temp_dir();
+                    let m = if read {
+                        match pf::read(&root, &workspace, &path) {
+                            Ok(f) => WorkerMsg::ProjectFiles { request_id, ok: true, listing: None, file: Some(f), error: String::new() },
+                            Err(error) => WorkerMsg::ProjectFiles { request_id, ok: false, listing: None, file: None, error },
+                        }
+                    } else {
+                        match pf::list(&root, &workspace, &path) {
+                            Ok(l) => WorkerMsg::ProjectFiles { request_id, ok: true, listing: Some(l), file: None, error: String::new() },
+                            Err(error) => WorkerMsg::ProjectFiles { request_id, ok: false, listing: None, file: None, error },
+                        }
+                    };
+                    hub.deliver_files(request_id, m);
+                }
+                scraptron::protocol::ServerMsg::RepoStatus { request_id, workspace } => {
+                    let dir = scraptron::worker::project_files::root_of(&std::env::temp_dir(), &workspace);
+                    let m = match scraptron::worker::git::repo_status(&dir).await {
+                        Ok(st) => WorkerMsg::RepoStatus { request_id, ok: true, status: Some(st), error: String::new() },
+                        Err(error) => WorkerMsg::RepoStatus { request_id, ok: false, status: None, error },
+                    };
+                    hub.deliver_files(request_id, m);
+                }
                 _ => {}
             }
         }
@@ -6299,4 +6331,139 @@ async fn manager_changes_archives_and_staffs_projects(db: PgPool) {
     let (s, e) = m.call("PATCH", "/work/projects", Some(json!({"project": "Theirs", "name": "Mine"}))).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
     assert_eq!(m.post("/work/projects/archive", json!({"project": "Theirs"})).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_reads_what_agents_made_and_where_things_stand(db: PgPool) {
+    let (m, state) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    // A repository on "this Mac", whose worker answers like the real one.
+    let root = std::env::temp_dir().join(format!("scraptron-watch-{}", uuid::Uuid::new_v4()));
+    // Laid out as a worker lays it out: the clone in `repo`, each chat's worktree beside it.
+    let repo = root.join("shop").join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("README.md"), "# Shop\n").unwrap();
+    git(&["add", "."]);
+    git(&["-c", "user.email=t@t", "-c", "user.name=Tess", "commit", "-q", "-m", "First"]);
+    let base = git(&["rev-parse", "HEAD"]);
+    git(&["worktree", "add", "-q", "../wt/s1", "-b", "scraptron/sara/1"]);
+    let wt = root.join("shop").join("wt").join("s1");
+    let wid: uuid::Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, is_local, tools) VALUES ('This Mac', 'x', true, '{\"claude\":\"2\",\"git\":\"2\"}') RETURNING id").fetch_one(&db).await.unwrap();
+    fake_worker(&state, wid);
+    let (_, sara) = Call::new("POST", "/api/agents").json(json!({"name": "sara"})).send(app).await;
+    let (s, shop) = Call::new("POST", "/api/projects").json(json!({"name": "Shop", "repo_url": repo.to_str().unwrap()})).send(app).await;
+    assert_eq!(s, StatusCode::CREATED, "{shop}");
+    Call::new("POST", "/api/projects").json(json!({"name": "Empty"})).send(app).await;
+    let (_, notes) = Call::new("POST", "/api/projects").json(json!({"name": "Notes"})).send(app).await;
+    sqlx::query("UPDATE projects SET workspace_kind = 'folder', folder = $2 WHERE id = $1").bind(id_of(&notes)).bind(root.to_str().unwrap()).execute(&db).await.unwrap();
+
+    // get_repo_status: the branch, its commits, what isn't committed; a project without git says so.
+    std::fs::write(repo.join("draft.txt"), "wip").unwrap();
+    let (s, r) = m.call("GET", "/watch/repo?project=shop", None).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["git"], true);
+    assert_eq!(r["status"]["branch"], "main");
+    assert_eq!(r["status"]["uncommitted"], json!(["?? draft.txt"]));
+    assert!(r["status"]["recent_commits"][0].as_str().unwrap().ends_with("Tess  First"), "{r}");
+    assert!(r["status"]["pull_requests_note"].as_str().unwrap().contains("No remote"), "{r}");
+    std::fs::remove_file(repo.join("draft.txt")).unwrap();
+    for (name, says) in [("Notes", "not a git repository"), ("Empty", "no repository yet")] {
+        let (s, r) = m.call("GET", &format!("/watch/repo?project={name}"), None).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        assert_eq!(r["git"], false);
+        assert!(r["message"].as_str().unwrap().contains(says), "{r}");
+    }
+    assert_eq!(m.call("GET", "/watch/repo?project=Nope", None).await.0, StatusCode::BAD_REQUEST);
+
+    // A chat that wrote a report: listed with its size and type, and read back as text.
+    let chat = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions (id, agent_id, project_id, provider, title, status, user_id, worker_id, worktree, base_commit) VALUES ($1, $2, $3, 'claude', 't', 'idle', $4, $5, $6, $7)")
+        .bind(chat).bind(id_of(&sara)).bind(id_of(&shop)).bind(owner).bind(wid).bind(wt.to_str().unwrap()).bind(&base).execute(&db).await.unwrap();
+    std::fs::create_dir_all(wt.join("docs")).unwrap();
+    std::fs::write(wt.join("docs/report.md"), "# Report\n\nAll tests pass.\n").unwrap();
+    std::fs::write(wt.join("README.md"), "# Shop\n\nNow with a report.\n").unwrap();
+    let (s, a) = m.call("GET", &format!("/watch/sessions/{chat}/files"), None).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let files = a["files"].as_array().unwrap();
+    let report = files.iter().find(|f| f["path"] == "docs/report.md").unwrap_or_else(|| panic!("{a}"));
+    assert_eq!(report["change"], "added");
+    assert_eq!(report["type"], "text/markdown");
+    assert_eq!(report["size"], 26);
+    assert!(report["modified"].is_string(), "{a}");
+    assert_eq!(files.iter().find(|f| f["path"] == "README.md").unwrap()["change"], "changed");
+    let (s, t) = m.post(&format!("/watch/sessions/{chat}/read"), json!({"path": "docs/report.md"})).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert!(t["text"].as_str().unwrap().contains("All tests pass."), "{t}");
+    // Nothing outside the chat's folder: not by path, and not through a link.
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("/etc/hosts", wt.join("leak")).unwrap();
+    for bad in ["../secret.txt", "/etc/hosts", "docs/../../x", "~/.ssh/id_rsa", "leak"] {
+        let (s, e) = m.post(&format!("/watch/sessions/{chat}/read"), json!({"path": bad})).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{bad}: {e}");
+    }
+    // Someone else's chat isn't there.
+    let other: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('o@x', 'O', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let theirs_agent: uuid::Uuid = sqlx::query_scalar("INSERT INTO agents (name, owner_id) VALUES ('ghost', $1) RETURNING id").bind(other).fetch_one(&db).await.unwrap();
+    let theirs = uuid::Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id, worker_id, worktree, base_commit) VALUES ($1, $2, 'claude', 't', 'idle', $3, $4, $5, $6)")
+        .bind(theirs).bind(theirs_agent).bind(other).bind(wid).bind(wt.to_str().unwrap()).bind(&base).execute(&db).await.unwrap();
+    assert_eq!(m.call("GET", &format!("/watch/sessions/{theirs}/files"), None).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(m.post(&format!("/watch/sessions/{theirs}/read"), json!({"path": "README.md"})).await.0, StatusCode::NOT_FOUND);
+
+    // get_usage: the CEO's own turns, by project and agent, since a date.
+    for (user, days_ago, cost) in [(owner, 1, 1.5), (owner, 1, 0.5), (owner, 60, 9.0), (other, 1, 7.0)] {
+        sqlx::query("INSERT INTO turns (turn, user_id, agent_id, project_id, started_at, ended_at, cost_usd) VALUES (1, $1, $2, $3, now() - $4 * interval '1 day', now() - $4 * interval '1 day' + interval '30 minutes', $5)")
+            .bind(user).bind(id_of(&sara)).bind(id_of(&shop)).bind(days_ago).bind(cost).execute(&db).await.unwrap();
+    }
+    let (s, u) = m.call("GET", "/watch/usage", None).await;
+    assert_eq!(s, StatusCode::OK, "{u}");
+    assert_eq!(u["by_project_and_agent"], json!([{"project": "Shop", "agent": "sara", "turns": 2, "hours": 1.0, "cost_usd": 2.0}]));
+    assert_eq!(u["total"]["turns"], 2);
+    let since = (chrono::Utc::now() - chrono::Duration::days(90)).format("%Y-%m-%d").to_string();
+    assert_eq!(m.call("GET", &format!("/watch/usage?since={since}&agent=sara"), None).await.1["total"]["turns"], 3);
+    assert_eq!(m.call("GET", "/watch/usage?since=yesterday", None).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(m.call("GET", "/watch/usage?agent=ghost", None).await.0, StatusCode::BAD_REQUEST);
+
+    // notify_ceo: in the CEO's notifications, never twice the same, at most 5 an hour.
+    let (s, n) = m.post("/watch/notify", json!({"message": "The login task failed twice.", "urgency": "high"})).await;
+    assert_eq!(s, StatusCode::OK, "{n}");
+    let (title, body): (String, String) = sqlx::query_as("SELECT title, body FROM notifications WHERE kind = 'manager_note'").fetch_one(&db).await.unwrap();
+    assert_eq!((title.as_str(), body.as_str()), ("Urgent, from your manager", "The login task failed twice."));
+    assert_eq!(m.post("/watch/notify", json!({"message": "The login task failed twice."})).await.0, StatusCode::CONFLICT);
+    assert_eq!(m.post("/watch/notify", json!({"message": "Hi", "urgency": "loud"})).await.0, StatusCode::BAD_REQUEST);
+    for i in 2..=5 {
+        assert_eq!(m.post("/watch/notify", json!({"message": format!("Note {i}")})).await.0, StatusCode::OK);
+    }
+    let (s, e) = m.post("/watch/notify", json!({"message": "Note 6"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(err_text(&e).contains("5 notes this hour"), "{e}");
+
+    // ask_agent without a project: it goes to the agent's latest chat, whatever it is about.
+    let (s, a) = m.post("/ask", json!({"agent": "sara", "message": "Are you set up for Flutter?"})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let (to, project): (Option<uuid::Uuid>, Option<uuid::Uuid>) = sqlx::query_as("SELECT to_session, project_id FROM agent_messages ORDER BY created_at DESC LIMIT 1").fetch_one(&db).await.unwrap();
+    assert_eq!((to, project), (Some(chat), Some(id_of(&shop))));
+    // No chat yet: the only project it works on, or name one.
+    let (_, omar) = Call::new("POST", "/api/agents").json(json!({"name": "omar"})).send(app).await;
+    for p in [&shop, &notes] {
+        Call::new("PUT", &format!("/api/projects/{}/agents/{}", id_of(p), id_of(&omar))).send(app).await;
+    }
+    let (s, e) = m.post("/ask", json!({"agent": "omar", "message": "Are you free?"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(err_text(&e).contains("works on Notes, Shop. Name the `project`"), "{e}");
+    Call::new("DELETE", &format!("/api/projects/{}/agents/{}", id_of(&notes), id_of(&omar))).send(app).await;
+    let (s, a) = m.post("/ask", json!({"agent": "omar", "message": "Are you free?"})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let project: Option<uuid::Uuid> = sqlx::query_scalar("SELECT project_id FROM sessions WHERE agent_id = $1").bind(id_of(&omar)).fetch_one(&db).await.unwrap();
+    assert_eq!(project, Some(id_of(&shop)));
+    let (s, e) = m.post("/ask", json!({"agent": "nobody", "message": "Hi"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("No agent called"), "{e}");
 }

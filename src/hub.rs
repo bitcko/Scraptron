@@ -365,6 +365,11 @@ impl Hub {
         false
     }
 
+    /// Drops a files (or repository status) request nobody answered.
+    pub fn forget_files(&self, request_id: Uuid) {
+        self.files.lock().unwrap().remove(&request_id);
+    }
+
     /// No answer is coming (timed out): forget the request.
     pub fn forget_diff(&self, request_id: Uuid) {
         self.diffs.lock().unwrap().remove(&request_id);

@@ -34,20 +34,7 @@ async fn files(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Qu
         return Err(AppError::bad("That path isn't valid."));
     }
     let workspace = super::sessions::project_workspace(&s, id).await?;
-    let (preferred, name): (Option<Uuid>, Option<String>) =
-        sqlx::query_as("SELECT p.preferred_worker_id, w.name FROM projects p LEFT JOIN workers w ON w.id = p.preferred_worker_id WHERE p.id = $1").bind(id).fetch_one(&s.db).await?;
-    // The machine the files are on: the project's, else (a repository with no machine set) this one.
-    let worker = match preferred {
-        Some(w) => w,
-        None => sqlx::query_scalar("SELECT id FROM workers WHERE is_local").fetch_optional(&s.db).await?.ok_or_else(|| AppError::Conflict("Pick the machine this project's files are on (Projects → Edit).".into()))?,
-    };
-    let label = name.unwrap_or_else(|| "this machine".into());
-    if access::run_access(&s.db, &actor, worker).await?.is_none() {
-        return Err(AppError::Forbidden(format!("Its files are on {label}, which isn't shared with you.")));
-    }
-    if !s.hub.is_online(worker) {
-        return Err(AppError::Conflict(format!("{label} is offline, so its files can't be shown.")));
-    }
+    let (worker, _) = files_machine(&s, &actor, id).await?;
     let request_id = Uuid::new_v4();
     let rx = s.hub.expect_files(request_id);
     s.hub.send(worker, ServerMsg::ProjectFiles { request_id, workspace, path: q.path, read: q.read });
@@ -57,4 +44,23 @@ async fn files(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Qu
         Ok(Ok(WorkerMsg::ProjectFiles { error, .. })) => Err(AppError::bad(error)),
         _ => Err(AppError::Conflict("The worker did not answer in time (an older worker version can't show files; restart it).".into())),
     }
+}
+
+/// The machine a project's files are on (its own, else this one), when the person may use it and it is
+/// online: its id and name. For the Files tab and the manager's `get_repo_status`.
+pub async fn files_machine(s: &AppState, actor: &Actor, project: Uuid) -> ApiResult<(Uuid, String)> {
+    let (preferred, name): (Option<Uuid>, Option<String>) =
+        sqlx::query_as("SELECT p.preferred_worker_id, w.name FROM projects p LEFT JOIN workers w ON w.id = p.preferred_worker_id WHERE p.id = $1").bind(project).fetch_one(&s.db).await?;
+    let worker = match preferred {
+        Some(w) => w,
+        None => sqlx::query_scalar("SELECT id FROM workers WHERE is_local").fetch_optional(&s.db).await?.ok_or_else(|| AppError::Conflict("Pick the machine this project's files are on (Projects → Edit).".into()))?,
+    };
+    let label = name.unwrap_or_else(|| "this machine".into());
+    if access::run_access(&s.db, actor, worker).await?.is_none() {
+        return Err(AppError::Forbidden(format!("Its files are on {label}, which isn't shared with you.")));
+    }
+    if !s.hub.is_online(worker) {
+        return Err(AppError::Conflict(format!("{label} is offline, so its files can't be shown.")));
+    }
+    Ok((worker, label))
 }

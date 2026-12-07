@@ -99,7 +99,7 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
   - `get_plan`;
   - `get_session`;
   - `get_tasks`: every task of a project (or all), with its status and agent;
-  - `ask_agent`: message an agent on a project (Claude Code or Codex) to follow up, unblock or check status. The reply comes back to the manager's chat;
+  - `ask_agent`: message an agent (Claude Code or Codex) to follow up, unblock or check status. Name a project, or leave it out for a general question ("are you set up for Flutter?"): it goes to the agent's latest chat. The reply comes back to the manager's chat;
   - `create_project`: a project for a folder on your worker (e.g. "make a project for ~/Documents/projects/shop with Sara on it") or a git URL. The repository is checked first; nothing is created if it isn't there. A missing `main` uses the repository's own branch. You get a notification with a link.
 
   - `create_team`, `update_team`: make a team (with agents on it right away) or rename one;
@@ -110,7 +110,19 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
   - `list_skills`, `create_skill`, `update_skill`, `link_skill`, `unlink_skill`: write skills and give them to agents, teams or projects (or take them back);
   - `list_mcp_servers`, `link_mcp_server`, `unlink_mcp_server`: your MCP servers (their keys by name only) and who gets them. `create_mcp_server` adds one **after you approve it**, since it runs a program on your machines; it never takes keys: add those on the MCP servers page.
 
-  Names work in any case, and the person name of an agent works too. When two things share a name, the answer lists their ids; when a name is close ("Dev Ops" for "DevOps"), it suggests it. A call with several names changes nothing if one is wrong. Every change to teams and who works where is in **Activity**, with what it was before and after.
+  - `update_project`: change a project's name, description, branch or status (active, paused, done) at once. A new repository (or one for a project that has none) is checked first, then **waits for you**;
+  - `archive_project`: **waits for you**, and is refused while tasks run there. An archived project keeps its history, leaves the manager's list (`get_company` with `include_archived` shows it) and takes no new plans until you set it active again;
+  - `add_to_project`, `remove_from_project`: put agents and whole teams on a project, or take them off;
+  - `list_plans`: find plans again by project and state (proposed, approved, running, done, failed, rejected), with task counts, so a plan from an earlier chat isn't lost;
+  - `create_task`: one task without a plan; it waits for your approval like a plan;
+  - `reassign_task`: hand a task to another agent, with a note for them. A running task only with `force`: its chat stops and the new agent starts on it;
+  - `cancel_task`: with a reason (a running chat stops). `retry_task`: run a failed or cancelled task again in a new chat, with a note on what to do differently; the earlier chats stay linked to the task;
+  - `get_session_artifacts`, `read_session_file`: the files a chat created or changed (size, type, time) and their text (PDF, Word, Excel, PowerPoint, Markdown, text), read on its machine and only inside that chat's folder;
+  - `get_repo_status`: a project's branch, uncommitted changes, commits ahead and behind, recent commits and open pull requests (GitHub). A project without git says so;
+  - `get_usage`: turns, hours and the cost Claude Code reports, by project and agent (Scraptron doesn't count tokens);
+  - `notify_ceo`: a short note in your notifications between chats (a task failed, a plan has waited a day). At most 5 an hour, and never the same note twice in a day; turn on **A note from your manager** under Notifications → On your machines to get them there too.
+
+  Names work in any case, and the person name of an agent works too. When two things share a name, the answer lists their ids; when a name is close ("Dev Ops" for "DevOps"), it suggests it. A call with several names changes nothing if one is wrong. Every change to teams, projects, who works where and who has a task is in **Activity**, with what it was before and after.
 
   It cannot edit files or run commands.
 - **Plans:** a plan is a set of proposed tasks, each with an agent. It waits under **Waiting for you**. Untick tasks, change agents (any agent can take any task), then **Approve and start**, or **Reject plan**.

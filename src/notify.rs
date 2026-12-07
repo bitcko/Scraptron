@@ -67,7 +67,7 @@ pub async fn notify(s: &AppState, user: Uuid, n: New<'_>) {
 }
 
 /// The kinds a person may have shown on their own machines, in the order the app lists them.
-pub const DEVICE_KINDS: &[&str] = &["question", "task_done", "task_failed", "plan", "task_overdue", "cap_reached", "invite_accepted", "reply", "error", "agent_message", "standup", "worker_tools"];
+pub const DEVICE_KINDS: &[&str] = &["question", "task_done", "task_failed", "plan", "task_overdue", "cap_reached", "invite_accepted", "reply", "error", "agent_message", "standup", "worker_tools", "manager_note"];
 
 /// Shows the notification on the person's own online machines that show notifications, when they want
 /// this kind there. Admins' machine is also this server's own worker (it has no owner).

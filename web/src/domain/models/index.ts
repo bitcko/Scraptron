@@ -653,7 +653,7 @@ export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
 /** Something an agent did that you should know about. */
 export const NotificationSchema = z.object({
   id: z.string(),
-  kind: z.enum(['reply', 'question', 'task_done', 'task_failed', 'agent_message', 'plan', 'project', 'worker_tools', 'invite_accepted', 'error']).catch('reply'),
+  kind: z.enum(['reply', 'question', 'task_done', 'task_failed', 'agent_message', 'plan', 'project', 'worker_tools', 'invite_accepted', 'error', 'manager_note']).catch('reply'),
   title: z.string(),
   body: z.string().default(''),
   link: z.string().default(''),
@@ -683,7 +683,7 @@ export interface WorkerInput {
 }
 
 /** Notification kinds a person may have shown on their own machines, in the order the app lists them. */
-export const DEVICE_KINDS = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached', 'invite_accepted', 'reply', 'error', 'agent_message', 'standup', 'worker_tools'] as const
+export const DEVICE_KINDS = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached', 'invite_accepted', 'reply', 'error', 'agent_message', 'standup', 'worker_tools', 'manager_note'] as const
 export type DeviceKind = (typeof DEVICE_KINDS)[number]
 export const DEFAULT_DEVICE_KINDS: DeviceKind[] = ['question', 'task_done', 'task_failed', 'plan', 'task_overdue', 'cap_reached']
 

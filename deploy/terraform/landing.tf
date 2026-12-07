@@ -27,9 +27,10 @@ resource "aws_lightsail_instance" "landing" {
   }
 }
 
+# Lightsail names are shared by every kind of resource, so the IP has its own.
 resource "aws_lightsail_static_ip" "landing" {
   count = local.landing ? 1 : 0
-  name  = "${var.name}-landing"
+  name  = "${var.name}-landing-ip"
 }
 
 resource "aws_lightsail_static_ip_attachment" "landing" {

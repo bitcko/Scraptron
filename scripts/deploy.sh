@@ -6,7 +6,9 @@
 #   app      build the server image on the EC2 instance from the public repository's main, restart the main server
 #   demo     the same image, for the demo server on the same instance
 #   landing  wait until the landing page server (Lightsail) has rebuilt main; it checks every 2 minutes by itself
-#   all      all three
+#   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
+#            install line and self-update can hand it to workers like this one (the server is Linux)
+#   all      app, demo and landing
 #
 # Push to the public repository's main first: that is what gets deployed.
 # Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
@@ -16,8 +18,8 @@
 set -euo pipefail
 
 target=${1:-}
-case "$target" in app | demo | landing | all) ;; *)
-  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+case "$target" in app | demo | landing | workers | all) ;; *)
+  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
 esac
@@ -38,6 +40,13 @@ branch=${branch:-main}
 build=${BUILD:-server}
 
 say() { printf '\n== %s\n' "$*"; }
+
+# Registry logins go to a throwaway Docker config, not the macOS keychain (its helper can hang on a hidden
+# prompt). Docker Desktop's socket is named so the throwaway config still finds the engine.
+DOCKER_CONFIG=$(mktemp -d)
+echo '{}' >"$DOCKER_CONFIG/config.json"
+export DOCKER_CONFIG
+if [ -z "${DOCKER_HOST:-}" ] && [ -S "$HOME/.docker/run/docker.sock" ]; then export DOCKER_HOST="unix://$HOME/.docker/run/docker.sock"; fi
 
 # The commit the servers will build: the public repository's branch, as it is now.
 published=$(git ls-remote "$repo_url" "refs/heads/$branch" | cut -f1)
@@ -62,7 +71,11 @@ on_instance() {
 
 # BUILD=local: a clean copy of HEAD to build from (no build output, no local settings).
 ctx=""
-cleanup() { [ -n "$ctx" ] && rm -rf "$ctx"; return 0; }
+cleanup() {
+  [ -n "$ctx" ] && rm -rf "$ctx"
+  [ -n "${DOCKER_CONFIG:-}" ] && rm -rf "$DOCKER_CONFIG"
+  return 0
+}
 trap cleanup EXIT
 image=""
 build_here() {
@@ -128,7 +141,44 @@ deploy_landing() {
   return 1
 }
 
+# workers: the binary rides in a one-file image (FROM scratch, nothing to download) through the ECR repository
+# the instance can already pull from, and is copied into both servers' worker-binaries folders.
+deploy_workers() {
+  local os arch plat repo tag dir instance
+  os=$(uname -s)
+  arch=$(uname -m)
+  [ "$os" = Darwin ] && [ "$arch" = aarch64 ] && arch=arm64
+  plat="$os-$arch"
+  repo=$(out image_repository)
+  tag="$repo:worker-$plat-$(git rev-parse --short HEAD)"
+  say "Building scraptron for $plat"
+  cargo build --release --locked
+  dir=$(mktemp -d)
+  cp target/release/scraptron "$dir/scraptron-$plat"
+  printf 'FROM scratch\nCOPY scraptron-%s /scraptron-%s\nCMD ["/scraptron-%s"]\n' "$plat" "$plat" "$plat" >"$dir/Dockerfile"
+  aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
+  docker buildx build --platform linux/arm64 -t "$tag" --push "$dir"
+  rm -rf "$dir"
+  instance=$(out instance_id)
+  say "Putting scraptron-$plat on $instance"
+  on_instance "$instance" "set -euo pipefail
+aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${repo%%/*}' >/dev/null
+docker pull -q '$tag'
+c=\$(docker create '$tag')
+for d in /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries; do
+  mkdir -p \"\$d\"
+  docker cp \"\$c:/scraptron-$plat\" \"\$d/scraptron-$plat.new\"
+  chmod 755 \"\$d/scraptron-$plat.new\"
+  mv \"\$d/scraptron-$plat.new\" \"\$d/scraptron-$plat\"
+  chown -R 10001 \"\$d\"
+done
+docker rm \"\$c\" >/dev/null
+docker rmi -f '$tag' >/dev/null
+ls -la /srv/scraptron/scraptron/worker-binaries"
+}
+
 case "$target" in
+  workers) deploy_workers ;;
   app) deploy_server app ;;
   demo) deploy_server demo ;;
   landing) deploy_landing ;;

@@ -142,6 +142,7 @@ AWS_PROFILE=<your profile> scripts/deploy.sh app
 ```
 
 - `app` / `demo`: through Session Manager, the EC2 instance moves its checkout to `main`, builds the server image there (10 to 40 minutes on a t4g.small; skipped when that commit's image already exists), and restarts only that server and Caddy. `BUILD=local` builds the image on your machine and pushes it to ECR instead (needs Docker Hub to be reachable from your network).
+- `workers`: builds `scraptron` for this machine's platform (for example Darwin-arm64) and puts it in both servers' `worker-binaries`, so the install line and self-update can hand it to Macs like this one. It travels as a one-file image through the same ECR repository.
 - `landing`: the Lightsail instance checks `main` every 2 minutes and rebuilds the page by itself; the script waits until `https://<domain>/.well-known/landing-rev` shows the new commit.
 - Everything goes over HTTPS (no SSH), so it works on networks that block port 22.
 

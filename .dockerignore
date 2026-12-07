@@ -5,3 +5,8 @@ dist
 .env
 deploy/ec2/.env
 .git
+landing/node_modules
+landing/.next
+deploy/terraform/.terraform
+deploy/terraform/*.tfstate*
+deploy/terraform/*.tfvars

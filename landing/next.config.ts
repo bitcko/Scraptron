@@ -7,6 +7,8 @@ import type { NextConfig } from 'next'
  */
 const config: NextConfig = {
   poweredByHeader: false,
+  // The container image (landing/Dockerfile) runs the small standalone server.
+  ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
   // Board and Your tools are parts of How it works now; old links land on their section.
   async redirects() {
     return [

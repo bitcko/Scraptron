@@ -1,73 +1,85 @@
-# The landing page (landing/, Next.js rendered on the server) on a small Lightsail instance: Ubuntu, Node 22,
-# Caddy for HTTPS (landing_domain and www.), a static IP, and only 80 and 443 open (22 only for the Lightsail
-# browser console).
+# The landing page (landing/, Next.js rendered on the server) on a Lightsail container service. Deploys run
+# over HTTPS through the AWS API (scripts/deploy.sh landing): the image is built on your machine, pushed to
+# its own ECR repository, and the service pulls it with its ECR puller role. No server, no SSH.
+#
+# HTTPS for landing_domain and www.: a Lightsail certificate. Two steps: apply, add the `landing_cert_records`
+# output to DNS, wait until the certificate is issued, then set landing_attach_domains = true and apply again.
 
 locals {
   landing = var.landing_domain != ""
 }
 
-resource "aws_lightsail_instance" "landing" {
+resource "aws_ecr_repository" "landing" {
   count = local.landing ? 1 : 0
 
-  name              = "${var.name}-landing"
-  availability_zone = "${var.region}a"
-  blueprint_id      = "ubuntu_24_04"
-  bundle_id         = var.landing_bundle
-  user_data = templatefile("${path.module}/landing-data.sh.tftpl", {
-    domain        = var.landing_domain
-    repo_url      = var.repo_url
-    repo_ref      = var.repo_ref
-    contact_email = var.contact_email
+  name                 = "${var.name}-landing"
+  image_tag_mutability = "MUTABLE"
+  force_delete         = true
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "landing" {
+  count      = local.landing ? 1 : 0
+  repository = aws_ecr_repository.landing[0].name
+  policy = jsonencode({
+    rules = [{
+      rulePriority = 1
+      description  = "keep the newest 10"
+      selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = 10 }
+      action       = { type = "expire" }
+    }]
   })
+}
+
+resource "aws_lightsail_certificate" "landing" {
+  count = local.landing ? 1 : 0
+
+  name                      = "${var.name}-landing-cert"
+  domain_name               = var.landing_domain
+  subject_alternative_names = ["www.${var.landing_domain}"]
+}
+
+resource "aws_lightsail_container_service" "landing" {
+  count = local.landing ? 1 : 0
+
+  name        = "${var.name}-landing"
+  power       = var.landing_power
+  scale       = 1
+  is_disabled = false
+
+  private_registry_access {
+    ecr_image_puller_role {
+      is_active = true
+    }
+  }
+
+  dynamic "public_domain_names" {
+    for_each = var.landing_attach_domains ? [1] : []
+    content {
+      certificate {
+        certificate_name = aws_lightsail_certificate.landing[0].name
+        domain_names     = [var.landing_domain, "www.${var.landing_domain}"]
+      }
+    }
+  }
 
   tags = { Name = "${var.name}-landing" }
-
-  lifecycle {
-    ignore_changes = [user_data]
-  }
 }
 
-# Lightsail names are shared by every kind of resource, so the IP has its own.
-resource "aws_lightsail_static_ip" "landing" {
-  count = local.landing ? 1 : 0
-  name  = "${var.name}-landing-ip"
-}
-
-resource "aws_lightsail_static_ip_attachment" "landing" {
-  count          = local.landing ? 1 : 0
-  static_ip_name = aws_lightsail_static_ip.landing[0].name
-  instance_name  = aws_lightsail_instance.landing[0].name
-}
-
-resource "aws_lightsail_instance_public_ports" "landing" {
-  count         = local.landing ? 1 : 0
-  instance_name = aws_lightsail_instance.landing[0].name
-
-  port_info {
-    protocol   = "tcp"
-    from_port  = 80
-    to_port    = 80
-    cidrs      = ["0.0.0.0/0"]
-    ipv6_cidrs = ["::/0"]
-  }
-  port_info {
-    protocol   = "tcp"
-    from_port  = 443
-    to_port    = 443
-    cidrs      = ["0.0.0.0/0"]
-    ipv6_cidrs = ["::/0"]
-  }
-  port_info {
-    protocol          = "tcp"
-    from_port         = 22
-    to_port           = 22
-    cidrs             = []
-    ipv6_cidrs        = []
-    cidr_list_aliases = ["lightsail-connect"]
-  }
-
-  # scripts/deploy.sh opens 22 to its own address for a few minutes and closes it again.
-  lifecycle {
-    ignore_changes = [port_info]
-  }
+# Only the container service's puller role may read the landing images.
+resource "aws_ecr_repository_policy" "landing" {
+  count      = local.landing ? 1 : 0
+  repository = aws_ecr_repository.landing[0].name
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Sid       = "LightsailPull"
+      Effect    = "Allow"
+      Principal = { AWS = aws_lightsail_container_service.landing[0].private_registry_access[0].ecr_image_puller_role[0].principal_arn }
+      Action    = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    }]
+  })
 }

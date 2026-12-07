@@ -131,7 +131,7 @@ Use a git URL (`git@github.com:you/app.git` or `https://…`) for each project. 
 
 - **Email (Amazon SES):** set `SCRAPTRON_MAIL_FROM="Scraptron <no-reply@example.com>"` in `deploy/ec2/.env`. The domain must be a verified SES identity in your Region (with DKIM), and the instance role needs `ses:SendEmail` on it; the server reads the role's keys through IMDSv2 (hop limit 2). Reset links and invites then go by email. A new SES account can only mail verified addresses until you ask for production access.
 - **Demo server on the same instance:** add `COMPOSE_PROFILES=demo`, `SCRAPTRON_CADDYFILE=Caddyfile.demo`, `SCRAPTRON_DEMO_DOMAIN` and `SCRAPTRON_DEMO_DAYS` (7) to `.env`. It has its own database (`scraptron_demo`) and data folder (`/srv/scraptron/demo`), and its own setup code (`/srv/scraptron/demo/setup-code`). Visitors sign up at `/signup`; their accounts close and are deleted after the set days.
-- `deploy/terraform` does all of this with `demo_domain`, `mail_domain` and `landing_domain` (the landing page on Lightsail), and prints the DNS records to add.
+- `deploy/terraform` does all of this with `demo_domain`, `mail_domain` and `landing_domain` (the landing page on a Lightsail container service, with a Lightsail certificate: apply, add `landing_cert_records` to DNS, then `landing_attach_domains = true` and apply again), and prints the DNS records to add.
 
 ## Deploying from your machine
 
@@ -142,7 +142,8 @@ AWS_PROFILE=<your profile> scripts/deploy.sh all
 ```
 
 - `app` / `demo`: builds the server image here for `linux/arm64`, pushes it to the ECR repository Terraform made, then through Session Manager copies `deploy/ec2` (not `.env`) to the instance, pulls the image and restarts that server. The small instance never compiles anything.
-- `landing`: opens port 22 on the Lightsail instance to this machine's address only, sends the code over SSH (the Lightsail default key, `~/.ssh/LightsailDefaultKey-<region>.pem`), builds the landing page there, restarts it, and closes port 22 again.
+- `landing`: builds the landing page image here (`landing/Dockerfile`, linux/amd64), pushes it to its own ECR repository, and rolls it out on the Lightsail container service, which switches over once the new container answers.
+- Everything goes over HTTPS (no SSH), so it works on networks that block port 22.
 
 ## Updates, backups, logs
 

@@ -5,10 +5,11 @@
 #
 #   app      build the server image here (linux/arm64), push it to ECR, and restart the main server on EC2
 #   demo     the same image, for the demo server on the same instance
-#   landing  send this checkout's code to the Lightsail instance, build the landing page there, restart it
+#   landing  build the landing page image here, push it to ECR, and roll it out on the Lightsail container service
 #   all      all three
 #
 # What is deployed is this checkout's HEAD (uncommitted changes are left out, and the script says so).
+# Everything goes over HTTPS (AWS APIs, ECR, Session Manager): no SSH, so it works on networks that block port 22.
 # Settings come from `deploy/terraform` outputs; nothing secret is passed on a command line: the registry
 # password goes through stdin, and the servers keep their own .env.
 set -euo pipefail
@@ -50,16 +51,29 @@ on_instance() {
   [ "$status" = Success ] || { echo "Failed on the instance ($status)." >&2; return 1; }
 }
 
+# A clean copy of HEAD to build from (no build output, no local settings).
+ctx=""
+context() {
+  if [ -z "$ctx" ]; then
+    ctx=$(mktemp -d)
+    git archive HEAD | tar -x -C "$ctx"
+  fi
+}
+cleanup() { [ -n "$ctx" ] && rm -rf "$ctx"; return 0; }
+trap cleanup EXIT
+
+login() { aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${1%%/*}" >/dev/null; }
+
 image=""
 build_image() {
   [ -n "$image" ] && return
-  local repo registry
+  local repo
   repo=$(out image_repository)
-  registry=${repo%%/*}
   image="$repo:$rev"
+  context
   say "Building $image (linux/arm64)"
-  aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry" >/dev/null
-  git archive --format=tar HEAD | docker buildx build --platform linux/arm64 -t "$image" --push -
+  login "$repo"
+  docker buildx build --platform linux/arm64 -t "$image" --push "$ctx"
 }
 
 # app or demo: the instance gets this checkout's deploy/ec2 files (not .env), pulls the image, restarts.
@@ -85,38 +99,39 @@ dc='docker compose -f compose.yml --env-file .env'
 docker image prune -f >/dev/null"
 }
 
-# landing: this checkout's code over SSH; port 22 opens to this machine's address only while it runs.
+# landing: the image goes to its own ECR repository; the container service pulls it and switches over
+# once the new container answers its health check.
 deploy_landing() {
-  local name ip me key
-  name=$(out landing_instance)
-  ip=$(out landing_ip)
-  key=${LIGHTSAIL_KEY:-$HOME/.ssh/LightsailDefaultKey-$region.pem}
-  [ -f "$key" ] || { echo "No SSH key at $key (Lightsail → Account → SSH keys → download the default key for $region)." >&2; return 1; }
-  me=$(curl -fsS https://checkip.amazonaws.com | tr -d '[:space:]')
-  say "Opening SSH on $name to $me/32 for this deploy"
-  aws lightsail open-instance-public-ports --region "$region" --instance-name "$name" \
-    --port-info "fromPort=22,toPort=22,protocol=TCP,cidrs=$me/32" >/dev/null
-  # Closed again however this ends.
-  trap 'aws lightsail close-instance-public-ports --region "$region" --instance-name "$name" --port-info "fromPort=22,toPort=22,protocol=TCP,cidrs='"$me"'/32" >/dev/null && echo "SSH closed again."' EXIT
-  sleep 10
-  say "Building the landing page on $ip ($rev)"
-  git archive --format=tar.gz HEAD | ssh -i "$key" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "ubuntu@$ip" "set -euo pipefail
-command -v rsync >/dev/null || sudo apt-get install -y -qq rsync
-tmp=\$(mktemp -d); tar -xz -C \"\$tmp\"
-sudo rsync -a --delete --exclude /.git --exclude /landing/node_modules --exclude /landing/.next \"\$tmp\"/ /opt/scraptron/
-rm -rf \"\$tmp\"
-sudo chown -R landing /opt/scraptron
-cd /opt/scraptron/landing
-sudo -u landing npm ci --no-audit --no-fund --loglevel=error
-sudo -u landing env NEXT_TELEMETRY_DISABLED=1 npm run build
-sudo systemctl restart landing
-sleep 3; curl -fsS -o /dev/null -w 'landing answers %{http_code}\n' http://127.0.0.1:3000/"
+  local repo service limage site contact state
+  repo=$(out landing_repository)
+  service=$(out landing_service)
+  limage="$repo:$rev"
+  site=$(sed -n 's/^ *site_url *= *"\(.*\)".*/\1/p' deploy/terraform/terraform.tfvars 2>/dev/null | head -1)
+  contact=$(sed -n 's/^ *contact_email *= *"\(.*\)".*/\1/p' deploy/terraform/terraform.tfvars 2>/dev/null | head -1)
+  context
+  say "Building $limage (linux/amd64)"
+  login "$repo"
+  docker buildx build --platform linux/amd64 -f "$ctx/landing/Dockerfile" -t "$limage" --push "$ctx"
+  say "Rolling out on $service"
+  aws lightsail create-container-service-deployment --region "$region" --service-name "$service" \
+    --containers "$(python3 -c 'import json,sys; print(json.dumps({"landing": {"image": sys.argv[1], "ports": {"3000": "HTTP"}, "environment": {"SCRAPTRON_SITE_URL": sys.argv[2], "SCRAPTRON_CONTACT_EMAIL": sys.argv[3]}}}))' "$limage" "${site:-https://scraptron.com}" "$contact")" \
+    --public-endpoint '{"containerName":"landing","containerPort":3000,"healthCheck":{"path":"/","successCodes":"200-399"}}' >/dev/null
+  for _ in $(seq 1 90); do
+    sleep 10
+    state=$(aws lightsail get-container-services --region "$region" --service-name "$service" --query 'containerServices[0].[state,nextDeployment.state]' --output text)
+    case "$state" in "RUNNING"*None*) break ;; *FAILED*) echo "The new deployment failed: $state" >&2; return 1 ;; esac
+  done
+  aws lightsail get-container-services --region "$region" --service-name "$service" --query 'containerServices[0].[state,currentDeployment.version,currentDeployment.state,url]' --output text
 }
 
 case "$target" in
   app) deploy_server app ;;
   demo) deploy_server demo ;;
   landing) deploy_landing ;;
-  all) deploy_server app && deploy_server demo && deploy_landing ;;
+  all)
+    deploy_server app
+    deploy_server demo
+    deploy_landing
+    ;;
 esac
 say "Done: $target at $rev"

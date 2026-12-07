@@ -55,6 +55,33 @@ describe('Changes the manager asks for', () => {
     expect(screen.getByText(/lets this program run on your machines/)).toBeInTheDocument()
   })
 
+  it('archives a project only when approved, and says what stays', async () => {
+    const db = new LocalDb()
+    db.projects.push({ id: 'p1', name: 'Shop', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '' })
+    const project = db.projects[0]!
+    db.managerChanges.push(ManagerChangeSchema.parse({
+      id: 'c4', kind: 'archive_project', summary: `Archive the project ${project.name}`, payload: { project_id: project.id }, created_at: new Date().toISOString(),
+    }))
+    renderApp(<ManagerScreen />, { db })
+    const user = userEvent.setup()
+    expect(await screen.findByText(`Archive the project ${project.name}`, {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByText(/Its chats, tasks and history stay/)).toBeInTheDocument()
+    expect(project.status).not.toBe('archived')
+    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(await screen.findAllByText(`The project ${project.name} was archived.`)).toHaveLength(2)
+    expect(project.status).toBe('archived')
+  })
+
+  it('says a new repository was checked', async () => {
+    const db = new LocalDb()
+    db.managerChanges.push(ManagerChangeSchema.parse({
+      id: 'c5', kind: 'update_project', summary: 'Change the repository of Shop to git@github.com:me/shop.git (branch main)', payload: {}, created_at: new Date().toISOString(),
+    }))
+    renderApp(<ManagerScreen />, { db })
+    expect(await screen.findByText('Change the repository of Shop to git@github.com:me/shop.git (branch main)', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByText(/checked that the repository is there/)).toBeInTheDocument()
+  })
+
   it('says when nothing waits', async () => {
     renderApp(<ManagerScreen />, { db: new LocalDb() })
     expect(await screen.findByText('No plans waiting', {}, { timeout: 3000 })).toBeInTheDocument()

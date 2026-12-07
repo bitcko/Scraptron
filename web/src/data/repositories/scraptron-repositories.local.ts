@@ -1017,6 +1017,14 @@ export class LocalManagerRepository implements ManagerRepository {
       this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       c.result = `The agent ${a.name} was hired.`
     }
+    // Like the server for archiving: the project keeps its history and is marked archived.
+    if (approve && c.kind === 'archive_project') {
+      const p = this.db.projects.find((x) => x.id === c.payload.project_id)
+      if (p) {
+        p.status = 'archived'
+        c.result = `The project ${p.name} was archived.`
+      }
+    }
     c.status = approve ? 'approved' : 'rejected'
     c.decided_at = this.db.now()
     return ok(c)

@@ -6067,3 +6067,236 @@ async fn manager_writes_skills_and_gives_out_mcp_servers(db: PgPool) {
     assert_eq!(g["taken_from"], json!(["team Backend"]));
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity WHERE kind IN ('uses.given', 'uses.taken')").fetch_one(&db).await.unwrap(), 6);
 }
+
+/// The chats the server stopped and the turns it started, in one read of the worker's messages.
+fn stops_and_runs(rx: &mut UnboundedReceiver<ServerMsg>) -> (Vec<Uuid>, Vec<(Uuid, String)>) {
+    let (mut stopped, mut started) = (vec![], vec![]);
+    while let Ok(m) = rx.try_recv() {
+        match m {
+            ServerMsg::Stop { session_id, .. } => stopped.push(session_id),
+            ServerMsg::Run { session_id, prompt, .. } => started.push((session_id, prompt)),
+            _ => {}
+        }
+    }
+    (stopped, started)
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_retries_hands_over_and_cancels_tasks(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    w.agent(json!({"name": "omar"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager'").fetch_one(&w.db).await.unwrap();
+    let pm = w.session(mgr, w.owner, wid, "running").await;
+    let tool = |method: &'static str, path: &'static str, body: Option<Value>| w.pm(pm, method, path, body);
+
+    // propose_plan → the plan is found again by list_plans in a later chat.
+    let (s, p) = tool("POST", "/api/pm/plans", Some(json!({"project": "MyApp", "summary": "Login", "tasks": [{"title": "Login", "description": "Build the login", "agent": "sara"}]}))).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let plan = Uuid::parse_str(p["plan_id"].as_str().unwrap()).unwrap();
+    let (_, l) = tool("GET", "/api/pm/work/plans?status=proposed", None).await;
+    assert_eq!(l["plans"][0]["plan_id"], json!(plan), "{l}");
+    assert_eq!(l["plans"][0]["tasks"]["proposed"], 1);
+    assert_eq!(tool("GET", "/api/pm/work/plans?status=sleeping", None).await.0, StatusCode::BAD_REQUEST);
+    let t: Uuid = sqlx::query_scalar("SELECT id FROM tasks WHERE plan_id = $1").bind(plan).fetch_one(&w.db).await.unwrap();
+
+    // Approved, started, failed.
+    let (s, v) = decide(&w, plan, &[(t, true)]).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let first = runs(&mut rx).remove(0).0;
+    w.reports(wid, first, "running").await;
+    w.reports(wid, first, "failed").await;
+    w.task_becomes(t, "failed").await;
+    assert_eq!(tool("GET", "/api/pm/work/plans?status=failed", None).await.1["plans"][0]["plan_id"], json!(plan));
+
+    // retry_task: a new chat, linked to the old one, with the note in its brief.
+    let (s, e) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": "No such task"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, r) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": t.to_string(), "note": "Use the existing auth module"}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (second, brief, _) = runs(&mut rx).into_iter().next().unwrap_or_else(|| panic!("no new chat: {r}"));
+    assert_ne!(second, first);
+    assert!(brief.contains("Note from the manager: Use the existing auth module"), "{brief}");
+    let (_, g) = tool("GET", Box::leak(format!("/api/pm/plans/{plan}").into_boxed_str()), None).await;
+    assert_eq!(g["tasks"][0]["task_id"], json!(t));
+    assert_eq!(g["tasks"][0]["session_id"], json!(second));
+    assert_eq!(g["tasks"][0]["previous_sessions"], json!([first]));
+    assert_eq!(g["tasks"][0]["status"], "running");
+    assert_eq!(tool("GET", "/api/pm/work/plans?status=running", None).await.1["plans"][0]["plan_id"], json!(plan));
+    // Running: it can't be retried, and isn't handed over without force.
+    assert_eq!(tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": "login"}))).await.0, StatusCode::CONFLICT);
+    let (s, e) = tool("POST", "/api/pm/work/tasks/reassign", Some(json!({"task": "Login", "agent": "omar"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(err_text(&e).contains("force: true"), "{e}");
+    assert_eq!(w.task_status(t).await, "running");
+
+    // With force: Sara's chat stops and Omar starts, with the reason in his brief.
+    let (s, r) = tool("POST", "/api/pm/work/tasks/reassign", Some(json!({"task": "Login", "agent": "omar", "note": "Sara is on the payments work", "force": true}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["task"]["agent"], "omar");
+    let (stopped, started) = stops_and_runs(&mut rx);
+    assert!(stopped.contains(&second));
+    let (third, brief) = started.into_iter().next().unwrap_or_else(|| panic!("no new chat: {r}"));
+    assert!(brief.contains("Sara is on the payments work"), "{brief}");
+    assert_eq!(r["task"]["previous_sessions"], json!([first, second]));
+    let detail: Value = sqlx::query_scalar("SELECT detail FROM activity WHERE kind = 'task.reassigned'").fetch_one(&w.db).await.unwrap();
+    assert_eq!(detail["before"]["agent"], "sara");
+    assert_eq!(detail["after"]["agent"], "omar");
+    assert_eq!(detail["forced"], true);
+    // Handing it to the one who has it changes nothing.
+    let (_, same) = tool("POST", "/api/pm/work/tasks/reassign", Some(json!({"task": "Login", "agent": "omar"}))).await;
+    assert!(same["message"].as_str().unwrap().contains("already"), "{same}");
+
+    // cancel_task: a reason is needed; the running chat stops; the plan closes.
+    assert_eq!(tool("POST", "/api/pm/work/tasks/cancel", Some(json!({"task": "Login", "reason": " "}))).await.0, StatusCode::BAD_REQUEST);
+    let (s, c) = tool("POST", "/api/pm/work/tasks/cancel", Some(json!({"task": "Login", "reason": "The CEO dropped login for now"}))).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["task"]["status"], "cancelled");
+    assert!(stops(&mut rx).contains(&third));
+    w.reports(wid, third, "stopped").await;
+    assert_eq!(w.task_status(t).await, "rejected", "settling the stopped chat doesn't reopen it");
+    assert_eq!(tool("GET", "/api/pm/work/plans?status=rejected", None).await.1["plans"][0]["plan_id"], json!(plan));
+    let (_, again) = tool("POST", "/api/pm/work/tasks/cancel", Some(json!({"task": "Login", "reason": "x"}))).await;
+    assert!(again["message"].as_str().unwrap().contains("already cancelled"), "{again}");
+
+    // A cancelled task can be tried again; the plan opens again.
+    let (s, r) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": "Login"}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["task"]["status"], "running");
+    assert_eq!(r["task"]["previous_sessions"].as_array().unwrap().len(), 3);
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT status FROM plans WHERE id = $1").bind(plan).fetch_one(&w.db).await.unwrap(), "approved");
+    // One rejected by the CEO is closed for good.
+    let (p2, t2) = self::plan(&w, sara, &["Signup"]).await;
+    decide(&w, p2, &[(t2[0], false)]).await;
+    let (s, e) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": "Signup"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(err_text(&e).contains("rejected by the CEO"), "{e}");
+
+    // Someone else's task is not there for this manager.
+    let (bob, _) = w.person("bob", "member").await;
+    let theirs: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id) VALUES ('Secret', $1) RETURNING id").bind(bob).fetch_one(&w.db).await.unwrap();
+    let hidden: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status) VALUES ($1, 'Hidden', 'failed') RETURNING id").bind(theirs).fetch_one(&w.db).await.unwrap();
+    let (s, e) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": hidden.to_string()}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert_eq!(w.task_status(hidden).await, "failed");
+    // A viewer can't change its tasks.
+    w.member_of(theirs, w.owner, "viewer").await;
+    let (s, e) = tool("POST", "/api/pm/work/tasks/retry", Some(json!({"task": hidden.to_string()}))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_changes_archives_and_staffs_projects(db: PgPool) {
+    let (m, state) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    // A git repository on "this Mac", for the repository change.
+    let root = std::env::temp_dir().join(format!("scraptron-work-{}", uuid::Uuid::new_v4()));
+    let repo = root.join("shop");
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| assert!(std::process::Command::new("git").args(args).current_dir(&repo).output().unwrap().status.success());
+    git(&["init", "-q", "-b", "main"]);
+    git(&["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+    let wid: uuid::Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, is_local) VALUES ('This Mac', 'x', true) RETURNING id").fetch_one(&db).await.unwrap();
+    fake_worker(&state, wid);
+    Call::new("POST", "/api/agents").json(json!({"name": "sara"})).send(app).await;
+    Call::new("POST", "/api/projects").json(json!({"name": "Shop"})).send(app).await;
+    Call::new("POST", "/api/projects").json(json!({"name": "Web"})).send(app).await;
+    let (s, _) = m.post("/org/teams", json!({"name": "Backend"})).await;
+    assert_eq!(s, StatusCode::OK);
+
+    // Plain fields change at once, with the old and new values in Activity.
+    let (s, p) = m.call("PATCH", "/work/projects", Some(json!({"project": "shop", "description": "The store", "status": "paused"}))).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert_eq!((p["project"]["description"].as_str(), p["project"]["status"].as_str()), (Some("The store"), Some("paused")));
+    let detail: Value = sqlx::query_scalar("SELECT detail FROM activity WHERE kind = 'project.updated'").fetch_one(&db).await.unwrap();
+    assert_eq!(detail, json!({"before": {"description": ""}, "after": {"description": "The store"}}));
+    let (s, e) = m.call("PATCH", "/work/projects", Some(json!({"project": "S hop", "name": "X"}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Did you mean \"Shop\"?"), "{e}");
+    assert_eq!(m.call("PATCH", "/work/projects", Some(json!({"project": "Shop", "status": "archived"}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(m.call("PATCH", "/work/projects", Some(json!({"project": "Shop"}))).await.0, StatusCode::BAD_REQUEST);
+
+    // A repository that isn't there: nothing changes, not even the other fields.
+    let (s, e) = m.call("PATCH", "/work/projects", Some(json!({"project": "Shop", "name": "Store", "repo": root.join("nope").to_str().unwrap()}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(err_text(&e).contains("Nothing was changed"), "{e}");
+    // One that is: it waits for the CEO.
+    let (s, r) = m.call("PATCH", "/work/projects", Some(json!({"project": "Shop", "repo": repo.to_str().unwrap()}))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["repository_change"]["status"], "pending");
+    assert_eq!(r["project"]["repo"], "", "not before the CEO approves");
+    let (s, d) = m.decide(&r["repository_change"], true).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    let (now, branch): (String, String) = sqlx::query_as("SELECT repo_url, default_branch FROM projects WHERE name = 'Shop'").fetch_one(&db).await.unwrap();
+    assert_eq!((now.as_str(), branch.as_str()), (repo.to_str().unwrap(), "main"));
+
+    // add_to_project: agents and whole teams, all or nothing, again is fine.
+    let (s, e) = m.post("/work/projects/add", json!({"project": "Web", "agents": ["sara"], "teams": ["Frontend"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Nothing was changed"), "{e}");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM project_agents").fetch_one(&db).await.unwrap(), 0);
+    let (s, a) = m.post("/work/projects/add", json!({"project": "Web", "agents": ["sara"], "teams": ["backend"]})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["added"], json!(["sara", "team Backend"]));
+    assert_eq!((a["project"]["agents"].clone(), a["project"]["teams"].clone()), (json!(["sara"]), json!(["Backend"])));
+    assert_eq!(m.post("/work/projects/add", json!({"project": "Web", "agents": ["sara"]})).await.1["already_there"], json!(["sara"]));
+    let (s, r) = m.post("/work/projects/remove", json!({"project": "Web", "teams": ["Backend"]})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["removed"], json!(["team Backend"]));
+    assert_eq!(r["project"]["agents"], json!(["sara"]), "sara herself stays");
+
+    // create_task: a plan of one that waits; an unknown agent or task to wait for creates nothing.
+    let plans = || async { sqlx::query_scalar::<_, i64>("SELECT count(*) FROM plans").fetch_one(&db).await.unwrap() };
+    let (s, e) = m.post("/work/tasks", json!({"project": "Web", "title": "Header", "description": "Build the header", "agent": "nobody"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, e) = m.post("/work/tasks", json!({"project": "Web", "title": "Header", "description": "Build the header", "agent": "sara", "after": ["not-a-task"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert_eq!(plans().await, 0);
+    let (s, t) = m.post("/work/tasks", json!({"project": "Web", "title": "Header", "description": "Build the header", "agent": "sara"})).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["task"]["status"], "proposed");
+    let first = t["task"]["id"].as_str().unwrap().to_string();
+    let (s, t2) = m.post("/work/tasks", json!({"project": "Web", "title": "Footer", "description": "Build the footer", "agent": "sara", "after": [first]})).await;
+    assert_eq!(s, StatusCode::OK, "{t2}");
+    assert_eq!(t2["task"]["depends_on"], json!([first]));
+
+    // A running task keeps its agent on the project.
+    sqlx::query("UPDATE tasks SET status = 'running' WHERE title = 'Header'").execute(&db).await.unwrap();
+    let (s, e) = m.post("/work/projects/remove", json!({"project": "Web", "agents": ["sara"]})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(err_text(&e).contains("sara is running task Header"), "{e}");
+    // ...and the project from being archived.
+    assert_eq!(m.post("/work/projects/archive", json!({"project": "Web"})).await.0, StatusCode::CONFLICT);
+
+    // archive_project waits for the CEO; then the project leaves get_company and takes no new work.
+    let (s, a) = m.post("/work/projects/archive", json!({"project": "Shop"})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    let company = || async { m.call("GET", "/company", None).await.1["projects"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_string()).collect::<Vec<_>>() };
+    assert_eq!(company().await, ["Shop", "Web"], "nothing changes before the CEO approves");
+    m.decide(&a, true).await;
+    assert_eq!(company().await, ["Web"]);
+    let (_, all) = m.call("GET", "/company?include_archived=true", None).await;
+    assert_eq!(all["projects"][0]["name"], "Shop");
+    assert_eq!(all["projects"][0]["can_plan"], false);
+    let (s, e) = m.post("/plans", json!({"project": "Shop", "summary": "x", "tasks": [{"title": "x", "agent": "sara"}]})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(err_text(&e).contains("archived"), "{e}");
+    assert_eq!(m.post("/work/tasks", json!({"project": "Shop", "title": "x", "description": "y", "agent": "sara"})).await.0, StatusCode::CONFLICT);
+    let (_, again) = m.post("/work/projects/archive", json!({"project": "Shop"})).await;
+    assert!(again["message"].as_str().unwrap().contains("already archived"), "{again}");
+    // Brought back at once by setting it active.
+    let (s, b) = m.call("PATCH", "/work/projects", Some(json!({"project": "Shop", "status": "active"}))).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(company().await, ["Shop", "Web"]);
+
+    // Another person's project isn't there; one where this person is only a viewer can't be changed.
+    let other: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('o@x', 'O', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let theirs: uuid::Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id) VALUES ('Theirs', $1) RETURNING id").bind(other).fetch_one(&db).await.unwrap();
+    assert_eq!(m.call("PATCH", "/work/projects", Some(json!({"project": "Theirs", "name": "Mine"}))).await.0, StatusCode::BAD_REQUEST);
+    let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'viewer')").bind(theirs).bind(owner).execute(&db).await.unwrap();
+    let (s, e) = m.call("PATCH", "/work/projects", Some(json!({"project": "Theirs", "name": "Mine"}))).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+    assert_eq!(m.post("/work/projects/archive", json!({"project": "Theirs"})).await.0, StatusCode::FORBIDDEN);
+}

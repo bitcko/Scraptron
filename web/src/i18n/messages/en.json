@@ -954,6 +954,8 @@
     "changeRejected": "Change rejected. Nothing was changed.",
     "changesHistory": "Earlier changes",
     "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
+    "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
+    "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
     "settings": "Settings"
   },
   "Roles": {

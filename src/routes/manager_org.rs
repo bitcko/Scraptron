@@ -88,7 +88,7 @@ fn squash(s: &str) -> String {
 }
 
 /// "No team called "Dev Ops" — did you mean DevOps?", or the names there are.
-fn unknown(what: &str, text: &str, names: &[String]) -> String {
+pub(super) fn unknown(what: &str, text: &str, names: &[String]) -> String {
     let close: Vec<&String> = names.iter().filter(|n| squash(n) == squash(text) || (squash(text).len() >= 4 && squash(n).contains(&squash(text)))).collect();
     if let Some(n) = close.first() {
         return format!("No {what} called {text:?}. Did you mean {n:?}?");
@@ -101,7 +101,7 @@ fn unknown(what: &str, text: &str, names: &[String]) -> String {
 }
 
 /// The names of these rows, for the messages above.
-async fn names_of(db: &sqlx::PgPool, table: &str, ids: &[Uuid]) -> ApiResult<Vec<String>> {
+pub(super) async fn names_of(db: &sqlx::PgPool, table: &str, ids: &[Uuid]) -> ApiResult<Vec<String>> {
     let sql = match table {
         "agents" => "SELECT name FROM agents WHERE id = ANY($1) AND kind = 'agent' ORDER BY lower(name)",
         "teams" => "SELECT name FROM teams WHERE id = ANY($1) ORDER BY lower(name)",
@@ -111,7 +111,7 @@ async fn names_of(db: &sqlx::PgPool, table: &str, ids: &[Uuid]) -> ApiResult<Vec
 }
 
 /// A team the person may change (their own), by name or id.
-async fn own_team(s: &AppState, actor: &Actor, text: &str) -> ApiResult<Uuid> {
+pub(super) async fn own_team(s: &AppState, actor: &Actor, text: &str) -> ApiResult<Uuid> {
     let visible = access::visible_teams(&s.db, actor).await?;
     let Some(id) = teams::named_team(&s.db, text, &visible, actor.id).await? else {
         return Err(AppError::bad(unknown("team", text.trim(), &names_of(&s.db, "teams", &visible).await?)));
@@ -124,7 +124,7 @@ async fn own_team(s: &AppState, actor: &Actor, text: &str) -> ApiResult<Uuid> {
 }
 
 /// Agents by name (or id), all or nothing: the error names every one that wasn't found.
-async fn agents_named(s: &AppState, actor: &Actor, texts: &[String]) -> ApiResult<Vec<(Uuid, String)>> {
+pub(super) async fn agents_named(s: &AppState, actor: &Actor, texts: &[String]) -> ApiResult<Vec<(Uuid, String)>> {
     let texts: Vec<&str> = texts.iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect();
     if texts.is_empty() {
         return Err(AppError::bad("Name at least one agent (`agents`)."));
@@ -154,7 +154,7 @@ async fn agents_named(s: &AppState, actor: &Actor, texts: &[String]) -> ApiResul
 }
 
 /// A project the person manages, by name or id.
-async fn managed_project(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+pub(super) async fn managed_project(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
     let visible = access::visible_projects(&s.db, actor).await?;
     let Some(id) = projects::named_project(&s.db, text, &visible).await? else {
         return Err(AppError::bad(unknown("project", text.trim(), &names_of(&s.db, "projects", &visible).await?)));
@@ -469,17 +469,7 @@ async fn unassign(State(s): State<AppState>, Extension(pm): Extension<PmSession>
     let found = agents_named(&s, &actor, &b.agents).await?;
     if let Some((p, pname)) = &project {
         let ids: Vec<Uuid> = found.iter().map(|f| f.0).collect();
-        let running: Vec<String> = sqlx::query_scalar(
-            "SELECT format('%s is running task %s', a.name, t.title) FROM tasks t JOIN agents a ON a.id = t.assignee_id
-             WHERE t.project_id = $1 AND t.assignee_id = ANY($2) AND t.status = 'running' ORDER BY a.name",
-        )
-        .bind(p)
-        .bind(&ids)
-        .fetch_all(&s.db)
-        .await?;
-        if !running.is_empty() {
-            return Err(AppError::Conflict(format!("Nothing was changed: {} on {pname}. Wait until it finishes, or stop it first.", running.join("; "))));
-        }
+        not_running_on(&s.db, *p, pname, &ids).await?;
     }
     let (mut removed, mut not_there) = (vec![], vec![]);
     let mut tx = s.db.begin().await?;
@@ -495,6 +485,25 @@ async fn unassign(State(s): State<AppState>, Extension(pm): Extension<PmSession>
     }
     tx.commit().await?;
     result(&s, team, project, removed, not_there, "removed", "were_not_there").await
+}
+
+/// Refuses to take agents off a project while one of them runs a task there, and names the tasks.
+pub(super) async fn not_running_on(db: &sqlx::PgPool, project: Uuid, name: &str, agents: &[Uuid]) -> ApiResult<()> {
+    let running: Vec<String> = sqlx::query_scalar(
+        "SELECT format('%s is running task %s', a.name, t.title) FROM tasks t JOIN agents a ON a.id = t.assignee_id
+         WHERE t.project_id = $1 AND t.assignee_id = ANY($2) AND t.status = 'running' ORDER BY a.name",
+    )
+    .bind(project)
+    .bind(agents)
+    .fetch_all(db)
+    .await?;
+    if !running.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "Nothing was changed: {} on {name}. Wait until it finishes, stop it with cancel_task, or hand it over with reassign_task first.",
+            running.join("; ")
+        )));
+    }
+    Ok(())
 }
 
 /// What an assignment left: the team and the project's agents as they are now.
@@ -764,7 +773,7 @@ struct Change {
 const CHANGE_SELECT: &str = "SELECT id, kind, summary, payload, status, result, created_at, decided_at FROM manager_changes";
 
 /// Saves a change for its person to approve, and tells them.
-async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind: &str, summary: String, payload: Value) -> ApiResult<Json<Value>> {
+pub(super) async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind: &str, summary: String, payload: Value) -> ApiResult<Json<Value>> {
     let id: Uuid = sqlx::query_scalar("INSERT INTO manager_changes (user_id, pm_session_id, kind, summary, payload) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(actor.id)
         .bind(pm_session)
@@ -888,6 +897,14 @@ async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<
             let name = mcp_servers::check_new(&input)?;
             mcp_servers::create_server(s, actor, mcp_servers::Input { secrets: None, ..input }).await?;
             Ok(format!("The MCP server {name} was added. It has no keys yet: add any it needs on the MCP servers page, then give it to agents with link_mcp_server."))
+        }
+        "archive_project" => super::manager_work::apply_archive(s, actor, id_of("project_id")?).await,
+        "update_project" => {
+            let (repo, branch) = (p["repo"].as_str().unwrap_or_default(), p["branch"].as_str().unwrap_or_default());
+            if repo.is_empty() || branch.is_empty() {
+                return Err(AppError::bad("This change is damaged; reject it."));
+            }
+            super::manager_work::apply_repo(s, actor, id_of("project_id")?, repo, branch).await
         }
         _ => Err(AppError::bad("This change is damaged; reject it.")),
     }

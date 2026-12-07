@@ -155,6 +155,7 @@ function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy
           {hire.description && <div><dt className="inline font-medium">{t('hireWhen')}: </dt><dd className="inline text-muted">{hire.description}</dd></div>}
         </dl>
       )}
+      {change.kind === 'create_mcp_server' && <p className="mt-2 text-[12.5px] text-muted">{t('mcpServerNote')}</p>}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={() => onDecide(false)}><X size={15} /> {t('rejectChange')}</Button>
         <Button variant="primary" disabled={busy} onClick={() => onDecide(true)}><Check size={15} /> {t('approveChange')}</Button>

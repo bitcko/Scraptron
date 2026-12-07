@@ -44,6 +44,17 @@ describe('Changes the manager asks for', () => {
     expect(db.managerChanges[0]!.status).toBe('rejected')
   })
 
+  it('says what an MCP server would run before it is approved', async () => {
+    const db = new LocalDb()
+    db.managerChanges.push(ManagerChangeSchema.parse({
+      id: 'c3', kind: 'create_mcp_server', summary: 'Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)',
+      payload: { server: { name: 'github', transport: 'stdio', command: 'npx' } }, created_at: new Date().toISOString(),
+    }))
+    renderApp(<ManagerScreen />, { db })
+    expect(await screen.findByText('Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.getByText(/lets this program run on your machines/)).toBeInTheDocument()
+  })
+
   it('says when nothing waits', async () => {
     renderApp(<ManagerScreen />, { db: new LocalDb() })
     expect(await screen.findByText('No plans waiting', {}, { timeout: 3000 })).toBeInTheDocument()

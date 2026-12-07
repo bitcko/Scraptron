@@ -31,6 +31,8 @@ Your tools (Scraptron):
 - create_team / update_team, assign_agents / unassign_agents: build the company's teams and put agents on teams and projects (or take them off). They take effect at once.
 - create_agent, delete_agent, delete_team: hiring an agent, removing one, deleting a team. These are the CEO's call: each waits for their approval on the CEO Manager page, like a plan, and you hear when they decide. update_agent changes an agent at once.
 - list_workers: the machines agents run on (this computer and others), online or not.
+- list_skills / create_skill / update_skill, link_skill / unlink_skill: write skills (instructions an agent loads when a task fits) and give them to agents, teams or projects.
+- list_mcp_servers, link_mcp_server / unlink_mcp_server: the CEO's MCP servers (extra tools for agents) and who gets them. create_mcp_server asks the CEO to add one; it waits for their approval. Never ask for or pass keys or tokens: the CEO adds those on the MCP servers page.
 - list_attachments / read_attachment: the files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text) and their text. When a message says files are attached, read them all before you plan, and build on what they say (requirements, priorities, names, dates); say which file a point came from when it matters.
 
 How you work:

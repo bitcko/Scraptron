@@ -424,7 +424,7 @@ fn pm_request(cfg: &McpConfig, method: &str, path: &str, body: Option<Value>) ->
     }
 }
 
-fn tools() -> Value {
+fn base_tools() -> Value {
     json!([
         {
             "name": "get_company",
@@ -521,7 +521,13 @@ fn tools() -> Value {
                 "required": ["agent", "project", "message"],
                 "additionalProperties": false
             }
-        },
+        }
+    ])
+}
+
+/// The manager's tools for the company's structure, skills and MCP servers (`routes/manager_org.rs`).
+fn org_tools() -> Value {
+    json!([
         {
             "name": "create_team",
             "description": "Create a team in the CEO's company, optionally with agents on it right away. Team names are unique among the CEO's teams. Returns the team with its agents.",
@@ -640,8 +646,131 @@ fn tools() -> Value {
             "name": "list_workers",
             "description": "The machines agents can run on: name, whether it is this computer, online now, last seen, which tools it has. Use a name from here as create_project's worker.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "list_skills",
+            "description": "The CEO's skills (instructions agents load when a task fits): name, when to use it, version, and which agents, teams and projects have it.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "create_skill",
+            "description": "Write a skill: a named set of instructions an agent loads when its description fits the task (e.g. release-steps, code-review-checklist). Then give it with link_skill.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Lowercase letters, digits and dashes, e.g. release-steps." },
+                    "description": { "type": "string", "description": "When an agent should use it: this is how the agent decides." },
+                    "body": { "type": "string", "description": "The instructions themselves, in Markdown." },
+                    "files": { "type": "object", "additionalProperties": { "type": "string" }, "description": "Other text files of the skill, relative path to content (optional)." }
+                },
+                "required": ["name", "description", "body"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "update_skill",
+            "description": "Change a skill's name, description or instructions. Chats that start from now on get the new version.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "skill": { "type": "string", "description": "Skill name (from list_skills) or id." },
+                    "name": { "type": "string" },
+                    "description": { "type": "string" },
+                    "body": { "type": "string" }
+                },
+                "required": ["skill"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "link_skill",
+            "description": "Give a skill to agents, teams or projects. It goes with the CEO's own chats there, from their next chat on.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "skill": { "type": "string", "description": "Skill name or id." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names: every agent on the team gets it (optional)." },
+                    "projects": { "type": "array", "items": { "type": "string" }, "description": "Project names: every chat on the project gets it (optional)." }
+                },
+                "required": ["skill"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "unlink_skill",
+            "description": "Take a skill back from agents, teams or projects. The skill itself stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "skill": { "type": "string" },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names: every agent on the team gets it (optional)." },
+                    "projects": { "type": "array", "items": { "type": "string" }, "description": "Project names: every chat on the project gets it (optional)." }
+                },
+                "required": ["skill"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "list_mcp_servers",
+            "description": "The CEO's MCP servers (extra tools for agents): what each runs or where it is, the names of its keys (never their values), and which agents, teams and projects have it.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "create_mcp_server",
+            "description": "Ask the CEO to add an MCP server: a program run on their machines (stdio: command and args) or an address (http: url). It waits for their approval on the CEO Manager page. Never put keys or tokens here: the CEO adds them on the MCP servers page.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "name": { "type": "string", "description": "Short name, e.g. github." },
+                    "transport": { "type": "string", "enum": ["stdio", "http"], "description": "stdio (a program) or http (an address). Default: http when url is given, else stdio." },
+                    "command": { "type": "string", "description": "For stdio: the program, e.g. npx." },
+                    "args": { "type": "array", "items": { "type": "string" }, "description": "For stdio: its arguments, e.g. [\"-y\", \"@modelcontextprotocol/server-github\"]." },
+                    "url": { "type": "string", "description": "For http: the server's address." },
+                    "notes": { "type": "string", "description": "What it is for, and which keys it needs (optional)." }
+                },
+                "required": ["name"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "link_mcp_server",
+            "description": "Give an MCP server to agents, teams or projects. It goes with the CEO's own chats there, from their next chat on.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "server": { "type": "string", "description": "Server name (from list_mcp_servers) or id." },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names: every agent on the team gets it (optional)." },
+                    "projects": { "type": "array", "items": { "type": "string" }, "description": "Project names: every chat on the project gets it (optional)." }
+                },
+                "required": ["server"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "unlink_mcp_server",
+            "description": "Take an MCP server back from agents, teams or projects. The server itself stays.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "server": { "type": "string" },
+                    "agents": { "type": "array", "items": { "type": "string" }, "description": "Agent names (optional)." },
+                    "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names: every agent on the team gets it (optional)." },
+                    "projects": { "type": "array", "items": { "type": "string" }, "description": "Project names: every chat on the project gets it (optional)." }
+                },
+                "required": ["server"],
+                "additionalProperties": false
+            }
         }
     ])
+}
+
+fn tools() -> Value {
+    let mut t = base_tools();
+    t.as_array_mut().unwrap().extend(org_tools().as_array().unwrap().iter().cloned());
+    t
 }
 
 /// Checks that a tool got these fields as text. A model sometimes guesses a field's name (`question` for
@@ -743,6 +872,19 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
             pm_request(cfg, "POST", path, Some(pick(&["agents", "team", "project"])))
         }
         "list_workers" => pm_request(cfg, "GET", "/org/workers", None),
+        "list_skills" => pm_request(cfg, "GET", "/org/skills", None),
+        "create_skill" => need_text(name, args, &["name", "description", "body"]).and_then(|_| pm_request(cfg, "POST", "/org/skills", Some(pick(&["name", "description", "body", "files"])))),
+        "update_skill" => need_text(name, args, &["skill"]).and_then(|_| pm_request(cfg, "PATCH", "/org/skills", Some(pick(&["skill", "name", "description", "body"])))),
+        "link_skill" | "unlink_skill" => {
+            let path = if name == "link_skill" { "/org/skills/link" } else { "/org/skills/unlink" };
+            need_text(name, args, &["skill"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["skill", "agents", "teams", "projects"]))))
+        }
+        "list_mcp_servers" => pm_request(cfg, "GET", "/org/mcp-servers", None),
+        "create_mcp_server" => need_text(name, args, &["name"]).and_then(|_| pm_request(cfg, "POST", "/org/mcp-servers", Some(pick(&["name", "transport", "command", "args", "url", "notes"])))),
+        "link_mcp_server" | "unlink_mcp_server" => {
+            let path = if name == "link_mcp_server" { "/org/mcp-servers/link" } else { "/org/mcp-servers/unlink" };
+            need_text(name, args, &["server"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["server", "agents", "teams", "projects"]))))
+        }
         _ => return None,
     })
 }
@@ -889,7 +1031,10 @@ mod tool_lists {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");
         }
         // The company's structure is the manager's to run (with the CEO's approval for the big changes).
-        let org = ["create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers"];
+        let org = [
+            "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
+            "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
+        ];
         for t in org {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");
             let def = tools().as_array().unwrap().iter().find(|d| d["name"] == t).cloned().unwrap();

@@ -5991,3 +5991,79 @@ async fn manager_sets_up_six_teams(db: PgPool) {
     assert_eq!(listed.len(), 6, "{company}");
     assert!(listed.iter().all(|t| t["agents"] == json!(["tech-lead"])), "{company}");
 }
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_writes_skills_and_gives_out_mcp_servers(db: PgPool) {
+    let (m, _) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    Call::new("POST", "/api/agents").json(json!({"name": "backend-dev", "display_name": "Sara"})).send(app).await;
+    Call::new("POST", "/api/projects").json(json!({"name": "Shop"})).send(app).await;
+    m.post("/org/teams", json!({"name": "Backend", "agents": ["sara"]})).await;
+
+    // A skill: written at once, checked as on the Skills page.
+    assert_eq!(m.post("/org/skills", json!({"name": "Release Steps", "description": "x", "body": "y"})).await.0, StatusCode::BAD_REQUEST);
+    let (s, k) = m.post("/org/skills", json!({"name": "release-steps", "description": "Use when tagging a release.", "body": "1. Tag\n2. Push", "files": {"checklist.md": "- tests"}})).await;
+    assert_eq!(s, StatusCode::OK, "{k}");
+    assert_eq!(k["skill"]["version"], 1);
+    assert_eq!(m.post("/org/skills", json!({"name": "release-steps", "description": "Again.", "body": "z"})).await.0, StatusCode::CONFLICT);
+    let (s, k) = m.call("PATCH", "/org/skills", Some(json!({"skill": "Release-Steps", "body": "1. Tag\n2. Push\n3. Announce"}))).await;
+    assert_eq!(s, StatusCode::OK, "{k}");
+    assert_eq!(k["skill"]["version"], 2);
+
+    // Given to an agent, a team and a project at once; again says it was there; one unknown name changes nothing.
+    let (s, g) = m.post("/org/skills/link", json!({"skill": "release-steps", "agents": ["sara"], "teams": ["backend"], "projects": ["shop"]})).await;
+    assert_eq!(s, StatusCode::OK, "{g}");
+    assert_eq!(g["given_to"].as_array().unwrap().len(), 3, "{g}");
+    assert_eq!(g["skill"]["agents"], json!(["backend-dev"]));
+    assert_eq!(g["skill"]["teams"], json!(["Backend"]));
+    let (_, g) = m.post("/org/skills/link", json!({"skill": "release-steps", "agents": ["sara"]})).await;
+    assert_eq!(g["already_had_it"], json!(["agent backend-dev"]));
+    let (s, e) = m.post("/org/skills/unlink", json!({"skill": "release-steps", "agents": ["sara"], "projects": ["nowhere"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(err_text(&e).contains("Nothing was changed"), "{e}");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM agent_skills").fetch_one(&db).await.unwrap(), 1);
+    let (_, g) = m.post("/org/skills/unlink", json!({"skill": "release-steps", "agents": ["sara"]})).await;
+    assert_eq!(g["taken_from"], json!(["agent backend-dev"]));
+    assert_eq!(m.post("/org/skills/link", json!({"skill": "release-steps"})).await.0, StatusCode::BAD_REQUEST, "nobody named");
+    // Another person's skill isn't found by its name or id.
+    let bob: uuid::Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('bob@x', 'Bob', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let bobs: uuid::Uuid = sqlx::query_scalar("INSERT INTO skills (owner_id, name, description) VALUES ($1, 'secret-sauce', 'x') RETURNING id").bind(bob).fetch_one(&db).await.unwrap();
+    assert_eq!(m.post("/org/skills/link", json!({"skill": bobs.to_string(), "agents": ["sara"]})).await.0, StatusCode::BAD_REQUEST);
+    let (_, list) = m.call("GET", "/org/skills", None).await;
+    assert_eq!(list["skills"].as_array().unwrap().len(), 1, "only their own: {list}");
+
+    // An MCP server runs a program on the CEO's machines: it waits for approval, and takes no keys.
+    let (s, e) = m.post("/org/mcp-servers", json!({"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "secrets": {"GITHUB_TOKEN": "x"}})).await;
+    assert!(s.is_client_error(), "keys never come through the chat: {s} {e}");
+    assert_eq!(m.post("/org/mcp-servers", json!({"name": "bad", "command": "--rm"})).await.0, StatusCode::BAD_REQUEST);
+    let (s, c) = m.post("/org/mcp-servers", json!({"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"], "notes": "Needs GITHUB_TOKEN"})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["summary"], "Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)");
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM mcp_servers WHERE name = 'github')").fetch_one(&db).await.unwrap());
+    assert_eq!(m.post("/org/mcp-servers/link", json!({"server": "github", "agents": ["sara"]})).await.0, StatusCode::BAD_REQUEST, "not there until approved");
+    let (s, d) = m.decide(&c, true).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert!(d["result"].as_str().unwrap().contains("no keys yet"), "{d}");
+    let (_, list) = m.call("GET", "/org/mcp-servers", None).await;
+    assert_eq!(list["mcp_servers"][0]["command"], "npx");
+    assert_eq!(list["mcp_servers"][0]["keys"], json!([]));
+    // The CEO adds the key in the app; the manager sees its name, never its value.
+    let sid: String = list["mcp_servers"][0]["id"].as_str().unwrap().to_string();
+    Call::new("PATCH", &format!("/api/mcp-servers/{sid}")).json(json!({"secrets": {"GITHUB_TOKEN": "ghp_secret_value"}})).send(app).await;
+    let (_, list) = m.call("GET", "/org/mcp-servers", None).await;
+    assert_eq!(list["mcp_servers"][0]["keys"], json!(["GITHUB_TOKEN"]));
+    assert!(!list.to_string().contains("ghp_secret_value"));
+    // Given to a team: its agents' chats get it (as their person's).
+    let (s, g) = m.post("/org/mcp-servers/link", json!({"server": "GitHub", "teams": ["Backend"]})).await;
+    assert_eq!(s, StatusCode::OK, "{g}");
+    assert_eq!(g["mcp_server"]["teams"], json!(["Backend"]));
+    let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    let sara: uuid::Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE name = 'backend-dev'").fetch_one(&db).await.unwrap();
+    let state = AppState { db: db.clone(), security: m.security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+    let specs = scraptron::routes::mcp_servers::for_chat(&state, sara, None, Some(owner)).await.unwrap();
+    assert_eq!(specs.len(), 1);
+    assert_eq!(specs[0].name, "github");
+    let (_, g) = m.post("/org/mcp-servers/unlink", json!({"server": "github", "teams": ["Backend"]})).await;
+    assert_eq!(g["taken_from"], json!(["team Backend"]));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM activity WHERE kind IN ('uses.given', 'uses.taken')").fetch_one(&db).await.unwrap(), 6);
+}

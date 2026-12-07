@@ -18,7 +18,7 @@ use sqlx::FromRow;
 use uuid::Uuid;
 
 use super::manager::pm_actor;
-use super::{agents, projects, teams};
+use super::{agents, mcp_servers, projects, skills, teams};
 use crate::access::{self, Actor, Role};
 use crate::auth::PmSession;
 use crate::error::{ApiResult, AppError};
@@ -38,6 +38,12 @@ pub fn pm() -> Router<AppState> {
         .route("/org/assign", post(assign))
         .route("/org/unassign", post(unassign))
         .route("/org/workers", get(list_workers))
+        .route("/org/skills", get(list_skills).post(create_skill).patch(update_skill))
+        .route("/org/skills/link", post(link_skill))
+        .route("/org/skills/unlink", post(unlink_skill))
+        .route("/org/mcp-servers", get(list_servers).post(create_server))
+        .route("/org/mcp-servers/link", post(link_server))
+        .route("/org/mcp-servers/unlink", post(unlink_server))
 }
 
 /// The CEO's side: the changes waiting for them, and their decision.
@@ -517,6 +523,230 @@ async fn list_workers(State(s): State<AppState>, Extension(pm): Extension<PmSess
     Ok(Json(json!({ "workers": super::workers::summaries(&s, &actor).await? })))
 }
 
+// ---------- skills and MCP servers ----------
+
+async fn list_skills(State(s): State<AppState>, Extension(pm): Extension<PmSession>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    Ok(Json(json!({ "skills": skills::summaries(&s.db, &actor).await? })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewSkill {
+    name: String,
+    description: String,
+    #[serde(default)]
+    body: String,
+    /// Other files of the skill (relative path → text), e.g. a checklist or a script it refers to.
+    #[serde(default)]
+    files: std::collections::BTreeMap<String, String>,
+}
+
+async fn skill_json(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Value> {
+    let all = skills::summaries(&s.db, actor).await?;
+    all.into_iter().find(|k| k["id"] == json!(id)).ok_or_else(|| AppError::not_found("Skill"))
+}
+
+async fn create_skill(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewSkill>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let id = skills::create_skill(&s.db, &actor, &b.name, &b.description, &b.body, b.files).await?;
+    Ok(Json(json!({ "skill": skill_json(&s, &actor, id).await?, "message": "Skill written. Give it to agents, teams or projects with link_skill." })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkillChange {
+    skill: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    description: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+}
+
+/// One of the person's own skills, by name or id.
+async fn own_skill(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+    match skills::named_skill(&s.db, actor, text).await? {
+        Some(k) => Ok(k),
+        None => {
+            let names: Vec<String> = skills::summaries(&s.db, actor).await?.iter().filter_map(|k| k["name"].as_str().map(String::from)).collect();
+            Err(AppError::bad(unknown("skill", text.trim(), &names)))
+        }
+    }
+}
+
+async fn update_skill(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<SkillChange>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    if b.name.is_none() && b.description.is_none() && b.body.is_none() {
+        return Err(AppError::bad("Give a new name, description or body."));
+    }
+    let (id, _) = own_skill(&s, &actor, &b.skill).await?;
+    skills::update_skill(&s.db, &actor, id, b.name, b.description, b.body, None).await?;
+    Ok(Json(json!({ "skill": skill_json(&s, &actor, id).await?, "message": "Skill changed. Chats that start from now on get the new version." })))
+}
+
+async fn list_servers(State(s): State<AppState>, Extension(pm): Extension<PmSession>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    Ok(Json(json!({ "mcp_servers": mcp_servers::summaries(&s.db, &actor).await? })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewServer {
+    name: String,
+    /// `stdio` (a program on the worker) or `http` (an address).
+    #[serde(default)]
+    transport: Option<String>,
+    #[serde(default)]
+    command: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default)]
+    url: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+}
+
+/// A new MCP server runs a program (or reaches an address) on the person's machines for their agents, so it
+/// waits for them. Keys never pass through the chat: the person adds them on the MCP servers page.
+async fn create_server(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewServer>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let transport = b.transport.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(if b.url.is_some() { "http" } else { "stdio" }).to_string();
+    let input = json!({ "name": b.name.trim(), "transport": transport, "command": b.command, "args": b.args, "url": b.url, "notes": b.notes });
+    let parsed: mcp_servers::Input = serde_json::from_value(input.clone()).map_err(|e| AppError::bad(e.to_string()))?;
+    let name = mcp_servers::check_new(&parsed)?;
+    if mcp_servers::named_server(&s.db, &actor, &name).await?.is_some() {
+        return Err(AppError::Conflict(format!("{} already has an MCP server called {name}. Give it with link_mcp_server, or pick another name.", actor.name)));
+    }
+    let what = if transport == "stdio" { format!("runs {}", std::iter::once(parsed.command.clone().unwrap_or_default()).chain(parsed.args.clone().unwrap_or_default()).collect::<Vec<_>>().join(" ")) } else { format!("at {}", parsed.url.clone().unwrap_or_default()) };
+    propose(&s, &actor, pm.0, "create_mcp_server", format!("Add the MCP server {name} ({what})"), json!({ "server": input })).await
+}
+
+/// Where a skill or server goes: agents, teams and projects by name, all found first.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Giving {
+    #[serde(default)]
+    skill: Option<String>,
+    #[serde(default)]
+    server: Option<String>,
+    #[serde(default)]
+    agents: Vec<String>,
+    #[serde(default)]
+    teams: Vec<String>,
+    #[serde(default)]
+    projects: Vec<String>,
+}
+
+/// The agents, teams and projects a giving names, as (table column, id, name), checked: ones the person sees.
+async fn holders(s: &AppState, actor: &Actor, g: &Giving) -> ApiResult<Vec<(&'static str, Uuid, String)>> {
+    let named = |v: &Vec<String>| v.iter().map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).collect::<Vec<_>>();
+    let (agents_in, teams_in, projects_in) = (named(&g.agents), named(&g.teams), named(&g.projects));
+    if agents_in.is_empty() && teams_in.is_empty() && projects_in.is_empty() {
+        return Err(AppError::bad("Say who gets it: `agents`, `teams` or `projects` (names)."));
+    }
+    if agents_in.len() + teams_in.len() + projects_in.len() > MAX_NAMES {
+        return Err(AppError::bad(format!("At most {MAX_NAMES} names in one call.")));
+    }
+    let mut out = vec![];
+    if !agents_in.is_empty() {
+        out.extend(agents_named(s, actor, &agents_in).await?.into_iter().map(|(id, n)| ("agent", id, n)));
+    }
+    let visible_teams = access::visible_teams(&s.db, actor).await?;
+    for t in &teams_in {
+        let Some(id) = teams::named_team(&s.db, t, &visible_teams, actor.id).await? else {
+            return Err(AppError::bad(format!("Nothing was changed. {}", unknown("team", t, &names_of(&s.db, "teams", &visible_teams).await?))));
+        };
+        let name: String = sqlx::query_scalar("SELECT name FROM teams WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+        out.push(("team", id, name));
+    }
+    let visible_projects = access::visible_projects(&s.db, actor).await?;
+    for p in &projects_in {
+        let Some(id) = projects::named_project(&s.db, p, &visible_projects).await? else {
+            return Err(AppError::bad(format!("Nothing was changed. {}", unknown("project", p, &names_of(&s.db, "projects", &visible_projects).await?))));
+        };
+        let name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+        out.push(("project", id, name));
+    }
+    Ok(out)
+}
+
+/// Gives (or takes back) a skill or an MCP server: `thing` is `skill` or `mcp_server`. Logged, all in one go.
+async fn give(s: &AppState, actor: &Actor, thing: &str, id: Uuid, name: &str, to: &[(&'static str, Uuid, String)], add: bool) -> ApiResult<(Vec<String>, Vec<String>)> {
+    let (link, col) = if thing == "skill" { ("skills", "skill_id") } else { ("mcp_servers", "server_id") };
+    let (mut changed, mut same) = (vec![], vec![]);
+    let mut tx = s.db.begin().await?;
+    for (kind, holder, holder_name) in to {
+        let table = format!("{kind}_{link}");
+        let n = if add {
+            sqlx::query(&format!("INSERT INTO {table} ({kind}_id, {col}) VALUES ($1, $2) ON CONFLICT DO NOTHING")).bind(holder).bind(id).execute(&mut *tx).await?.rows_affected()
+        } else {
+            sqlx::query(&format!("DELETE FROM {table} WHERE {kind}_id = $1 AND {col} = $2")).bind(holder).bind(id).execute(&mut *tx).await?.rows_affected()
+        };
+        let label = format!("{kind} {holder_name}");
+        if n == 0 {
+            same.push(label);
+            continue;
+        }
+        let what = json!({ thing: name, *kind: holder_name });
+        crate::activity::log(
+            &mut *tx,
+            crate::activity::Entry {
+                project_id: (*kind == "project").then_some(*holder),
+                agent_id: (*kind == "agent").then_some(*holder),
+                kind: if add { "uses.given" } else { "uses.taken" },
+                user_id: Some(actor.id),
+                message: if add { format!("{name} given to {label}") } else { format!("{name} taken from {label}") },
+                detail: Some(if add { json!({ "before": null, "after": what }) } else { json!({ "before": what, "after": null }) }),
+                ..Default::default()
+            },
+        )
+        .await?;
+        changed.push(label);
+    }
+    tx.commit().await?;
+    Ok((changed, same))
+}
+
+async fn link_skill(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(g): Json<Giving>) -> ApiResult<Json<Value>> {
+    giving(s, pm, g, "skill", true).await
+}
+
+async fn unlink_skill(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(g): Json<Giving>) -> ApiResult<Json<Value>> {
+    giving(s, pm, g, "skill", false).await
+}
+
+async fn link_server(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(g): Json<Giving>) -> ApiResult<Json<Value>> {
+    giving(s, pm, g, "mcp_server", true).await
+}
+
+async fn unlink_server(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(g): Json<Giving>) -> ApiResult<Json<Value>> {
+    giving(s, pm, g, "mcp_server", false).await
+}
+
+async fn giving(s: AppState, pm: PmSession, g: Giving, thing: &str, add: bool) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let (id, name) = if thing == "skill" {
+        let text = g.skill.as_deref().filter(|t| !t.trim().is_empty()).ok_or_else(|| AppError::bad("Name the `skill`."))?;
+        own_skill(&s, &actor, text).await?
+    } else {
+        let text = g.server.as_deref().filter(|t| !t.trim().is_empty()).ok_or_else(|| AppError::bad("Name the `server`."))?;
+        match mcp_servers::named_server(&s.db, &actor, text).await? {
+            Some(x) => x,
+            None => {
+                let names: Vec<String> = mcp_servers::summaries(&s.db, &actor).await?.iter().filter_map(|k| k["name"].as_str().map(String::from)).collect();
+                return Err(AppError::bad(format!("{} Add one with create_mcp_server.", unknown("MCP server", text.trim(), &names))));
+            }
+        }
+    };
+    let to = holders(&s, &actor, &g).await?;
+    let (changed, same) = give(&s, &actor, thing, id, &name, &to, add).await?;
+    let now = if thing == "skill" { skill_json(&s, &actor, id).await? } else { mcp_servers::summaries(&s.db, &actor).await?.into_iter().find(|k| k["id"] == json!(id)).unwrap_or_default() };
+    let (k_changed, k_same) = if add { ("given_to", "already_had_it") } else { ("taken_from", "did_not_have_it") };
+    Ok(Json(json!({ thing: now, k_changed: changed, k_same: same, "note": "It goes with your own chats with these agents only, from their next chat on." })))
+}
+
 // ---------- changes that wait for the CEO ----------
 
 #[derive(Serialize, FromRow)]
@@ -652,6 +882,12 @@ async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<
                 msg.push_str(&format!(" It left the projects {}.", projects.join(", ")));
             }
             Ok(msg)
+        }
+        "create_mcp_server" => {
+            let input: mcp_servers::Input = serde_json::from_value(p["server"].clone()).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
+            let name = mcp_servers::check_new(&input)?;
+            mcp_servers::create_server(s, actor, mcp_servers::Input { secrets: None, ..input }).await?;
+            Ok(format!("The MCP server {name} was added. It has no keys yet: add any it needs on the MCP servers page, then give it to agents with link_mcp_server."))
         }
         _ => Err(AppError::bad("This change is damaged; reject it.")),
     }

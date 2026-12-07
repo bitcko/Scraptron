@@ -105,8 +105,10 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
   - `create_team`, `update_team`: make a team (with agents on it right away) or rename one;
   - `assign_agents`, `unassign_agents`: put agents on a team, a project, or both, or take them off (refused while the agent runs a task on that project);
   - `update_agent`: change an agent's role, when to use it, person name, tool or model (its running chats go on as they started);
-  - `create_agent`, `delete_agent`, `delete_team`: hire an agent, remove one, delete a team. **These wait for you** under **Waiting for you**, like a plan: **Approve** applies it (after checking again), **Reject** changes nothing, and the manager hears which;
-  - `list_workers`: the machines agents run on, online or not.
+  - `create_agent`, `delete_agent`, `delete_team` (and `create_mcp_server`, below): hire an agent, remove one, delete a team. **These wait for you** under **Waiting for you**, like a plan: **Approve** applies it (after checking again), **Reject** changes nothing, and the manager hears which;
+  - `list_workers`: the machines agents run on, online or not;
+  - `list_skills`, `create_skill`, `update_skill`, `link_skill`, `unlink_skill`: write skills and give them to agents, teams or projects (or take them back);
+  - `list_mcp_servers`, `link_mcp_server`, `unlink_mcp_server`: your MCP servers (their keys by name only) and who gets them. `create_mcp_server` adds one **after you approve it**, since it runs a program on your machines; it never takes keys: add those on the MCP servers page.
 
   Names work in any case, and the person name of an agent works too. When two things share a name, the answer lists their ids; when a name is close ("Dev Ops" for "DevOps"), it suggests it. A call with several names changes nothing if one is wrong. Every change to teams and who works where is in **Activity**, with what it was before and after.
 

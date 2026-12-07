@@ -9,14 +9,14 @@ CREATE UNIQUE INDEX teams_name_per_owner ON teams (owner_id, name) NULLS NOT DIS
 ALTER TABLE activity ADD COLUMN detail JSONB;
 
 -- A change to the company the manager asked for that waits for its person's approval on the CEO Manager
--- page, like a plan: hiring or removing an agent, deleting a team. It is applied as that person when they
+-- page, like a plan: hiring or removing an agent, deleting a team, adding an MCP server (a program that runs
+-- on the person's machines). It is applied as that person when they
 -- approve, after everything is checked again.
 CREATE TABLE manager_changes (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     user_id       UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
     pm_session_id UUID REFERENCES sessions (id) ON DELETE SET NULL,
-    -- create_agent | delete_agent | delete_team
-    kind          TEXT NOT NULL CHECK (kind IN ('create_agent', 'delete_agent', 'delete_team')),
+    kind          TEXT NOT NULL CHECK (kind IN ('create_agent', 'delete_agent', 'delete_team', 'create_mcp_server')),
     summary       TEXT NOT NULL,
     payload       JSONB NOT NULL DEFAULT '{}',
     status        TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'approved', 'rejected')),

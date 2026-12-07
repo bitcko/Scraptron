@@ -953,6 +953,7 @@
     "changeApproved": "Done",
     "changeRejected": "Change rejected. Nothing was changed.",
     "changesHistory": "Earlier changes",
+    "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
     "settings": "Settings"
   },
   "Roles": {

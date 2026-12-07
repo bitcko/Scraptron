@@ -759,10 +759,10 @@ export type Plan = z.infer<typeof PlanSchema>
 export const ManagerInfoSchema = z.object({ agent_id: z.string(), sessions: z.array(SessionSchema).default([]) })
 export type ManagerInfo = z.infer<typeof ManagerInfoSchema>
 
-/** A change to the company the manager asked for (hire or remove an agent, delete a team): it waits for your approval. */
+/** A change to the company the manager asked for (hire or remove an agent, delete a team, add an MCP server): it waits for your approval. */
 export const ManagerChangeSchema = z.object({
   id: z.string(),
-  kind: z.enum(['create_agent', 'delete_agent', 'delete_team']).or(z.string()),
+  kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server']).or(z.string()),
   summary: z.string(),
   /** What it would do: for `create_agent`, `agent` holds the new agent's fields. */
   payload: z.record(z.string(), z.unknown()).default({}),

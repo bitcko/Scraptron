@@ -135,14 +135,14 @@ Use a git URL (`git@github.com:you/app.git` or `https://…`) for each project. 
 
 ## Deploying from your machine
 
-`scripts/deploy.sh` deploys this checkout's HEAD; nothing runs in CI (the GitHub workflows run only when started by hand).
+`scripts/deploy.sh` deploys the public repository's `main` (push first); nothing runs in CI (the GitHub workflows run only when started by hand).
 
 ```bash
-AWS_PROFILE=<your profile> scripts/deploy.sh all
+AWS_PROFILE=<your profile> scripts/deploy.sh app
 ```
 
-- `app` / `demo`: builds the server image here for `linux/arm64`, pushes it to the ECR repository Terraform made, then through Session Manager copies `deploy/ec2` (not `.env`) to the instance, pulls the image and restarts that server. The small instance never compiles anything.
-- `landing`: builds the landing page image here (`landing/Dockerfile`, linux/amd64), pushes it to its own ECR repository, and rolls it out on the Lightsail container service, which switches over once the new container answers.
+- `app` / `demo`: through Session Manager, the EC2 instance moves its checkout to `main`, builds the server image there (10 to 40 minutes on a t4g.small; skipped when that commit's image already exists), and restarts only that server and Caddy. `BUILD=local` builds the image on your machine and pushes it to ECR instead (needs Docker Hub to be reachable from your network).
+- `landing`: the Lightsail instance checks `main` every 2 minutes and rebuilds the page by itself; the script waits until `https://<domain>/.well-known/landing-rev` shows the new commit.
 - Everything goes over HTTPS (no SSH), so it works on networks that block port 22.
 
 ## Updates, backups, logs

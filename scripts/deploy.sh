@@ -3,20 +3,21 @@
 #
 #   AWS_PROFILE=<profile> scripts/deploy.sh app|demo|landing|all
 #
-#   app      build the server image here (linux/arm64), push it to ECR, and restart the main server on EC2
+#   app      build the server image on the EC2 instance from the public repository's main, restart the main server
 #   demo     the same image, for the demo server on the same instance
-#   landing  build the landing page image here, push it to ECR, and roll it out on the Lightsail container service
+#   landing  wait until the landing page server (Lightsail) has rebuilt main; it checks every 2 minutes by itself
 #   all      all three
 #
-# What is deployed is this checkout's HEAD (uncommitted changes are left out, and the script says so).
-# Everything goes over HTTPS (AWS APIs, ECR, Session Manager): no SSH, so it works on networks that block port 22.
-# Settings come from `deploy/terraform` outputs; nothing secret is passed on a command line: the registry
-# password goes through stdin, and the servers keep their own .env.
+# Push to the public repository's main first: that is what gets deployed.
+# Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
+#
+# BUILD=local builds the server image on this machine instead (linux/arm64), pushes it to ECR and has the
+# instance pull it. Faster on a good connection; it needs Docker Hub to be reachable from here.
 set -euo pipefail
 
 target=${1:-}
 case "$target" in app | demo | landing | all) ;; *)
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
 esac
@@ -26,102 +27,103 @@ cd "$root"
 tf="$root/deploy/terraform/tf.sh"
 export AWS_PROFILE=${AWS_PROFILE:-default}
 out() { "$tf" output -raw "$1" 2>/dev/null; }
+tfvar() { sed -n "s/^ *$1 *= *\"\(.*\)\".*/\1/p" deploy/terraform/terraform.tfvars 2>/dev/null | head -1; }
 
-region=$(sed -n 's/^ *region *= *"\(.*\)".*/\1/p' deploy/terraform/terraform.tfvars 2>/dev/null | head -1)
+region=$(tfvar region)
 region=${region:-eu-north-1}
-rev=$(git rev-parse --short HEAD)
-if [ -n "$(git status --porcelain)" ]; then
-  echo "Note: uncommitted changes are not deployed (deploying $rev)." >&2
-fi
+repo_url=$(tfvar repo_url)
+repo_url=${repo_url:-https://github.com/bitcko/Scraptron.git}
+branch=$(tfvar repo_ref)
+branch=${branch:-main}
+build=${BUILD:-server}
 
 say() { printf '\n== %s\n' "$*"; }
+
+# The commit the servers will build: the public repository's branch, as it is now.
+published=$(git ls-remote "$repo_url" "refs/heads/$branch" | cut -f1)
+[ -n "$published" ] || { echo "Can't read $branch of $repo_url." >&2; exit 1; }
+say "Deploying $target: $branch of $repo_url at ${published:0:7}"
 
 # Runs a shell script on the EC2 instance through Session Manager and prints its output.
 on_instance() {
   local instance=$1 script=$2 id status
   id=$(aws ssm send-command --region "$region" --instance-ids "$instance" --document-name AWS-RunShellScript \
-    --timeout-seconds 1800 --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands": [sys.stdin.read()], "executionTimeout": ["1800"]}))' <<<"$script")" \
+    --timeout-seconds 600 --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands": [sys.stdin.read()], "executionTimeout": ["5400"]}))' <<<"$script")" \
     --query Command.CommandId --output text)
   while :; do
-    sleep 5
+    sleep 15
     status=$(aws ssm get-command-invocation --region "$region" --command-id "$id" --instance-id "$instance" --query Status --output text 2>/dev/null || echo Pending)
-    case "$status" in Pending | InProgress | Delayed) ;; *) break ;; esac
+    case "$status" in Pending | InProgress | Delayed) printf '.' ;; *) break ;; esac
   done
-  aws ssm get-command-invocation --region "$region" --command-id "$id" --instance-id "$instance" --query '[StandardOutputContent,StandardErrorContent]' --output text
+  echo
+  aws ssm get-command-invocation --region "$region" --command-id "$id" --instance-id "$instance" --query '[StandardOutputContent,StandardErrorContent]' --output text | tail -40
   [ "$status" = Success ] || { echo "Failed on the instance ($status)." >&2; return 1; }
 }
 
-# A clean copy of HEAD to build from (no build output, no local settings).
+# BUILD=local: a clean copy of HEAD to build from (no build output, no local settings).
 ctx=""
-context() {
-  if [ -z "$ctx" ]; then
-    ctx=$(mktemp -d)
-    git archive HEAD | tar -x -C "$ctx"
-  fi
-}
 cleanup() { [ -n "$ctx" ] && rm -rf "$ctx"; return 0; }
 trap cleanup EXIT
-
-login() { aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${1%%/*}" >/dev/null; }
-
 image=""
-build_image() {
+build_here() {
   [ -n "$image" ] && return
   local repo
   repo=$(out image_repository)
-  image="$repo:$rev"
-  context
-  say "Building $image (linux/arm64)"
-  login "$repo"
+  image="$repo:$(git rev-parse --short HEAD)"
+  ctx=$(mktemp -d)
+  git archive HEAD | tar -x -C "$ctx"
+  say "Building $image here (linux/arm64)"
+  aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
   docker buildx build --platform linux/arm64 -t "$image" --push "$ctx"
 }
 
-# app or demo: the instance gets this checkout's deploy/ec2 files (not .env), pulls the image, restarts.
+# app or demo. The instance moves /opt/scraptron to the published commit (its .env stays: git ignores it), then
+# builds the image there (or pulls the one built here), and restarts only that server and Caddy.
 deploy_server() {
-  local which=$1 service var instance files
+  local which=$1 service var instance get
   case "$which" in app) service=scraptron var=SCRAPTRON_APP_IMAGE ;; demo) service=demo var=SCRAPTRON_DEMO_IMAGE ;; esac
-  build_image
   instance=$(out instance_id)
-  files=$(git archive --format=tar.gz HEAD:deploy/ec2 | base64 | tr -d '\n')
-  say "Restarting $which on $instance with $image"
-  on_instance "$instance" "set -euo pipefail
-cd /opt/scraptron/deploy/ec2
-echo '$files' | base64 -d | tar -xz
-registry='${image%%/*}'
-aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin \"\$registry\" >/dev/null
+  if [ "$build" = local ]; then
+    build_here
+    get="aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${image%%/*}' >/dev/null
 sed -i '/^$var=/d' .env && echo '$var=$image' >> .env
-mkdir -p /srv/scraptron/demo/worker-binaries && chown -R 10001 /srv/scraptron/demo
+\$dc pull $service"
+  else
+    get="sed -i '/^$var=/d' .env && echo '$var=scraptron-server:${published:0:12}' >> .env
+if ! docker image inspect 'scraptron-server:${published:0:12}' >/dev/null 2>&1; then
+  echo \"building scraptron-server:${published:0:12} (10 to 40 minutes on this instance)\"
+  docker build -q -t 'scraptron-server:${published:0:12}' /opt/scraptron
+fi"
+  fi
+  say "Updating $which on $instance (build: $build)"
+  on_instance "$instance" "set -euo pipefail
+cd /opt/scraptron
+git fetch -q --depth 1 origin '$branch'
+git reset -q --hard '$published'
+cd deploy/ec2
+mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries
+chown -R 10001 /srv/scraptron/scraptron /srv/scraptron/demo
 dc='docker compose -f compose.yml --env-file .env'
-\$dc pull $service
+$get
 \$dc up -d --no-build $service
 \$dc up -d --no-build caddy
 \$dc ps --format '{{.Service}} {{.Status}}'
 docker image prune -f >/dev/null"
 }
 
-# landing: the image goes to its own ECR repository; the container service pulls it and switches over
-# once the new container answers its health check.
+# landing: the Lightsail instance checks main every 2 minutes and rebuilds; wait until it says it runs the
+# published commit (https://<domain>/.well-known/landing-rev).
 deploy_landing() {
-  local repo service limage site contact state
-  repo=$(out landing_repository)
-  service=$(out landing_service)
-  limage="$repo:$rev"
-  site=$(sed -n 's/^ *site_url *= *"\(.*\)".*/\1/p' deploy/terraform/terraform.tfvars 2>/dev/null | head -1)
-  contact=$(sed -n 's/^ *contact_email *= *"\(.*\)".*/\1/p' deploy/terraform/terraform.tfvars 2>/dev/null | head -1)
-  context
-  say "Building $limage (linux/amd64)"
-  login "$repo"
-  docker buildx build --platform linux/amd64 -f "$ctx/landing/Dockerfile" -t "$limage" --push "$ctx"
-  say "Rolling out on $service"
-  aws lightsail create-container-service-deployment --region "$region" --service-name "$service" \
-    --containers "$(python3 -c 'import json,sys; print(json.dumps({"landing": {"image": sys.argv[1], "ports": {"3000": "HTTP"}, "environment": {"SCRAPTRON_SITE_URL": sys.argv[2], "SCRAPTRON_CONTACT_EMAIL": sys.argv[3]}}}))' "$limage" "${site:-https://scraptron.com}" "$contact")" \
-    --public-endpoint '{"containerName":"landing","containerPort":3000,"healthCheck":{"path":"/","successCodes":"200-399"}}' >/dev/null
-  for _ in $(seq 1 90); do
-    sleep 10
-    state=$(aws lightsail get-container-services --region "$region" --service-name "$service" --query 'containerServices[0].[state,nextDeployment.state]' --output text)
-    case "$state" in "RUNNING"*None*) break ;; *FAILED*) echo "The new deployment failed: $state" >&2; return 1 ;; esac
+  local domain live
+  domain=$(tfvar landing_domain)
+  say "Waiting for https://$domain to run ${published:0:7} (it checks every 2 minutes, then builds for a few)"
+  for _ in $(seq 1 60); do
+    live=$(curl -fsS --max-time 10 "https://$domain/.well-known/landing-rev" 2>/dev/null | tr -d '[:space:]' || true)
+    [ "$live" = "$published" ] && { echo "https://$domain runs ${published:0:7}"; return 0; }
+    sleep 20
   done
-  aws lightsail get-container-services --region "$region" --service-name "$service" --query 'containerServices[0].[state,currentDeployment.version,currentDeployment.state,url]' --output text
+  echo "https://$domain still runs ${live:0:7} after 20 minutes. In the Lightsail browser console: sudo tail /var/log/landing-update.log" >&2
+  return 1
 }
 
 case "$target" in
@@ -134,4 +136,4 @@ case "$target" in
     deploy_landing
     ;;
 esac
-say "Done: $target at $rev"
+say "Done: $target at ${published:0:7}"

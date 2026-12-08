@@ -6672,6 +6672,48 @@ async fn contact_form_mails_the_team(db: PgPool) {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+/// With reCAPTCHA on, the contact form needs a token Google passes: none or a bad one sends nothing.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn contact_form_needs_a_passing_recaptcha(db: PgPool) {
+    scraptron::routes::manager::ensure_manager(&db).await.unwrap();
+    let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();
+    let security = Arc::new(
+        Security::new(TOKEN.into(), 4780, false)
+            .hosted(public, None)
+            .with_mail(scraptron::mail::Mailer::memory())
+            .with_contact("info@example.com".into())
+            .with_captcha(scraptron::captcha::Captcha::Fixed("from-a-person".into())),
+    );
+    let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+    let app = scraptron::app(state);
+    let mail = || security.mail.as_ref().unwrap().sent();
+    let call = |body: Value| {
+        let mut c = public_call("POST", "/api/contact").json(body);
+        c.origin = None;
+        c
+    };
+    let good = json!({"name": "Ada", "email": "ada@example.com", "reason": "demo", "message": "We'd like to see the board."});
+
+    for captcha in [None, Some(""), Some("from-a-bot")] {
+        let mut b = good.clone();
+        if let Some(t) = captcha {
+            b["captcha"] = json!(t);
+        }
+        let (s, r) = call(b).send(&app).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{captcha:?}: {r}");
+        assert!(r["error"].as_str().unwrap().contains("robot"), "{r}");
+    }
+    assert!(mail().is_empty());
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM contact_requests").fetch_one(&db).await.unwrap();
+    assert_eq!(kept, 0);
+
+    let mut b = good.clone();
+    b["captcha"] = json!("from-a-person");
+    let (s, r) = call(b).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(mail().len(), 1);
+}
+
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn a_shared_machine_is_no_window_on_its_owners_disk(db: PgPool) {
     let w = world(db).await;

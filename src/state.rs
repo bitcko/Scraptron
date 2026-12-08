@@ -48,6 +48,8 @@ pub struct Security {
     pub demo_signup: bool,
     /// Where the website's contact form goes (`SCRAPTRON_CONTACT_TO`, e.g. info@example.com). Needs email on.
     pub contact_to: Option<String>,
+    /// reCAPTCHA for the contact form (`SCRAPTRON_RECAPTCHA_SECRET`): with it, a message needs a token Google passes.
+    pub captcha: Option<crate::captcha::Captcha>,
 }
 
 /// The server's public address in hosted mode.
@@ -105,6 +107,7 @@ impl Security {
             demo_days: None,
             demo_signup: true,
             contact_to: None,
+            captcha: None,
         }
     }
 
@@ -120,6 +123,11 @@ impl Security {
 
     pub fn with_contact(mut self, to: String) -> Self {
         self.contact_to = Some(to);
+        self
+    }
+
+    pub fn with_captcha(mut self, c: crate::captcha::Captcha) -> Self {
+        self.captcha = Some(c);
         self
     }
 

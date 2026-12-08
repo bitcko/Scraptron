@@ -6,6 +6,7 @@ pub mod activity;
 pub mod auth;
 pub mod b64;
 pub mod backup;
+pub mod captcha;
 pub mod compat;
 pub mod connect;
 pub mod error;

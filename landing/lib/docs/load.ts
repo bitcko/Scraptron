@@ -42,3 +42,26 @@ export const videoFile = (name: string) => `/docs/video/${name}.mp4`
 export const videoCaptions = (name: string) => `/docs/video/${name}.vtt`
 export const videoPoster = (name: string) => `/docs/video/${name}.webp`
 export const mediaExists = (publicPath: string) => existsSync(join(PUBLIC, publicPath))
+
+/**
+ * A WebP picture's width and height, read from its header, so the page can hold its space before it loads (no
+ * layout shift). Covers the three WebP kinds (lossy VP8, lossless VP8L, extended VP8X); anything else, or a file
+ * that isn't there, is `undefined`.
+ */
+export function webpSize(publicPath: string): { width: number; height: number } | undefined {
+  let b: Buffer
+  try {
+    b = readFileSync(join(PUBLIC, publicPath))
+  } catch {
+    return undefined
+  }
+  if (b.length < 30 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WEBP') return undefined
+  const kind = b.toString('ascii', 12, 16)
+  if (kind === 'VP8 ') return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff }
+  if (kind === 'VP8L') {
+    const bits = b.readUInt32LE(21)
+    return { width: (bits & 0x3fff) + 1, height: ((bits >> 14) & 0x3fff) + 1 }
+  }
+  if (kind === 'VP8X') return { width: b.readUIntLE(24, 3) + 1, height: b.readUIntLE(27, 3) + 1 }
+  return undefined
+}

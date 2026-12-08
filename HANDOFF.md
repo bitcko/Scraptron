@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): SEO across the landing site
+
+Branch `feat/landing-seo`.
+- **Audit found:** the home description was 196 characters; docs pages used their first paragraph as the description (70 to 130 characters) and "<page> · Scraptron docs" titles; enterprise and contact titles were over 60 characters; `og:locale` was `en` (Open Graph wants `en_US`); the root layout set a canonical and `og:url` of `/` that the 404 page inherited, and `index, follow` next to its `noindex`; JSON-LD was one `SoftwareApplication` on the home page only; the sitemap had no `lastModified`; docs screenshots and videos had no width and height (layout shift while they load). Already fine: one `h1` per page, alt text on every picture (the hero illustration is decorative, `alt=""`), Inter with `font-display: swap`, the 404 page with links to every main page.
+- **One list:** `landing/lib/seo.ts` `PUBLIC_PAGES` holds every public page (path, name, title, description, source files, sitemap frequency and priority). Detail pages still take their copy from `lib/details.ts`, docs pages from `DOC_META` in `lib/docs/pages.ts`. Every page's metadata is `metadataFor(path)` (`lib/meta.ts`): title, description, canonical, Open Graph (`article` for docs) and Twitter card. The layout keeps only site defaults (no canonical, no robots).
+- **Structured data:** `app/json-ld.tsx` renders a graph per page: home has Organization (logo, GitHub), WebSite and SoftwareApplication (free: an `Offer` at 0, licence link to `LICENSING.md`, no ratings); every other page has Organization, WebSite and a BreadcrumbList (Home › Docs › page); docs pages add a TechArticle with `dateModified`. No FAQ: the site has no real FAQ.
+- **Sitemap and robots:** `app/sitemap.ts` lists `PUBLIC_PAGES` with `lastModified` = the newest modified time of the page's files (`lastModified`). The landing instance resets its checkout to `main`, which touches only changed files, so the date follows real edits; where the files aren't there (the standalone container) it is left out. `robots.txt` disallows `/api/`.
+- **Performance:** the hero illustration gets `width`/`height` and `fetchPriority="high"` (it is the first big picture); docs screenshots and video posters get their size from the WebP header (`webpSize` in `lib/docs/load.ts`).
+- **Checked:** new `landing/lib/__tests__/seo.test.ts` (every `page.tsx` route and docs page listed; titles ≤ 60, descriptions 140 to 160, all unique; each page file exports `metadataFor`; no canonical in the layout; sitemap lists every page with a date; robots; JSON-LD types, every `@id` reference resolved, `<` escaped; WebP sizes). Landing typecheck, 16 files / 114 tests, `npm run build` with no warnings. `next start` with `SCRAPTRON_SITE_URL=https://scraptron.com`: every page's title, description, canonical, `og:url`/`og:type`/`og:locale`, one `h1`, JSON-LD parsed, sitemap and robots, the 404 with only `noindex`, docs images with width and height.
+- **Not checked:** Google's Rich Results Test and Search Console (need a person signed in); Lighthouse scores.
+
 ## Latest (2026-12-08): reCAPTCHA v3 on the contact form
 
 Branch `feat/contact-recaptcha`.

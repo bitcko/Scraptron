@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { type Block, type Inline } from '@/lib/docs/markdown'
-import { mediaExists, shotFile, videoCaptions, videoFile, videoPoster } from '@/lib/docs/load'
+import { mediaExists, shotFile, videoCaptions, videoFile, videoPoster, webpSize } from '@/lib/docs/load'
 import { CopyCode } from '../copy-code'
 
 /** A docs page's blocks as React nodes. Nothing from a page is ever put in as HTML. */
@@ -59,7 +59,7 @@ function Shot({ name, alt }: { name: string; alt: string }) {
   return (
     <figure className="doc-media">
       <a href={src} className="doc-media-frame">
-        <img src={src} alt={alt} loading="lazy" decoding="async" />
+        <img src={src} alt={alt} loading="lazy" decoding="async" {...webpSize(src)} />
       </a>
       <figcaption>{alt}</figcaption>
     </figure>
@@ -82,10 +82,11 @@ function Video({ name, title }: { name: string; title: string }) {
   }
   const captions = videoCaptions(name)
   const poster = videoPoster(name)
+  const size = webpSize(poster)
   return (
     <figure className="doc-media">
       <div className="doc-media-frame">
-        <video controls preload="none" playsInline poster={mediaExists(poster) ? poster : undefined} aria-label={title}>
+        <video controls preload="none" playsInline poster={mediaExists(poster) ? poster : undefined} aria-label={title} {...size}>
           <source src={src} type="video/mp4" />
           {mediaExists(captions) && <track kind="captions" src={captions} srcLang="en" label="English" />}
         </video>

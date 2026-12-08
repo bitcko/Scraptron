@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
 import { SHARE } from '@/lib/meta'
 import { DESCRIPTION, TITLE, siteUrl } from '@/lib/site'
+import { GoogleTag } from './google-tag'
 import '../../web/src/ui/tokens.css'
 import './landing.css'
 
@@ -36,7 +37,10 @@ export const viewport: Viewport = { themeColor: '#171a2b', colorScheme: 'dark' }
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className="dark" data-type="software">
-      <body>{children}</body>
+      <body>
+        {children}
+        <GoogleTag />
+      </body>
     </html>
   )
 }

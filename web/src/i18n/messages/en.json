@@ -28,15 +28,15 @@
     "noMatches": "Nothing matches. Try another word."
   },
   "Health": {
-      "title": "Server health",
-      "sub": "Scraptron {version}. Errors keep the request's method and path, never what was sent.",
-      "database": "Database",
-      "workers": "{online} of {all} machines online",
-      "errorsToday": "{n, plural, =0 {No errors today} one {1 error today} other {# errors today}}",
-      "noErrors": "No server errors. When a request fails inside the server, it shows here.",
-      "errors": "Latest server errors",
-      "clear": "Clear errors",
-      "cleared": "Errors cleared"
+    "title": "Server health",
+    "sub": "Scraptron {version}. Errors keep the request's method and path, never what was sent.",
+    "database": "Database",
+    "workers": "{online} of {all} machines online",
+    "errorsToday": "{n, plural, =0 {No errors today} one {1 error today} other {# errors today}}",
+    "noErrors": "No server errors. When a request fails inside the server, it shows here.",
+    "errors": "Latest server errors",
+    "clear": "Clear errors",
+    "cleared": "Errors cleared"
   },
   "Backups": {
     "title": "Backups",
@@ -83,7 +83,10 @@
     "enabled": "{title} on",
     "remove": "Remove {title}",
     "what": "What",
-    "kind": { "task": "A task, queued each time", "standup": "A stand-up summary for you" },
+    "kind": {
+      "task": "A task, queued each time",
+      "standup": "A stand-up summary for you"
+    },
     "titleField": "Title",
     "taskPlaceholder": "Run the tests and fix what fails",
     "standupPlaceholder": "Morning stand-up",
@@ -91,15 +94,35 @@
     "pickAgent": "Pick an agent",
     "brief": "What to do each time",
     "repeats": "Repeats",
-    "every": { "daily": "Every day", "weekdays": "Monday to Friday", "weekly": "Once a week" },
+    "every": {
+      "daily": "Every day",
+      "weekdays": "Monday to Friday",
+      "weekly": "Once a week"
+    },
     "onDay": "On",
     "atHour": "At",
     "save": "Save",
-    "when": { "daily": "every day at {hour}:00", "weekdays": "Monday to Friday at {hour}:00", "weekly": "every {day} at {hour}:00" },
-    "day": { "mon": "Monday", "tue": "Tuesday", "wed": "Wednesday", "thu": "Thursday", "fri": "Friday", "sat": "Saturday", "sun": "Sunday" },
+    "when": {
+      "daily": "every day at {hour}:00",
+      "weekdays": "Monday to Friday at {hour}:00",
+      "weekly": "every {day} at {hour}:00"
+    },
+    "day": {
+      "mon": "Monday",
+      "tue": "Tuesday",
+      "wed": "Wednesday",
+      "thu": "Thursday",
+      "fri": "Friday",
+      "sat": "Saturday",
+      "sun": "Sunday"
+    },
     "retroLabel": "Retrospective of {name}",
     "retroTitle": "Retrospective: {name}",
-    "retroStatus": { "waiting": "Not started", "running": "Talking with the team", "done": "Done" },
+    "retroStatus": {
+      "waiting": "Not started",
+      "running": "Talking with the team",
+      "done": "Done"
+    },
     "retroStart": "Start the retrospective",
     "retroStarted": "The Scrum Master started the retrospective.",
     "retroWaits": "It starts when the Scrum Master can run on one of your machines.",
@@ -130,12 +153,30 @@
   },
   "Templates": {
     "startFrom": "Start from",
-    "software": { "name": "Software", "about": "Code in a git repository, with a developer and a reviewer." },
-    "design": { "name": "Design", "about": "A folder for designs, with a designer and a copywriter." },
-    "writing": { "name": "Writing", "about": "Documents and guides, with a writer and an editor." },
-    "research": { "name": "Research", "about": "Questions and findings, with a researcher and an analyst." },
-    "marketing": { "name": "Marketing", "about": "Campaigns and content, with a marketer and a content writer." },
-    "blank": { "name": "Blank", "about": "Nothing set up: you choose everything." },
+    "software": {
+      "name": "Software",
+      "about": "Code in a git repository, with a developer and a reviewer."
+    },
+    "design": {
+      "name": "Design",
+      "about": "A folder for designs, with a designer and a copywriter."
+    },
+    "writing": {
+      "name": "Writing",
+      "about": "Documents and guides, with a writer and an editor."
+    },
+    "research": {
+      "name": "Research",
+      "about": "Questions and findings, with a researcher and an analyst."
+    },
+    "marketing": {
+      "name": "Marketing",
+      "about": "Campaigns and content, with a marketer and a content writer."
+    },
+    "blank": {
+      "name": "Blank",
+      "about": "Nothing set up: you choose everything."
+    },
     "agents": "Agents for it",
     "agentsHint": "Made for you (or your agents with the same name are used), and put on the project. A new one gets the mode shown, and git only where it says so.",
     "withGit": "commits with git",
@@ -152,7 +193,11 @@
       "refining": "The Product Owner writes stories from the issues. Approve the ones you keep."
     },
     "state": "State",
-    "states": { "open": "Open", "closed": "Closed", "all": "All" },
+    "states": {
+      "open": "Open",
+      "closed": "Closed",
+      "all": "All"
+    },
     "label": "Label",
     "milestone": "Milestone",
     "assignee": "Assignee",
@@ -166,7 +211,10 @@
     "imported": "Imported",
     "next": "Next ({n})",
     "how": "How to bring them in",
-    "mode": { "as_is": "As they are", "refine": "Let the Product Owner refine them" },
+    "mode": {
+      "as_is": "As they are",
+      "refine": "Let the Product Owner refine them"
+    },
     "modeHint": {
       "as_is": "One backlog task per issue, with its labels and a link to it.",
       "refine": "It turns them into user stories with what \"done\" means and subtasks, which you approve."
@@ -318,6 +366,7 @@
     "workers": "Workers",
     "main": "Main",
     "people": "People",
+    "demoRequests": "Demo requests",
     "group": {
       "work": "Work",
       "company": "Company",
@@ -757,7 +806,7 @@
     "project": "Project",
     "everyone": "Everyone",
     "rooms": "Rooms",
-    "board": "Now on the board",
+    "board": "Tasks",
     "boardIdle": "Nothing in progress. Assign work to fill the board.",
     "lobby": "Command deck",
     "lounge": "Lounge",
@@ -786,7 +835,6 @@
     "createTeams": "Create teams",
     "showOthers": "Show everyone else",
     "assign": "Assign work",
-    "board": "Tasks",
     "unassigned": "{n, plural, one {# task with no agent} other {# tasks with no agent}}",
     "noOpenTasks": "No open tasks here.",
     "panelTabs": "Agent panel",
@@ -1023,6 +1071,9 @@
     "signupNote": "After {days} days the account closes and everything in it is deleted. Install Scraptron to keep your work.",
     "signupButton": "Send me the link",
     "signupSpam": "Can't find it? Check your spam folder, or wait a minute and try again.",
+    "askForDemo": "Ask for a {days}-day demo",
+    "signupAskTitle": "Ask us for a demo",
+    "signupAskSub": "We make demo accounts ourselves. Tell us a little about you on the contact page, and your sign-in details come by email.",
     "signupClosedTitle": "Sign-up is closed",
     "signupClosedSub": "This server doesn't take new accounts. Ask its owner for an invite.",
     "haveAccount": "I already have an account",
@@ -1472,7 +1523,26 @@
     "caughtUpHint": "Nothing waits for you. Earlier notifications are under All.",
     "empty": "No notifications yet",
     "emptyHint": "When an agent replies, asks you something, finishes a task or messages a teammate, it shows up here.",
-    "devices": {"title": "On your machines", "sub": "Your own workers show these as the system's notifications, even with Scraptron closed. Turn a machine off on its Edit dialog on Workers.", "saved": "Saved", "kind": {"question": "An agent needs your choice", "task_done": "A task is ready for review", "task_failed": "A task failed or was stopped", "plan": "A plan waits for your approval", "task_overdue": "A card is past its due date", "cap_reached": "A monthly cap is reached", "invite_accepted": "Someone accepted your invite", "reply": "An agent replied", "error": "An agent stopped with an error", "agent_message": "Agents message each other", "standup": "Stand-up summaries", "worker_tools": "A machine is missing a tool", "manager_note": "A note from your manager"}},
+    "devices": {
+      "title": "On your machines",
+      "sub": "Your own workers show these as the system's notifications, even with Scraptron closed. Turn a machine off on its Edit dialog on Workers.",
+      "saved": "Saved",
+      "kind": {
+        "question": "An agent needs your choice",
+        "task_done": "A task is ready for review",
+        "task_failed": "A task failed or was stopped",
+        "plan": "A plan waits for your approval",
+        "task_overdue": "A card is past its due date",
+        "cap_reached": "A monthly cap is reached",
+        "invite_accepted": "Someone accepted your invite",
+        "reply": "An agent replied",
+        "error": "An agent stopped with an error",
+        "agent_message": "Agents message each other",
+        "standup": "Stand-up summaries",
+        "worker_tools": "A machine is missing a tool",
+        "manager_note": "A note from your manager"
+      }
+    },
     "desktopHint": "Get desktop alerts while Scraptron is in another tab.",
     "desktopOn": "Turn on",
     "open": "Open"
@@ -1637,6 +1707,31 @@
     "theWeb": "the web",
     "showImage": "Show image (from {host})",
     "showImageNamed": "Show image: {alt} (from {host})"
+  },
+  "DemoRequests": {
+    "title": "Demo requests",
+    "sub": "What visitors wrote in the website's contact form. Make a demo account from a request: it lasts {days} days, and the sign-in details go to them by email.",
+    "subPlain": "What visitors wrote in the website's contact form. Answer them by email.",
+    "adminsOnly": "Only admins see contact requests.",
+    "emptyTitle": "No requests yet",
+    "emptyBody": "When someone writes through the website's contact form, their message shows up here.",
+    "waiting": "{n, plural, =0 {Nothing waiting for you} one {# request waiting for you} other {# requests waiting for you}}",
+    "rowLabel": "Request from {name}",
+    "make": "Create demo account",
+    "makeTitle": "Create a demo account for {name}?",
+    "makeBody": "{email} gets an email with a password to sign in. The account closes after {days} days, and everything in it is deleted.",
+    "made": "Demo account made. The sign-in details are on their way to {email}.",
+    "decline": "Decline",
+    "declineTitle": "Decline {name}'s request?",
+    "declineBody": "No account is made and no email is sent. Answer them from your inbox if you want to say why.",
+    "declined": "Request declined.",
+    "handled": "Handled by {who} {when}",
+    "someone": "someone",
+    "status": {
+      "new": "New",
+      "open": "Account until {date}",
+      "ended": "Account ended",
+      "declined": "Declined"
+    }
   }
-
 }

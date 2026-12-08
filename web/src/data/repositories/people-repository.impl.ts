@@ -18,6 +18,7 @@ import {
   RecoveryCodesSchema,
   ResetLinkSchema,
   ResetRequestSchema,
+  DemoRequestSchema,
   TeamPersonSchema,
   TwoFactorSetupSchema,
   TwoFactorStatusSchema,
@@ -111,6 +112,9 @@ export class PeopleRepositoryImpl implements PeopleRepository {
   inviteShare = async (wid: string, email: string, share: ShareInput) => parseWith(await this.s.inviteShare(wid, email, share), NewInviteSchema)
   updateShare = async (wid: string, uid: string, share: ShareInput) => toVoid(await this.s.updateShare(wid, uid, share))
   removeShare = async (wid: string, uid: string) => toVoid(await this.s.removeShare(wid, uid))
+  demoRequests = async () => parseWith(await this.s.demoRequests(), z.array(DemoRequestSchema))
+  makeDemoAccount = async (id: string) => parseWith(await this.s.makeDemoAccount(id), DemoRequestSchema)
+  declineDemoRequest = async (id: string) => parseWith(await this.s.declineDemoRequest(id), DemoRequestSchema)
   resetRequests = async () => parseWith(await this.s.resetRequests(), z.array(ResetRequestSchema))
   makeResetLink = async (uid: string) => parseWith(await this.s.makeResetLink(uid), ResetLinkSchema)
   disableTwoFactorFor = async (uid: string) => toVoid(await this.s.disableTwoFactorFor(uid))

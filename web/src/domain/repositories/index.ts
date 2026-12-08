@@ -81,6 +81,7 @@ import type {
   TwoFactorStatus,
   TwoFactorSetup,
   ResetRequest,
+  DemoRequest,
   ResetLink,
   TeamPerson,
   Workspace,
@@ -311,6 +312,10 @@ export interface PeopleRepository {
   updateShare(workerId: string, userId: string, share: ShareInput): Promise<Result<void>>
   removeShare(workerId: string, userId: string): Promise<Result<void>>
 
+  /** Admins: what visitors wrote in the contact form; on a demo server, a demo account made from one. */
+  demoRequests(): Promise<Result<DemoRequest[]>>
+  makeDemoAccount(id: string): Promise<Result<DemoRequest>>
+  declineDemoRequest(id: string): Promise<Result<DemoRequest>>
   resetRequests(): Promise<Result<ResetRequest[]>>
   makeResetLink(userId: string): Promise<Result<ResetLink>>
   /** Admins: turn off someone's two-factor sign-in (lost phone). */

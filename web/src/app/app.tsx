@@ -18,6 +18,7 @@ import { AccountScreen } from '@/features/people/account-screen'
 import { NotificationsScreen } from '@/features/notifications/components/notifications-screen'
 import { ToolsScreen } from '@/features/tools/tools-screen'
 import { PeopleScreen } from '@/features/people/people-screen'
+import { DemoRequestsScreen } from '@/features/people/demo-requests-screen'
 import { SecurityScreen } from '@/features/people/security-screen'
 import { Spinner } from '@/ui/atoms'
 import { UsageScreen } from '@/features/usage/components/usage-screen'
@@ -52,6 +53,7 @@ export function AppRoutes() {
         <Route path={routes.tools} element={<ToolsScreen />} />
         {usage && <Route path={routes.usage} element={<UsageScreen />} />}
         <Route path={routes.people} element={<PeopleScreen />} />
+        <Route path={routes.demoRequests} element={<DemoRequestsScreen />} />
         <Route path={routes.notifications} element={<NotificationsScreen />} />
         <Route path={routes.account} element={<AccountScreen />} />
         <Route path={routes.security} element={<SecurityScreen />} />

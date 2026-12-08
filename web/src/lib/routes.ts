@@ -16,6 +16,7 @@ export const routes = {
   tools: '/tools',
   usage: '/usage',
   people: '/people',
+  demoRequests: '/demo-requests',
   notifications: '/notifications',
   account: '/account',
   security: '/account/security',

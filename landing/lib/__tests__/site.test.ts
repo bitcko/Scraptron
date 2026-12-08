@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FOOTER_NAV, MENU_GROUPS, PAGES, SITE_NAV } from '../nav'
 import { REASONS, reasonFrom } from '../contact'
 import { detailPage } from '../details'
-import { OWN_ANALYTICS_ID, OWN_CONTACT_API, analyticsId, contactApi, contactEmail, recaptchaSiteKey } from '../site'
+import { OWN_ANALYTICS_ID, OWN_CONTACT_API, OWN_RECAPTCHA_SITE_KEY, analyticsId, contactApi, contactEmail, recaptchaSiteKey } from '../site'
 import { CONNECT_APPS, connectApp, connectCommand } from '../tools'
 
 describe('site pages and links', () => {
@@ -25,6 +25,7 @@ describe('site pages and links', () => {
 
   it('takes the reCAPTCHA site key only when it looks like one', () => {
     const was = process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
+    const site = process.env.SCRAPTRON_SITE_URL
     try {
       process.env.SCRAPTRON_RECAPTCHA_SITE_KEY = ' 6LcTestKeyTestKeyTestKeyTestKey '
       expect(recaptchaSiteKey()).toBe('6LcTestKeyTestKeyTestKeyTestKey')
@@ -32,9 +33,15 @@ describe('site pages and links', () => {
       expect(recaptchaSiteKey()).toBe('')
       delete process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
       expect(recaptchaSiteKey()).toBe('')
+      process.env.SCRAPTRON_SITE_URL = 'https://scraptron.com'
+      expect(recaptchaSiteKey()).toBe(OWN_RECAPTCHA_SITE_KEY)
+      process.env.SCRAPTRON_SITE_URL = 'https://example.com'
+      expect(recaptchaSiteKey()).toBe('')
     } finally {
       if (was === undefined) delete process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
       else process.env.SCRAPTRON_RECAPTCHA_SITE_KEY = was
+      if (site === undefined) delete process.env.SCRAPTRON_SITE_URL
+      else process.env.SCRAPTRON_SITE_URL = site
     }
   })
 

@@ -36,6 +36,12 @@ export function formFrom(body: unknown): ContactForm | null {
   return { name: str('name'), email: str('email'), organization: str('organization'), reason: str('reason') as ContactForm['reason'], message: str('message') }
 }
 
+/** The reCAPTCHA token the page sent, when it is a string of a sane length; the server checks it with Google. */
+export function captchaFrom(body: unknown): string {
+  const t = body && typeof body === 'object' ? (body as Record<string, unknown>).captcha : undefined
+  return typeof t === 'string' && t.length <= 4000 ? t.trim() : ''
+}
+
 /** Checks the form and posts it to the server's contact endpoint. Never throws; says what went wrong. */
 export async function sendContact(api: string, body: unknown, doFetch: typeof fetch = fetch): Promise<SendResult> {
   if (!api) return { status: 404, body: { error: 'Sending from this page is off.' } }
@@ -44,7 +50,8 @@ export async function sendContact(api: string, body: unknown, doFetch: typeof fe
   const errors = validateContact(form)
   const first = Object.values(errors)[0]
   if (first) return { status: 400, body: { error: first } }
-  const clean = { name: form.name.trim(), email: form.email.trim(), organization: form.organization.trim(), reason: form.reason, message: form.message.trim() }
+  const captcha = captchaFrom(body)
+  const clean = { name: form.name.trim(), email: form.email.trim(), organization: form.organization.trim(), reason: form.reason, message: form.message.trim(), ...(captcha ? { captcha } : {}) }
   try {
     const r = await doFetch(api, {
       method: 'POST',

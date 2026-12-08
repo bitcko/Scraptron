@@ -42,6 +42,16 @@ export const OWN_CONTACT_API = 'https://demo.scraptron.com/api/contact'
 export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_CONTACT_API : '')
 
 /**
+ * The reCAPTCHA v3 site key for the contact form (`SCRAPTRON_RECAPTCHA_SITE_KEY`). It is public: it goes into
+ * the page, which asks Google for a token on sending. The Scraptron server checks the token with the secret
+ * key (`SCRAPTRON_RECAPTCHA_SECRET`). Empty: no reCAPTCHA. Only key-shaped values are taken (it goes in a URL).
+ */
+export const recaptchaSiteKey = () => {
+  const v = process.env.SCRAPTRON_RECAPTCHA_SITE_KEY?.trim() ?? ''
+  return /^[A-Za-z0-9_-]{20,100}$/.test(v) ? v : ''
+}
+
+/**
  * Where the contact form's email goes (`SCRAPTRON_CONTACT_EMAIL`). Without `contactApi`, or when sending
  * through it fails, the form opens the visitor's own email app with this address filled in.
  */

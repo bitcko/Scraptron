@@ -118,7 +118,23 @@ variable "landing_bundle" {
 }
 
 variable "contact_email" {
-  description = "The address the landing page shows for contact (SCRAPTRON_CONTACT_EMAIL). Empty: none."
+  description = "Where the landing page's contact form goes, e.g. info@example.com. The server emails each message there through SES (SCRAPTRON_CONTACT_TO) when mail_domain is set; the page also offers it for writing directly (SCRAPTRON_CONTACT_EMAIL). Empty: none."
+  type        = string
+  default     = ""
+}
+
+variable "mail_inbox" {
+  description = "Receive email at this address through SES, e.g. info@example.com (on mail_domain). Kept 90 days in a private S3 bucket. Its MX record is in the dns_records output and replaces any other mail host for that domain. Empty: SES receives nothing."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.mail_inbox == "" || can(regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$", var.mail_inbox))
+    error_message = "mail_inbox must be an email address, e.g. info@example.com."
+  }
+}
+
+variable "mail_forward_to" {
+  description = "Forward what mail_inbox receives to this address (your own inbox), with the sender as Reply-To. While SES is in the sandbox, verify this address in SES first. Empty: mail stays in the bucket only."
   type        = string
   default     = ""
 }

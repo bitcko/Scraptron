@@ -21,3 +21,10 @@ ssh_key_name = ""
 ssh_cidr     = ""
 
 snapshots = true
+
+# Email through Amazon SES (see README): send from mail_from, receive at mail_inbox and forward it to your inbox.
+# mail_domain     = "example.com"
+# mail_from       = "Example <info@example.com>"
+# contact_email   = "info@example.com"   # the website's contact form goes here
+# mail_inbox      = "info@example.com"   # its MX record replaces any other mail host of example.com
+# mail_forward_to = "you@your-mail.example"

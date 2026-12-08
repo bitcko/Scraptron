@@ -63,6 +63,7 @@ WorkingDirectory=$app/landing
 Environment=NODE_ENV=production NEXT_TELEMETRY_DISABLED=1
 Environment=SCRAPTRON_SITE_URL=https://${domain}
 Environment=SCRAPTRON_CONTACT_EMAIL=${contact_email}
+Environment=SCRAPTRON_CONTACT_API=${contact_api}
 ExecStart=/usr/bin/npx next start -H 127.0.0.1 -p 3000
 Restart=always
 

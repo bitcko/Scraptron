@@ -291,6 +291,10 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
                 Some(Ok(to)) => {
                     tracing::info!("contact form on");
                     security = security.with_contact(to);
+                    if let Some(c) = scraptron::captcha::Captcha::from_env() {
+                        tracing::info!("contact form: reCAPTCHA on");
+                        security = security.with_captcha(c);
+                    }
                 }
                 Some(Err(_)) => tracing::warn!("SCRAPTRON_CONTACT_TO is not an email address: the contact form is off"),
                 None => {}

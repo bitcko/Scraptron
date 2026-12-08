@@ -1,5 +1,6 @@
 'use client'
 
+import Script from 'next/script'
 import { useId, useState, type FormEvent } from 'react'
 import { LIMITS, REASONS, contactBody, contactSubject, mailtoHref, validateContact, type ContactErrors, type ContactForm as Form, type Reason } from '@/lib/contact'
 
@@ -10,6 +11,23 @@ const PLACEHOLDER: Record<Reason, string> = {
   other: 'A question, an idea, a bug, or how you would like to help.',
 }
 
+/** Google's reCAPTCHA v3 script, once it has loaded (`https://www.google.com/recaptcha/api.js?render=<key>`). */
+interface Grecaptcha {
+  ready(cb: () => void): void
+  execute(key: string, opts: { action: string }): Promise<string>
+}
+
+/** A reCAPTCHA token for the contact form, or '' when Google's script isn't there or fails. */
+function recaptchaToken(key: string): Promise<string> {
+  const g = (window as unknown as { grecaptcha?: Grecaptcha }).grecaptcha
+  if (!g) return Promise.resolve('')
+  return new Promise((resolve) => {
+    g.ready(() => {
+      g.execute(key, { action: 'contact' }).then(resolve, () => resolve(''))
+    })
+  })
+}
+
 /** Sending through the page's own route: under way, sent (the answer), or failed (why). */
 type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; message: string } | { state: 'failed'; error: string }
 
@@ -18,9 +36,10 @@ type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; message:
  * through the Scraptron server, and if that fails the visitor can still write the email themselves. Without
  * it, a valid form opens the visitor's own email app with the message filled in (`to`, from
  * `SCRAPTRON_CONTACT_EMAIL`). With neither, it says so and shows the message ready to copy, so nothing the
- * visitor wrote is lost.
+ * visitor wrote is lost. With `recaptcha` (a reCAPTCHA v3 site key), sending first asks Google for a token,
+ * which the server checks.
  */
-export function ContactForm({ to, reason, canSend = false }: { to: string; reason: Reason; canSend?: boolean }) {
+export function ContactForm({ to, reason, canSend = false, recaptcha = '' }: { to: string; reason: Reason; canSend?: boolean; recaptcha?: string }) {
   const [form, setForm] = useState<Form>({ name: '', email: '', organization: '', reason, message: '' })
   const [errors, setErrors] = useState<ContactErrors>({})
   const [href, setHref] = useState('')
@@ -38,7 +57,12 @@ export function ContactForm({ to, reason, canSend = false }: { to: string; reaso
   const send = async () => {
     setSent({ state: 'sending' })
     try {
-      const r = await fetch('/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(form) })
+      const captcha = recaptcha ? await recaptchaToken(recaptcha) : ''
+      if (recaptcha && !captcha) {
+        setSent({ state: 'failed', error: 'We couldn’t check that you’re not a robot. Reload the page and try again.' })
+        return
+      }
+      const r = await fetch('/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(captcha ? { ...form, captcha } : form) })
       const data = (await r.json().catch(() => ({}))) as { message?: string; error?: string }
       if (r.ok) setSent({ state: 'sent', message: data.message ?? 'Thanks, your message is on its way.' })
       else setSent({ state: 'failed', error: data.error ?? 'We couldn’t send your message just now.' })
@@ -82,6 +106,7 @@ export function ContactForm({ to, reason, canSend = false }: { to: string; reaso
 
   return (
     <form className="contact-form" noValidate onSubmit={submit}>
+      {canSend && recaptcha && <Script src={`https://www.google.com/recaptcha/api.js?render=${recaptcha}`} strategy="afterInteractive" />}
       <div className="field-row">
         <div className="field">
           <label htmlFor={id('name')}>Your name</label>
@@ -138,6 +163,12 @@ export function ContactForm({ to, reason, canSend = false }: { to: string; reaso
               : 'Email isn’t set up on this site yet.'}
         </p>
       </div>
+      {canSend && recaptcha && (
+        <p className="muted contact-recaptcha">
+          This form is protected by reCAPTCHA. Google’s <a href="https://policies.google.com/privacy">Privacy Policy</a> and{' '}
+          <a href="https://policies.google.com/terms">Terms of Service</a> apply.
+        </p>
+      )}
 
       {sent.state === 'failed' && (
         <p className="contact-result contact-failed" role="alert">

@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): reCAPTCHA v3 on the contact form
+
+Branch `feat/contact-recaptcha`.
+- **Server:** `src/captcha.rs` (`Captcha::Google` asks `siteverify` with the secret in the form body; `Fixed` for tests). On when `SCRAPTRON_RECAPTCHA_SECRET` is set with the contact form (`Security::with_captcha`, `main.rs`). `POST /api/contact` takes an optional `captcha` token; with reCAPTCHA on, a missing or failing one (not `success`, action not `contact`, score under `SCRAPTRON_RECAPTCHA_MIN_SCORE`, default 0.5, or Google unreachable) is 400 and nothing is kept or mailed. The try is counted for the rate limit before Google is asked.
+- **Landing:** `recaptchaSiteKey()` (`SCRAPTRON_RECAPTCHA_SITE_KEY`, key-shaped only). With it and a contact API, the form loads Google's v3 script, gets a token (action `contact`) on sending and says the form is protected by reCAPTCHA with Google's privacy and terms links. The route passes the token through (`captchaFrom`).
+- **Deploy:** compose passes `SCRAPTRON_RECAPTCHA_SECRET` to both servers; Terraform `recaptcha_site_key` goes to the landing service. The secret goes into `.env` by hand, never in user data.
+- **Why the demo request email didn't arrive (found 2026-12-08):** SES put `info@scraptron.com` on the account suppression list after a bounce on 2026-12-07 (the domain's MX is Cloudflare Email Routing, which didn't take info@), so SES drops every later message to it. `mail_inbox`/`mail_forward_to` weren't set, so SES receives nothing.
+- **Checked:** API test `contact_form_needs_a_passing_recaptcha` (none, empty or wrong token refused, nothing kept or sent; the right one sends); unit tests in `captcha.rs` (Google's answer judged, empty and huge tokens refused); landing tests (`captchaFrom`, `recaptchaSiteKey`, the reCAPTCHA note on the form).
+- **Not checked live:** a real token from Google (needs the keys on the servers).
+
 ## Latest (2026-12-08): access checks closed after a security review
 
 Branch `fix/security-access-checks`. A full security review of the repository found three places where one path skipped a check the rest of the code makes.

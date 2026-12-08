@@ -44,6 +44,8 @@ services:
       SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}
       # The website's contact form goes here (needs email on). Empty: the form can't send through this server.
       SCRAPTRON_CONTACT_TO: ${SCRAPTRON_CONTACT_TO:-}
+      # reCAPTCHA v3 secret key: the contact form then needs a token Google passes. Empty: no reCAPTCHA.
+      SCRAPTRON_RECAPTCHA_SECRET: ${SCRAPTRON_RECAPTCHA_SECRET:-}
     volumes:
       # The setup code, the local token and the worker binaries (worker-binaries/scraptron-Darwin-arm64, ...).
       - ${SCRAPTRON_DATA:-/srv/scraptron}/scraptron:/data
@@ -61,6 +63,7 @@ services:
       SCRAPTRON_DEMO_SIGNUP: ${SCRAPTRON_DEMO_SIGNUP:-on}
       # The contact form can send here too (point the landing page's SCRAPTRON_CONTACT_API at this server).
       SCRAPTRON_CONTACT_TO: ${SCRAPTRON_CONTACT_TO:-}
+      SCRAPTRON_RECAPTCHA_SECRET: ${SCRAPTRON_RECAPTCHA_SECRET:-}
       SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}
       SCRAPTRON_SES_REGION: ${SCRAPTRON_SES_REGION:-eu-north-1}
       SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}

@@ -4,6 +4,9 @@
 //! Anyone may call it, so it only ever mails that one fixed address (never one the caller names) and is
 //! limited per sender and per caller address. Off (404) unless the server sends email and has the address.
 //!
+//! With reCAPTCHA on (`SCRAPTRON_RECAPTCHA_SECRET`, `crate::captcha`), a message also needs a token from the
+//! page that Google passes, so bots can't fill the team's inbox.
+//!
 //! Each message is also kept (`contact_requests`, 90 days) for the admins' Demo requests page
 //! (`routes/demo_requests.rs`), where a demo server makes demo accounts from them.
 
@@ -30,6 +33,9 @@ struct ContactBody {
     organization: String,
     reason: String,
     message: String,
+    /// The reCAPTCHA token the page got from Google; needed when the server has reCAPTCHA on.
+    #[serde(default)]
+    captcha: String,
 }
 
 /// The reasons the website offers, by id (`landing/lib/contact.ts`).
@@ -76,6 +82,12 @@ async fn send(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<Clie
     }
     s.hub.logins.failed(&by_sender, None);
     s.hub.logins.failed(&by_caller, None);
+    // Counted first, so a bot's failed tries are limited too.
+    if let Some(c) = &s.security.captcha {
+        if !c.passes(&b.captcha).await {
+            return Err(AppError::bad("We couldn't confirm you're not a robot. Reload the page and send your message again."));
+        }
+    }
 
     sqlx::query("INSERT INTO contact_requests (name, email, organization, reason, message) VALUES ($1, $2, $3, $4, $5)")
         .bind(&name)

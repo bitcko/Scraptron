@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SendLimits, formFrom, sendContact } from '../contact-send'
+import { SendLimits, captchaFrom, formFrom, sendContact } from '../contact-send'
 
 const good = { name: ' Ada ', email: 'ada@example.com', organization: '', reason: 'demo', message: 'I would like to see the board.' }
 const reply = (status: number, body: object) => Promise.resolve(new Response(JSON.stringify(body), { status }))
@@ -12,6 +12,15 @@ describe('sending the contact form', () => {
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit]
     expect(url).toBe('https://app.example.com/api/contact')
     expect(JSON.parse(init.body as string)).toEqual({ ...good, name: 'Ada' })
+  })
+
+  it('passes the reCAPTCHA token on to the server, and only a string one', async () => {
+    const f = vi.fn(() => reply(200, {}))
+    await sendContact('https://x/api/contact', { ...good, captcha: ' tok ' }, f as never)
+    expect(JSON.parse((f.mock.calls[0] as unknown as [string, RequestInit])[1].body as string).captcha).toBe('tok')
+    expect(captchaFrom({ captcha: 5 })).toBe('')
+    expect(captchaFrom({ captcha: 'x'.repeat(4001) })).toBe('')
+    expect(captchaFrom(null)).toBe('')
   })
 
   it('refuses a bad form without calling the server', async () => {

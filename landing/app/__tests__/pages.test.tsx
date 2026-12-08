@@ -92,6 +92,13 @@ describe('contact form', () => {
     expect(h).toContain('Send message')
     expect(h).toContain('goes straight to our team')
     expect(h).not.toContain('Write the email')
+    expect(h).not.toContain('reCAPTCHA')
+  })
+
+  it('says reCAPTCHA protects it when the site has a key', () => {
+    const h = html(<ContactForm to="" reason="demo" canSend recaptcha="6LcTestKeyTestKeyTestKeyTestKey" />)
+    expect(h).toContain('protected by reCAPTCHA')
+    expect(h).toContain('policies.google.com/privacy')
   })
 })
 

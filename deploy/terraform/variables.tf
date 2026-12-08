@@ -129,6 +129,12 @@ variable "contact_email" {
   default     = ""
 }
 
+variable "recaptcha_site_key" {
+  description = "The contact form's reCAPTCHA v3 site key (public; google.com/recaptcha/admin). The landing page asks Google for a token with it. Put the secret key in the server's .env as SCRAPTRON_RECAPTCHA_SECRET by hand: it never goes into user data. Empty: no reCAPTCHA."
+  type        = string
+  default     = ""
+}
+
 variable "mail_inbox" {
   description = "Receive email at this address through SES, e.g. info@example.com (on mail_domain). Kept 90 days in a private S3 bucket. Its MX record is in the dns_records output and replaces any other mail host for that domain. Empty: SES receives nothing."
   type        = string

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FOOTER_NAV, MENU_GROUPS, PAGES, SITE_NAV } from '../nav'
 import { REASONS, reasonFrom } from '../contact'
 import { detailPage } from '../details'
-import { OWN_ANALYTICS_ID, OWN_CONTACT_API, analyticsId, contactApi, contactEmail } from '../site'
+import { OWN_ANALYTICS_ID, OWN_CONTACT_API, analyticsId, contactApi, contactEmail, recaptchaSiteKey } from '../site'
 import { CONNECT_APPS, connectApp, connectCommand } from '../tools'
 
 describe('site pages and links', () => {
@@ -20,6 +20,21 @@ describe('site pages and links', () => {
       const path = l.href.split(/[?#]/)[0]!
       const file = path === '/' ? 'page.tsx' : `${path.slice(1)}/page.tsx`
       expect(existsSync(join(import.meta.dirname, '../../app', file)), l.href).toBe(true)
+    }
+  })
+
+  it('takes the reCAPTCHA site key only when it looks like one', () => {
+    const was = process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
+    try {
+      process.env.SCRAPTRON_RECAPTCHA_SITE_KEY = ' 6LcTestKeyTestKeyTestKeyTestKey '
+      expect(recaptchaSiteKey()).toBe('6LcTestKeyTestKeyTestKeyTestKey')
+      process.env.SCRAPTRON_RECAPTCHA_SITE_KEY = 'x&onload=alert(1)aaaaaaaaaaaaaa'
+      expect(recaptchaSiteKey()).toBe('')
+      delete process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
+      expect(recaptchaSiteKey()).toBe('')
+    } finally {
+      if (was === undefined) delete process.env.SCRAPTRON_RECAPTCHA_SITE_KEY
+      else process.env.SCRAPTRON_RECAPTCHA_SITE_KEY = was
     }
   })
 

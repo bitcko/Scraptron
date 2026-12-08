@@ -36,7 +36,7 @@ export function TeamsScreen() {
   return (
     <>
       <PageHeader title={t('Teams.title')} sub={t('Teams.sub')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('Teams.new')}</Button>} />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
+      <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
         {vm.teams.length === 0 ? (
           <Card>
             <Empty icon={<Users size={28} />} title={t('Teams.emptyTitle')} action={<Button variant="primary" onClick={() => setEditing('new')}>{t('Teams.new')}</Button>}>

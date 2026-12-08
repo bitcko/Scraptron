@@ -531,6 +531,8 @@ src/lib/routes.ts   route constants
 
 The data flow is RemoteService → Repository (parses with zod, returns `Result`, never throws) → view-model (TanStack Query reads, `useCommand` writes) → component. `VITE_DATA_MODE=local npm run dev` runs the UI on the in-memory repositories, with no API.
 
+Every screen but the dashboard is lazy-loaded (`src/app/app.tsx`), so the first page loads only the dashboard's code; while a screen's code or data loads it shows a skeleton in the shape of that page (`LoadingSkeleton` in `src/ui/molecules/skeleton.tsx`, through `QueryState`'s `skeleton`). On the landing page, the demo panels hold their space with a skeleton until their script fills them.
+
 ## Security
 
 - **Local only:** the API and UI listen on `127.0.0.1` only, and Postgres on `127.0.0.1:5445`.

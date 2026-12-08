@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { ContactForm } from '../contact/contact-form'
@@ -117,5 +119,22 @@ describe('inside the app', () => {
     expect(html(<AppFrame initial="plan" />)).toContain('Approve plan')
     expect(html(<AppFrame initial="review" />)).toContain('src/auth/github.ts')
     expect(html(<AppFrame initial="machines" />)).toContain('build-box')
+  })
+})
+
+describe('home page demos before their script loads', () => {
+  const css = readFileSync(join(import.meta.dirname, '../landing.css'), 'utf8')
+  const page = readFileSync(join(import.meta.dirname, '../page.tsx'), 'utf8')
+
+  it('hold their space with a skeleton, so the page does not jump', () => {
+    for (const [cls, id] of [['sessions', 'sessions'], ['diff', 'diff'], ['kanban', 'kanban']]) {
+      // The panel starts empty on the server; the script fills it.
+      expect(page).toMatch(new RegExp(`className="${cls}" id="${id}"[^>]*></(ul|div)>`))
+      expect(css).toMatch(new RegExp(`\\.${cls}:empty \\{\\s*min-height: \\d+px;`))
+    }
+  })
+
+  it('pulse only for people who did not ask for less motion', () => {
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\n {2}\.sessions:empty, \.diff:empty, \.kanban:empty \{ animation: skeleton-pulse/)
   })
 })

@@ -4,8 +4,8 @@ import { useTranslations } from 'use-intl'
 import type { Plan, PlanDecision, PlanTask, Project } from '@/domain/models'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { AssistantSettingsDialog } from '@/features/manager/components/manager-settings'
-import { Badge, Button, Spinner } from '@/ui/atoms'
-import { Card, CardHeader } from '@/ui/molecules'
+import { Badge, Button } from '@/ui/atoms'
+import { Card, CardHeader, LoadingSkeleton } from '@/ui/molecules'
 import { useProductOwner } from './use-product-owner'
 
 /**
@@ -34,7 +34,7 @@ export function ProductOwnerCard({ project, canEdit }: { project: Project; canEd
       {open && (vm.agent ? (
         <ChatPanel agent={vm.agent} projects={[project]} fixedProjectId={project.id} className="h-[28rem] border-b border-line" />
       ) : (
-        <div className="p-4"><Spinner label={t('loading')} /></div>
+        <LoadingSkeleton variant="chat" className="h-[28rem] border-b border-line p-4" label={t('loading')} />
       ))}
       {vm.proposals.length > 0 && (
         <div className="flex flex-col gap-4 p-4">

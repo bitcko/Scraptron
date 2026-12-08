@@ -25,7 +25,7 @@ export function UsageScreen() {
     <>
       <PageHeader title={t('title')} sub={t('sub')} actions={vm.demo ? <Badge tone="amber"><FlaskConical size={13} /> {t('demo')}</Badge> : undefined} />
       {vm.demo && <p className="mb-5 rounded-xl border border-line bg-surface-2 px-4 py-2.5 text-[13px] text-muted">{t('demoNote')}</p>}
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+      <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {r && (
           <>
             <div className="mb-6 grid gap-3 sm:grid-cols-3">

@@ -137,7 +137,7 @@ export function OfficeScreen() {
       </p>
       <div className="relative min-h-0 flex-1">
         <div ref={host} className="absolute inset-0 isolate bg-[#12122a]" />
-        <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+        <QueryState skeleton="block" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
           {vm.rooms.length === 0 && (
             <div className="absolute inset-0 grid place-items-center bg-bg/80">
               <Empty icon={<Orbit size={30} />} title={vm.project ? t('emptyProject') : t('empty')}

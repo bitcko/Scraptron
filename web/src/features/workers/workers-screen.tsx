@@ -53,7 +53,7 @@ export function WorkersScreen() {
         }
       />
       {admin && <NetworkCard network={vm.network} busy={vm.setNetwork.isRunning} onSet={(on, address) => vm.setNetwork.execute(on, address)} />}
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+      <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         <div className="grid gap-4 lg:grid-cols-2">
           {vm.workers.map((w) => (
             <WorkerCard key={w.id} w={w} onEdit={() => setEditing(w)} onRotate={() => rotate(w)} onRemove={() => remove(w)} onShare={me ? () => setSharing(w) : undefined} onLeave={() => leave(w)} />

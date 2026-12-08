@@ -8,8 +8,8 @@ import type { Note, NoteFilter } from '@/domain/models'
 import { unwrap } from '@/domain/result'
 import { useAction } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
-import { Button, Spinner, Textarea } from '@/ui/atoms'
-import { Select } from '@/ui/molecules'
+import { Button, Textarea } from '@/ui/atoms'
+import { LoadingSkeleton, Select } from '@/ui/molecules'
 import { timeAgo } from '@/ui/format'
 import { useConfirm } from '@/ui/organisms/confirm'
 
@@ -49,7 +49,7 @@ export function MemoryPanel({ filter, targets, names = {}, canEdit = true, empty
   return (
     <div className="flex flex-col">
       {q.isPending ? (
-        <div className="p-4"><Spinner label={tc('loading')} /></div>
+        <LoadingSkeleton variant="lines" className="p-4" label={tc('loading')} />
       ) : !q.data?.length ? (
         <p className="flex items-start gap-2 px-4 py-3 text-[13px] text-muted"><Brain size={15} className="mt-0.5 shrink-0" /> {empty}</p>
       ) : (

@@ -68,7 +68,7 @@ export function ProjectScreen() {
   }
 
   return (
-    <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+    <QueryState skeleton="detail" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
       {p && (
         <>
           <Link to={routes.projects} className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">

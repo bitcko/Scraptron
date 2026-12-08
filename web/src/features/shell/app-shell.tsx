@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { DemoBanner } from '@/features/auth/demo-banner'
-import { Bot, ChartColumn, CheckSquare, ChevronsLeft, ChevronsRight, Contact, Crown, FolderKanban, LayoutDashboard, LogOut, Menu, Monitor, Moon, Orbit, Plug, Server, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react'
+import { Bot, ChartColumn, CheckSquare, ChevronsLeft, ChevronsRight, Contact, Crown, FolderKanban, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, Orbit, Plug, Server, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import { unwrap } from '@/domain/result'
-import { useAuthActions, useMe } from '@/features/auth/use-auth'
+import { useAuthActions, useAuthStatus, useMe } from '@/features/auth/use-auth'
 import { useLiveConnected } from '@/features/shared/live-context'
 import { NotificationAlerts } from '@/features/notifications/components/notification-alerts'
 import { NotificationBell } from '@/features/notifications/components/notification-bell'
@@ -18,7 +18,8 @@ import { personInitials } from '@/domain/services'
 import { useTheme, type ThemeChoice } from '@/ui/theme'
 import { LiveTree } from './live-tree'
 
-type Item = { to: string; key: string; icon: ReactNode; admin?: boolean; demo?: boolean; count?: 'running' | 'plans' }
+/** `demoServer`: only on a demo server (`SCRAPTRON_DEMO_DAYS`). */
+type Item = { to: string; key: string; icon: ReactNode; admin?: boolean; demo?: boolean; demoServer?: boolean; count?: 'running' | 'plans' }
 /** Grouped by what you do: the daily work, the company you run, and setup. */
 const GROUPS: { key: string; items: Item[] }[] = [
   {
@@ -45,6 +46,7 @@ const GROUPS: { key: string; items: Item[] }[] = [
       { to: routes.workers, key: 'workers', icon: <Server size={16} /> },
       { to: routes.usage, key: 'usage', icon: <ChartColumn size={16} />, demo: true },
       { to: routes.people, key: 'people', icon: <Contact size={16} />, admin: true },
+      { to: routes.demoRequests, key: 'demoRequests', icon: <Inbox size={16} />, admin: true, demoServer: true },
     ],
   },
 ]
@@ -75,6 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const wide = location.pathname === routes.tasks || /^\/projects\/[^/]+$/.test(location.pathname)
   const me = useMe()
   const usage = useUsageAvailable()
+  const demoServer = !!useAuthStatus().data?.demo_days
   const counts = useCounts()
   const connected = useLiveConnected()
   // Going to another page closes the menu.
@@ -91,7 +94,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav = (mini: boolean) => (
     <nav className="flex flex-1 flex-col gap-4 overflow-y-auto px-2 py-3" aria-label={t('Nav.main')}>
       {GROUPS.map((g) => {
-        const items = g.items.filter((n) => (!n.admin || me?.role === 'admin') && (!n.demo || usage))
+        const items = g.items.filter((n) => (!n.admin || me?.role === 'admin') && (!n.demo || usage) && (!n.demoServer || demoServer))
         if (!items.length) return null
         return (
           <div key={g.key} className="flex flex-col gap-0.5">

@@ -3,6 +3,9 @@
 //! longer sign in, and the scheduler deletes it with everything it made: projects (and their chats,
 //! tasks, plans, sprints, notes and worktrees), agents, teams, machines, notes, tokens and sign-ins.
 //!
+//! With `SCRAPTRON_DEMO_SIGNUP=off` nobody signs up: an admin makes each account from a contact request
+//! (`routes/demo_requests.rs`), and the password comes by email.
+//!
 //! Sign-up reuses invites: the visitor invites themselves (an `account` invite with no inviter), the link
 //! comes by email, and the invite page makes the account. So an address is proven before an account exists.
 
@@ -22,13 +25,23 @@ use crate::state::AppState;
 const SIGNUP_DAYS: i32 = 1;
 
 /// Where a closing demo account is sent to keep working.
-fn install_url() -> String {
+pub fn install_url() -> String {
+    format!("{}/install", site_url())
+}
+
+/// Where visitors ask for a demo when sign-up is off: the website's contact page, with "A demo" picked.
+pub fn contact_url() -> String {
+    format!("{}/contact?reason=demo", site_url())
+}
+
+/// The public website (`SCRAPTRON_SITE_URL`), without a trailing slash.
+fn site_url() -> String {
     let site = std::env::var("SCRAPTRON_SITE_URL").unwrap_or_else(|_| "https://scraptron.com".into());
-    format!("{}/install", site.trim_end_matches('/'))
+    site.trim_end_matches('/').to_string()
 }
 
 /// Demo accounts alive at once (`SCRAPTRON_DEMO_MAX`, 200 by default); past it, sign-up waits.
-fn max_accounts() -> i64 {
+pub fn max_accounts() -> i64 {
     std::env::var("SCRAPTRON_DEMO_MAX").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(200)
 }
 
@@ -45,7 +58,7 @@ struct SignupBody {
 /// `POST /api/auth/signup`: a visitor asks for a demo account. The answer is the same whether or not the
 /// address has an account, so it doesn't tell who uses the demo.
 async fn signup(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<ClientIp>, Json(b): Json<SignupBody>) -> ApiResult<Json<Value>> {
-    let Some(days) = s.security.demo_days else {
+    let Some(days) = s.security.demo_days.filter(|_| s.security.demo_signup) else {
         return Err(AppError::NotFound("Not found.".into()));
     };
     let Some((mailer, site)) = s.security.mailer() else {

@@ -22,6 +22,7 @@ pub async fn run(s: &AppState) {
     crate::backup::daily(&s.db).await;
     crate::notify::overdue(s).await;
     crate::demo::tick(s).await;
+    crate::routes::contact::tidy(s).await;
     for worker in s.hub.online() {
         crate::routes::team::deliver_waiting(s, worker).await;
     }

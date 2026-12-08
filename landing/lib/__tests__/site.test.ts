@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FOOTER_NAV, MENU_GROUPS, PAGES, SITE_NAV } from '../nav'
 import { REASONS, reasonFrom } from '../contact'
 import { detailPage } from '../details'
-import { OWN_ANALYTICS_ID, analyticsId, contactEmail } from '../site'
+import { OWN_ANALYTICS_ID, OWN_CONTACT_API, analyticsId, contactApi, contactEmail } from '../site'
 import { CONNECT_APPS, connectApp, connectCommand } from '../tools'
 
 describe('site pages and links', () => {
@@ -119,6 +119,31 @@ describe('google analytics', () => {
     } finally {
       set('SCRAPTRON_SITE_URL', was.site)
       set('SCRAPTRON_GA_ID', was.ga)
+    }
+  })
+})
+
+describe('contact form endpoint', () => {
+  it('is the demo server at scraptron.com, the setting when given, and off elsewhere', () => {
+    const was = { site: process.env.SCRAPTRON_SITE_URL, api: process.env.SCRAPTRON_CONTACT_API }
+    const set = (k: 'SCRAPTRON_SITE_URL' | 'SCRAPTRON_CONTACT_API', v: string | undefined) => {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    try {
+      set('SCRAPTRON_CONTACT_API', undefined)
+      set('SCRAPTRON_SITE_URL', undefined)
+      expect(contactApi()).toBe('')
+      set('SCRAPTRON_SITE_URL', 'https://scraptron.com')
+      expect(contactApi()).toBe(OWN_CONTACT_API)
+      set('SCRAPTRON_CONTACT_API', 'https://app.example.com/api/contact')
+      expect(contactApi()).toBe('https://app.example.com/api/contact')
+      set('SCRAPTRON_SITE_URL', 'https://example.com')
+      set('SCRAPTRON_CONTACT_API', undefined)
+      expect(contactApi()).toBe('')
+    } finally {
+      set('SCRAPTRON_SITE_URL', was.site)
+      set('SCRAPTRON_CONTACT_API', was.api)
     }
   })
 })

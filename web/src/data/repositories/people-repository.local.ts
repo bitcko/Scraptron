@@ -25,6 +25,7 @@ import type {
   TwoFactorStatus,
   TwoFactorSetup,
   ResetRequest,
+  DemoRequest,
   ResetLink,
   TeamPerson,
   Notification,
@@ -51,6 +52,10 @@ export class LocalPeople {
   demoDays: number | null = null
   /** Addresses that asked for a demo account. */
   signups: string[] = []
+  /** Demo server without public sign-up: where visitors ask for a demo instead. */
+  demoRequestUrl: string | null = null
+  /** What visitors wrote in the contact form; `password` is what the welcome email would carry. */
+  demoRequests: (DemoRequest & { password?: string })[] = []
   invites: (Invite & { token: string; target: string; share?: ShareInput })[] = []
   members: Record<string, Members['members']> = {}
   /** Who is in whose workspace (owner id → members). */
@@ -86,7 +91,7 @@ export class LocalAuthRepository implements AuthRepository {
   constructor(p: LocalPeople) {
     this.p = p
   }
-  status = async (): Promise<Result<AuthStatus>> => ok({ setup_needed: this.p.users.length === 0, user: this.p.meRow(), via_network: false, setup_code_needed: false, email: this.p.demoDays !== null, demo_days: this.p.demoDays })
+  status = async (): Promise<Result<AuthStatus>> => ok({ setup_needed: this.p.users.length === 0, user: this.p.meRow(), via_network: false, setup_code_needed: false, email: this.p.demoDays !== null, demo_days: this.p.demoDays, demo_request_url: this.p.demoRequestUrl })
   setup = async (i: SetupInput): Promise<Result<Me>> => {
     if (this.p.users.length) return err(new AppError('conflict', 'setup', 'The owner account already exists. Sign in instead.', 409))
     if (i.password.length < 10) return invalid('Use at least 10 characters for the password.')
@@ -329,6 +334,38 @@ export class LocalPeopleRepository implements PeopleRepository {
   clearErrors = async (): Promise<Result<void>> => {
     this.p.errors = []
     return ok(undefined)
+  }
+  private demoRequest(id: string): Result<DemoRequest & { password?: string }> {
+    const r = this.p.meRow()?.role === 'admin' ? this.p.demoRequests.find((x) => x.id === id) : undefined
+    return r ? ok(r) : err(new AppError('not_found', 'request', 'Request not found.', 404))
+  }
+  demoRequests = async (): Promise<Result<DemoRequest[]>> => {
+    if (this.p.meRow()?.role !== 'admin') return err(new AppError('not_found', 'page', 'Page not found.', 404))
+    return ok(this.p.demoRequests.map(({ password: _, ...r }) => r))
+  }
+  makeDemoAccount = async (id: string): Promise<Result<DemoRequest>> => {
+    const found = this.demoRequest(id)
+    if (!found.ok) return found
+    const r = found.value
+    const conflict = (msg: string) => err(new AppError('conflict', 'demo', msg, 409))
+    if (this.p.demoDays === null) return conflict('Only a demo server makes demo accounts (SCRAPTRON_DEMO_DAYS). Answer this request by email instead.')
+    if (r.status === 'approved') return conflict('An account was already made from this request.')
+    if (this.p.users.some((u) => u.email.toLowerCase() === r.email.toLowerCase())) return conflict(`${r.email} already has an account here.`)
+    const ends = new Date(Date.now() + this.p.demoDays * 86_400_000).toISOString()
+    const password = `demo${++this.p.n}password`
+    this.p.users.push({ id: `u${++this.p.n}`, email: r.email.toLowerCase(), name: r.name, role: 'member', created_at: now(), two_factor: false, password, expires_at: ends })
+    Object.assign(r, { status: 'approved', handled_at: now(), handled_by: this.p.meRow()!.name, account_ends: ends, account_open: true, password })
+    const { password: _, ...shown } = r
+    return ok(shown)
+  }
+  declineDemoRequest = async (id: string): Promise<Result<DemoRequest>> => {
+    const found = this.demoRequest(id)
+    if (!found.ok) return found
+    const r = found.value
+    if (r.status !== 'new') return err(new AppError('conflict', 'demo', 'This request was already handled.', 409))
+    Object.assign(r, { status: 'declined', handled_at: now(), handled_by: this.p.meRow()!.name })
+    const { password: _, ...shown } = r
+    return ok(shown)
   }
   resetRequests = async (): Promise<Result<ResetRequest[]>> =>
     ok(

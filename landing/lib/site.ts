@@ -31,12 +31,15 @@ export const analyticsId = () => {
 /** Where the source and the issue tracker live. */
 export const REPO_URL = 'https://github.com/bitcko/Scraptron'
 
+/** Where scraptron.com's own contact form goes: the demo server, where admins make demo accounts from it. */
+export const OWN_CONTACT_API = 'https://demo.scraptron.com/api/contact'
+
 /**
  * The Scraptron server's contact endpoint (`SCRAPTRON_CONTACT_API`, e.g. https://app.example.com/api/contact).
  * With it, the contact form sends through the server's email (Amazon SES); without it, the form falls back
- * to the visitor's own email app. Empty when unset or not an http(s) address.
+ * to the visitor's own email app. Unset at scraptron.com, it is Scraptron's own demo server; elsewhere empty.
  */
-export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, '')
+export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_CONTACT_API : '')
 
 /**
  * Where the contact form's email goes (`SCRAPTRON_CONTACT_EMAIL`). Without `contactApi`, or when sending

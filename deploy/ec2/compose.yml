@@ -1,6 +1,7 @@
 # Scraptron on one server: Postgres + scraptron (hosted mode) + Caddy (HTTPS with automatic certificates).
 # Optionally a second, demo server on the same machine (COMPOSE_PROFILES=demo): its own database and data,
-# open sign-up by email, and accounts that close and are deleted after SCRAPTRON_DEMO_DAYS.
+# open sign-up by email (or, with SCRAPTRON_DEMO_SIGNUP=off, accounts made by an admin from contact requests),
+# and accounts that close and are deleted after SCRAPTRON_DEMO_DAYS.
 # On the instance: cp deploy/ec2/env.example deploy/ec2/.env, fill it in, then
 #   docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env up -d --build
 # Only Caddy is published (80 for the certificate check and redirect, 443 for everything else).
@@ -56,6 +57,10 @@ services:
       SCRAPTRON_PUBLIC_URL: https://${SCRAPTRON_DEMO_DOMAIN:-demo.invalid}
       SCRAPTRON_DEMO_DAYS: ${SCRAPTRON_DEMO_DAYS:-7}
       SCRAPTRON_DEMO_MAX: ${SCRAPTRON_DEMO_MAX:-200}
+      # off: nobody signs up; admins make demo accounts from the contact form's requests (Demo requests page).
+      SCRAPTRON_DEMO_SIGNUP: ${SCRAPTRON_DEMO_SIGNUP:-on}
+      # The contact form can send here too (point the landing page's SCRAPTRON_CONTACT_API at this server).
+      SCRAPTRON_CONTACT_TO: ${SCRAPTRON_CONTACT_TO:-}
       SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}
       SCRAPTRON_SES_REGION: ${SCRAPTRON_SES_REGION:-eu-north-1}
       SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}

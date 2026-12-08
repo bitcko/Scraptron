@@ -29,6 +29,8 @@ export const AuthStatusSchema = z.object({
   email: z.boolean().default(false),
   /** Demo server: anyone may ask for an account, which lasts this many days. */
   demo_days: z.number().nullish(),
+  /** Demo server without public sign-up: where visitors ask for a demo (the website's contact page). */
+  demo_request_url: z.string().nullish(),
 })
 export type AuthStatus = z.infer<typeof AuthStatusSchema>
 
@@ -172,6 +174,27 @@ export const RecoveryCodesSchema = z.object({ recovery_codes: z.array(z.string()
 
 export const ResetRequestSchema = z.object({ user_id: z.string(), name: z.string(), email: z.string(), created_at: z.string() })
 export type ResetRequest = z.infer<typeof ResetRequestSchema>
+
+/** What a visitor wrote in the website's contact form, for the admins' Demo requests page. */
+export const DemoRequestSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  organization: z.string().default(''),
+  reason: z.string(),
+  reason_label: z.string(),
+  message: z.string(),
+  /** An account was made from it (`approved`), it was turned down (`declined`), or nobody looked yet. */
+  status: z.enum(['new', 'approved', 'declined']).catch('new'),
+  handled_at: z.string().nullable().default(null),
+  handled_by: z.string().nullable().default(null),
+  /** When the demo account made from it closes. */
+  account_ends: z.string().nullable().default(null),
+  /** That account still exists: it is deleted when it closes. */
+  account_open: z.boolean().default(false),
+  created_at: z.string(),
+})
+export type DemoRequest = z.infer<typeof DemoRequestSchema>
 
 export const ResetLinkSchema = z.object({ path: z.string(), expires_at: z.string() })
 export type ResetLink = z.infer<typeof ResetLinkSchema>

@@ -43,6 +43,9 @@ pub struct Security {
     /// Demo server: anyone may ask for an account, and every account made by an invite closes and is
     /// deleted after this many days (`SCRAPTRON_DEMO_DAYS`).
     pub demo_days: Option<i64>,
+    /// Demo server: visitors may make their own account (`/auth/signup`). Off with `SCRAPTRON_DEMO_SIGNUP=off`:
+    /// then only an admin makes demo accounts, from the contact requests (`routes/demo_requests.rs`).
+    pub demo_signup: bool,
     /// Where the website's contact form goes (`SCRAPTRON_CONTACT_TO`, e.g. info@example.com). Needs email on.
     pub contact_to: Option<String>,
 }
@@ -100,6 +103,7 @@ impl Security {
             port,
             mail: None,
             demo_days: None,
+            demo_signup: true,
             contact_to: None,
         }
     }
@@ -121,6 +125,12 @@ impl Security {
 
     pub fn with_demo(mut self, days: i64) -> Self {
         self.demo_days = Some(days);
+        self
+    }
+
+    /// Demo server without public sign-up: admins make the accounts.
+    pub fn without_signup(mut self) -> Self {
+        self.demo_signup = false;
         self
     }
 

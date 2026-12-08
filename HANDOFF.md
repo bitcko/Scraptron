@@ -1,5 +1,17 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): demo accounts made by an admin from contact requests
+
+Branch `feat/demo-requests`.
+- **Contact requests kept:** `POST /api/contact` (`routes/contact.rs`) also saves each message in `contact_requests` (migration `0052_contact_requests.sql`); `contact::tidy` (scheduler, every minute) deletes those older than 90 days. The team's email links to the Demo requests page.
+- **Public sign-up off:** `SCRAPTRON_DEMO_SIGNUP=off` (`Security::without_signup`, `demo_signup`): `/api/auth/signup` answers 404, and `auth/status` gives `demo_request_url` (`demo::contact_url`, the website's `/contact?reason=demo`). The sign-in page shows "Ask for a N-day demo" there instead of "Try it free"; `/signup` says to ask on the contact page.
+- **Demo requests page** (`routes/demo_requests.rs`, under `/users/…` so the local token and access tokens can't make accounts; admins only, everyone else 404): `GET /api/users/demo-requests`, `POST …/{id}/account` (demo server only: a member account closing after `SCRAPTRON_DEMO_DAYS`, a random 16-character password emailed with `mail::demo_welcome`, only its Argon2id hash kept; refused when already made, when the email has an account, or past `SCRAPTRON_DEMO_MAX`), `POST …/{id}/decline`. The request keeps who handled it, the account and when it closes (`account_open` turns false when the demo purge deletes it).
+- **Web:** `features/people/demo-requests-screen.tsx` + `use-demo-requests.ts` at `/demo-requests`, in the Setup menu for admins on a demo server; `PeopleRepository.demoRequests` / `makeDemoAccount` / `declineDemoRequest` (remote, impl, in-memory); strings in `DemoRequests.*` and `Auth.askForDemo` / `signupAsk*`.
+- **Landing:** `contactApi()` defaults to `https://demo.scraptron.com/api/contact` when the page is scraptron.com and `SCRAPTRON_CONTACT_API` is unset (the Lightsail instance has none set).
+- **Deploy:** compose's demo service passes `SCRAPTRON_DEMO_SIGNUP` and `SCRAPTRON_CONTACT_TO`; Terraform `demo_signup` (user data, and the landing's contact API pointing at the demo server); `demo_days = 5` locally.
+- **Checked:** API test `demo_requests_become_accounts_made_by_an_admin` (sign-up 404 and the ask link, the request kept and linked in the team email, the local token refused, the account closing in 5 days, the emailed password signs in and isn't stored, once only, demo members and non-admins get 404, an address with an account refused, decline, the purge marks it ended, 90-day cleanup, no accounts off a demo server); unit test for the password; vitest `demo-requests.test.tsx` (make, decline, empty, admins only, menu only on a demo server, the sign-in link); landing `contactApi` test; full checks.
+- **Not checked live:** a real email to a visitor (SES is in the sandbox: only verified addresses get mail until production access is granted).
+
 ## Latest (2026-12-08): Google Analytics on scraptron.com and the hosted app
 
 - **Landing:** `landing/app/google-tag.tsx` (in the root layout) loads gtag.js with `next/script` after the page is interactive. `analyticsId()` in `landing/lib/site.ts` gives the id: `SCRAPTRON_GA_ID` when it is a `G-…` id, else Scraptron's own (`G-3LQ39JH28V`) when `SCRAPTRON_SITE_URL` is `https://scraptron.com`, else nothing. The 404 page is prerendered at build time without that address, so it has no tag.

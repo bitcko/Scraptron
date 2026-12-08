@@ -6,7 +6,8 @@ use crate::state::AppState;
 
 pub mod access_tokens;
 pub mod account;
-mod contact;
+pub mod contact;
+mod demo_requests;
 pub mod mcp_http;
 pub mod mcp_servers;
 pub mod skills;
@@ -61,6 +62,7 @@ pub fn router() -> Router<AppState> {
         .merge(account::router())
         .merge(crate::demo::router())
         .merge(contact::router())
+        .merge(demo_requests::router())
         .merge(access_tokens::router())
         .merge(mcp_servers::router())
         .merge(mcp_http::router())

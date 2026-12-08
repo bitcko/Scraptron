@@ -387,26 +387,6 @@ pub fn demo_closed(to: &str, name: &str, install_url: &str, site: &str) -> Email
     .to(to, "Your Scraptron demo has ended", site)
 }
 
-/// An admin made a demo account from a contact request: how to sign in, and when it closes.
-pub fn demo_welcome(to: &str, name: &str, password: &str, sign_in: &str, ends: DateTime<Utc>, install_url: &str, site: &str) -> Email {
-    Letter {
-        preheader: "Your Scraptron demo account is ready.",
-        heading: "Your demo account is ready",
-        paragraphs: vec![
-            format!("Hi {name},"),
-            "Thanks for your interest in Scraptron. We made a demo account for you. Sign in with:".into(),
-            format!("Email: {to}"),
-            format!("Password: {password}"),
-            "You can change the password under your account once you're in.".into(),
-            format!("Your demo account closes on {}. Then it is deleted with everything in it: projects, tasks, chats, agents and notes. Install Scraptron on your own machine ({install_url}) to keep your work.", when(ends)),
-        ],
-        button: "Sign in",
-        url: sign_in,
-        note: "Keep this email to yourself: anyone who has it can sign in to your demo account.".into(),
-    }
-    .to(to, "Your Scraptron demo account", site)
-}
-
 /// What a visitor wrote in the website's contact form.
 pub struct ContactMessage<'a> {
     pub name: &'a str,

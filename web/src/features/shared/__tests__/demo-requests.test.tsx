@@ -14,7 +14,7 @@ const request = (id: string, name: string, email: string, reason = 'demo', label
 function demoServer() {
   const people = new LocalPeople()
   people.demoDays = 5
-  people.demoRequestUrl = 'https://scraptron.com/contact?reason=demo'
+  people.demoSignup = false
   people.demoRequests = [request('r1', 'Ada', 'ada@example.com'), request('r2', 'Bob', 'bob@example.com', 'install', 'Private install or support')]
   return people
 }
@@ -34,9 +34,19 @@ describe('Demo requests', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Create a demo account for Ada?' })
     expect(within(dialog).getByText(/closes after 5 days/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Create demo account' }))
-    expect(await screen.findByText('Demo account made. The sign-in details are on their way to ada@example.com.')).toBeInTheDocument()
-    expect(await within(screen.getByRole('listitem', { name: 'Request from Ada' })).findByText(/Account until/)).toBeInTheDocument()
+    // The details are shown once, for the admin to send; nothing is emailed.
     const made = people.users.find((u) => u.email === 'ada@example.com')!
+    const details = await screen.findByRole('dialog', { name: 'Send Ada their sign-in details' })
+    expect(within(details).getByText('ada@example.com')).toBeInTheDocument()
+    expect(within(details).getByText(made.password)).toBeInTheDocument()
+    expect(within(details).getByText('https://demo.example.com/')).toBeInTheDocument()
+    expect(within(details).getByText(/Closes on/)).toBeInTheDocument()
+    await user.click(within(details).getByRole('button', { name: 'Copy message' }))
+    expect(await within(details).findByRole('button', { name: 'Copied' })).toBeInTheDocument()
+    expect(await navigator.clipboard.readText()).toContain(`Password: ${made.password}`)
+    await user.click(within(details).getByRole('button', { name: 'Done' }))
+    expect(screen.queryByText(made.password)).not.toBeInTheDocument()
+    expect(await within(screen.getByRole('listitem', { name: 'Request from Ada' })).findByText(/Account until/)).toBeInTheDocument()
     expect(made.role).toBe('member')
     expect(made.expires_at).toBeTruthy()
 
@@ -68,12 +78,21 @@ describe('Demo requests', () => {
     expect(screen.queryByRole('link', { name: 'Demo requests' })).not.toBeInTheDocument()
   })
 
-  it('sends visitors to the contact page when sign-up is closed', async () => {
+  it('offers only signing in and a forgotten password when admins make the accounts', async () => {
     const people = demoServer()
     people.me = null
     renderApp(<GatedApp />, { people })
-    const link = await screen.findByRole('link', { name: 'Ask for a 5-day demo' })
-    expect(link).toHaveAttribute('href', 'https://scraptron.com/contact?reason=demo')
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Forgot your password?' })).toBeInTheDocument()
+    expect(screen.queryByText('New here?')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Try it free/ })).not.toBeInTheDocument()
+  })
+
+  it('says sign-up is closed when someone opens /signup anyway', async () => {
+    const people = demoServer()
+    people.me = null
+    renderApp(<GatedApp />, { people, route: '/signup' })
+    expect(await screen.findByRole('heading', { name: 'Sign-up is closed' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Send me the link' })).not.toBeInTheDocument()
   })
 })

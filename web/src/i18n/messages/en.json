@@ -1071,9 +1071,6 @@
     "signupNote": "After {days} days the account closes and everything in it is deleted. Install Scraptron to keep your work.",
     "signupButton": "Send me the link",
     "signupSpam": "Can't find it? Check your spam folder, or wait a minute and try again.",
-    "askForDemo": "Ask for a {days}-day demo",
-    "signupAskTitle": "Ask us for a demo",
-    "signupAskSub": "We make demo accounts ourselves. Tell us a little about you on the contact page, and your sign-in details come by email.",
     "signupClosedTitle": "Sign-up is closed",
     "signupClosedSub": "This server doesn't take new accounts. Ask its owner for an invite.",
     "haveAccount": "I already have an account",
@@ -1710,7 +1707,7 @@
   },
   "DemoRequests": {
     "title": "Demo requests",
-    "sub": "What visitors wrote in the website's contact form. Make a demo account from a request: it lasts {days} days, and the sign-in details go to them by email.",
+    "sub": "What visitors wrote in the website's contact form. Make a demo account from a request: it lasts {days} days, and you send them the sign-in details.",
     "subPlain": "What visitors wrote in the website's contact form. Answer them by email.",
     "adminsOnly": "Only admins see contact requests.",
     "emptyTitle": "No requests yet",
@@ -1719,8 +1716,7 @@
     "rowLabel": "Request from {name}",
     "make": "Create demo account",
     "makeTitle": "Create a demo account for {name}?",
-    "makeBody": "{email} gets an email with a password to sign in. The account closes after {days} days, and everything in it is deleted.",
-    "made": "Demo account made. The sign-in details are on their way to {email}.",
+    "makeBody": "You get their sign-in details to send them. The account closes after {days} days, and everything in it is deleted.",
     "decline": "Decline",
     "declineTitle": "Decline {name}'s request?",
     "declineBody": "No account is made and no email is sent. Answer them from your inbox if you want to say why.",
@@ -1732,6 +1728,16 @@
       "open": "Account until {date}",
       "ended": "Account ended",
       "declined": "Declined"
-    }
+    },
+    "madeTitle": "Send {name} their sign-in details",
+    "madeBody": "The account is ready. Send these to {email} yourself: the password is shown only now and isn't kept anywhere.",
+    "address": "Sign-in address",
+    "email": "Email",
+    "password": "Password",
+    "closes": "Closes on {date}",
+    "copy": "Copy message",
+    "copied": "Copied",
+    "message": "Hi {name},\n\nYour Scraptron demo account is ready.\n\nSign in at: {url}\nEmail: {email}\nPassword: {password}\n\nYou can change the password under your account once you're in. The account closes on {date}, and everything in it is deleted then.\n",
+    "done": "Done"
   }
 }

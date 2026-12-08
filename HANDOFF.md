@@ -11,6 +11,13 @@ Branch `fix/security-access-checks`. A full security review of the repository fo
 - **Not checked live:** the refusals on a running server with a second person's machine.
 - **Left as they are (documented):** a share with **Git and GitHub** lets that person's agents run programs through git (the share dialog says so); `scraptron` cargo dependencies weren't audited (`cargo audit` not installed); web and landing `npm audit` show 0.
 
+## Latest (2026-12-08): the admin sends demo sign-in details; the demo sign-in page is sign-in only
+
+Branch `feat/demo-login-only`, on top of the demo requests below.
+- **Sign-in only:** `auth/status` gives `demo_signup` (true/false on a demo server) instead of `demo_request_url` (and `demo::contact_url` is gone). With sign-up off, the sign-in page has only the form and "Forgot your password?"; `/signup` says sign-up is closed.
+- **Details to the admin, not by email:** `POST /api/users/demo-requests/{id}/account` answers `{ request, email, password, sign_in }`, the password once (never listed again, only its hash kept), and sends no email (`mail::demo_welcome` removed, so email isn't needed to make accounts). The page shows them in a dialog with **Copy message** (a ready email text with the address, email, password and closing date).
+- **Checked:** API tests `demo_requests_become_accounts_made_by_an_admin` (no email sent, the password in the answer signs in and isn't in the list) and `demo_server_signs_up_by_email_and_deletes_closed_accounts` (`demo_signup` true); vitest `demo-requests.test.tsx` (the dialog, Copy, the sign-in page with no sign-up link, `/signup` closed); full checks.
+
 ## Latest (2026-12-08): demo accounts made by an admin from contact requests
 
 Branch `feat/demo-requests`.

@@ -82,6 +82,7 @@ import type {
   TwoFactorSetup,
   ResetRequest,
   DemoRequest,
+  NewDemoAccount,
   ResetLink,
   TeamPerson,
   Workspace,
@@ -314,7 +315,7 @@ export interface PeopleRepository {
 
   /** Admins: what visitors wrote in the contact form; on a demo server, a demo account made from one. */
   demoRequests(): Promise<Result<DemoRequest[]>>
-  makeDemoAccount(id: string): Promise<Result<DemoRequest>>
+  makeDemoAccount(id: string): Promise<Result<NewDemoAccount>>
   declineDemoRequest(id: string): Promise<Result<DemoRequest>>
   resetRequests(): Promise<Result<ResetRequest[]>>
   makeResetLink(userId: string): Promise<Result<ResetLink>>

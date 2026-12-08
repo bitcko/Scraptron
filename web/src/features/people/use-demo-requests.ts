@@ -5,7 +5,7 @@ import { unwrap } from '@/domain/result'
 import { useAuthStatus, useMe } from '@/features/auth/use-auth'
 import { useAction } from '@/features/shared/use-action'
 
-/** Admins: contact form requests, and on a demo server, a demo account made from one (the password goes by email). */
+/** Admins: contact form requests, and on a demo server, a demo account made from one (its password shown once to send on). */
 export function useDemoRequestsViewModel() {
   const { people } = useRepositories()
   const t = useTranslations('DemoRequests')
@@ -20,7 +20,7 @@ export function useDemoRequestsViewModel() {
     error: q.error,
     retry: () => q.refetch(),
     requests: q.data ?? [],
-    makeAccount: useAction(async (id: string) => unwrap(await people.makeDemoAccount(id)), (r) => t('made', { email: r.email })),
+    makeAccount: useAction(async (id: string) => unwrap(await people.makeDemoAccount(id)), ),
     decline: useAction(async (id: string) => unwrap(await people.declineDemoRequest(id)), () => t('declined')),
   } as const
 }

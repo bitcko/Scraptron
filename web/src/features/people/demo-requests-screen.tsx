@@ -1,10 +1,12 @@
-import { Inbox, UserPlus, X } from 'lucide-react'
+import { useState } from 'react'
+import { Check, Copy, Inbox, UserPlus, X } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import type { DemoRequest } from '@/domain/models'
+import type { DemoRequest, NewDemoAccount } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
 import { Badge, Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { Card, Empty, PageHeader } from '@/ui/molecules'
+import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useDemoRequestsViewModel } from './use-demo-requests'
 
@@ -15,6 +17,7 @@ export function DemoRequestsScreen() {
   const t = useTranslations()
   const vm = useDemoRequestsViewModel()
   const confirm = useConfirm()
+  const [made, setMade] = useState<NewDemoAccount | null>(null)
 
   if (!vm.admin)
     return (
@@ -31,7 +34,9 @@ export function DemoRequestsScreen() {
       confirm: t('DemoRequests.make'),
       cancel: t('Common.cancel'),
     })
-    if (yes) await vm.makeAccount.execute(r.id)
+    if (!yes) return
+    const account = await vm.makeAccount.execute(r.id)
+    if (account) setMade(account)
   }
   const decline = async (r: DemoRequest) => {
     const yes = await confirm({ title: t('DemoRequests.declineTitle', { name: r.name }), body: t('DemoRequests.declineBody'), confirm: t('DemoRequests.decline'), cancel: t('Common.cancel'), danger: true })
@@ -88,7 +93,47 @@ export function DemoRequestsScreen() {
           )}
         </Card>
       </QueryState>
+      {made && <MadeDialog account={made} onClose={() => setMade(null)} />}
     </>
+  )
+}
+
+/** The new account's sign-in details, shown once, with a ready message to copy into an email. */
+function MadeDialog({ account, onClose }: { account: NewDemoAccount; onClose: () => void }) {
+  const t = useTranslations('DemoRequests')
+  const common = useTranslations('Common')
+  const [copied, setCopied] = useState(false)
+  const date = account.request.account_ends ? day(account.request.account_ends) : ''
+  const message = t('message', { name: account.request.name, url: account.sign_in, email: account.email, password: account.password, date })
+  const rows: [string, string][] = [
+    [t('address'), account.sign_in],
+    [t('email'), account.email],
+    [t('password'), account.password],
+  ]
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('madeTitle', { name: account.request.name })} description={t('madeBody', { email: account.email })} closeLabel={common('close')}>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted">{k}</dt>
+            <dd className="min-w-0 font-mono break-all">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {date && <p className="mt-2 text-[12px] text-muted">{t('closes', { date })}</p>}
+      <DialogFooter>
+        <Button
+          onClick={async () => {
+            await navigator.clipboard?.writeText(message)
+            setCopied(true)
+            setTimeout(() => setCopied(false), 1500)
+          }}
+        >
+          {copied ? <Check size={14} /> : <Copy size={14} />} {copied ? t('copied') : t('copy')}
+        </Button>
+        <Button variant="primary" onClick={onClose}>{t('done')}</Button>
+      </DialogFooter>
+    </Dialog>
   )
 }
 

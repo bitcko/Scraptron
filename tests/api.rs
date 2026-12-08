@@ -547,6 +547,22 @@ async fn hosted_server_rules(db: PgPool) {
     assert!(win.starts_with("$env:SCRAPTRON_SERVER='https://scraptron.example.com'; $env:SCRAPTRON_WORKER_TOKEN='"), "{win}");
     assert!(win.ends_with("'; irm https://scraptron.example.com/install.ps1 | iex"), "{win}");
     assert!(w["platforms"].as_array().unwrap().contains(&json!(scraptron::network::platform())), "{w}");
+    // Only a git workspace clones its repository: a leftover folder path doesn't block the other kinds.
+    let wid = w["worker"]["id"].as_str().unwrap().to_string();
+    let (s, e) = public_call("POST", "/api/projects")
+        .as_user(&cookie)
+        .json(json!({"name": "Notes", "workspace_kind": "scratch", "preferred_worker_id": wid, "repo_url": "~/notes"}))
+        .send(&app)
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{e}");
+    let pid = e["id"].as_str().unwrap().to_string();
+    let path = format!("/api/projects/{pid}");
+    let (s, e) = public_call("PATCH", &path).as_user(&cookie).json(json!({"name": "Notes 2", "repo_url": "~/notes"})).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    // Switching it to git with that path is still refused.
+    let (s, e) = public_call("PATCH", &path).as_user(&cookie).json(json!({"workspace_kind": "git", "repo_url": "~/notes"})).send(&app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("git URL"), "{e}");
     assert_eq!(public_call("PUT", "/api/workers/network").as_user(&cookie).json(json!({"enabled": true})).send(&app).await.0, StatusCode::CONFLICT);
     // No worker online: the manager says where to add one.
     let (s, e) = public_call("POST", "/api/manager/chat").as_user(&cookie).json(json!({"prompt": "hi"})).send(&app).await;

@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): a hosted server checks the repository only of git projects
+
+Branch `fix/hosted-folder-project`.
+- **Fix:** `routes/projects.rs` `hosted_repo` now takes the workspace kind and refuses a folder path as the repository only for a git workspace. Before, it looked at `repo_url` for every kind, so on a hosted server a Folder or scratch project that still carried a folder path (an old value, or one the form sent along) couldn't be created or edited ("On a hosted server, use a git URL …"). On update the kind is the new one when given, else the project's current one. Starting a chat (`sessions.rs`) already checked git projects only.
+- **Checked:** `hosted_server_rules` creates a scratch project with `repo_url: "~/notes"` (201), edits it with that value (200), and is refused switching it to git with it (400); the test fails on the old code. Full `cargo test`, clippy. Web unchanged.
+- **Not checked live:** on the hosted demo server.
+
 ## Latest (2026-12-08): loading skeletons and lazy-loaded screens (web app and landing)
 
 Branch `feat/loading-skeletons`.

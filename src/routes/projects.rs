@@ -38,10 +38,11 @@ async fn fetch_for(db: &sqlx::PgPool, actor: &Actor, id: Uuid, min: Role) -> Api
     Ok(p)
 }
 
-/// A hosted server's workers are other people's machines: a folder path means nothing there.
-fn hosted_repo(s: &AppState, repo: Option<&str>) -> ApiResult<()> {
+/// A hosted server's workers are other people's machines: a folder path means nothing there as a
+/// repository. Only a git workspace clones its repository, so a Folder or empty workspace is not checked.
+fn hosted_repo(s: &AppState, kind: &str, repo: Option<&str>) -> ApiResult<()> {
     match repo {
-        Some(r) if !r.is_empty() && s.security.public.is_some() && validate::is_local_path(r) => {
+        Some(r) if kind == "git" && !r.is_empty() && s.security.public.is_some() && validate::is_local_path(r) => {
             Err(AppError::bad("On a hosted server, use a git URL (git@github.com:you/app.git or https://…) that your workers can clone."))
         }
         _ => Ok(()),
@@ -214,12 +215,12 @@ async fn create(
 /// A new project owned by `actor` (also used by the CEO Manager's `create_project` tool).
 pub async fn create_project(s: &AppState, actor: &Actor, input: ProjectInput) -> ApiResult<Project> {
     let c = clean(input)?;
-    hosted_repo(s, c.repo_url.as_deref())?;
+    let kind = c.workspace_kind.clone().unwrap_or_else(|| "git".into());
+    hosted_repo(s, &kind, c.repo_url.as_deref())?;
     if let Some(Some(w)) = c.preferred_worker_id {
         check_worker(&s.db, actor, w).await?;
     }
     let name = c.name.ok_or_else(|| AppError::bad("Name is required."))?;
-    let kind = c.workspace_kind.clone().unwrap_or_else(|| "git".into());
     let folder = if kind == "folder" { c.folder.clone().unwrap_or_default() } else { String::new() };
     check_workspace(&s.db, actor, &kind, &folder, c.preferred_worker_id.flatten()).await?;
     if kind == "git" {
@@ -277,13 +278,13 @@ async fn update(
 pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: ProjectInput) -> ApiResult<()> {
     access::require_project(&s.db, actor, id, Role::Manager).await?;
     let c = clean(input)?;
-    hosted_repo(s, c.repo_url.as_deref())?;
-    if let Some(Some(w)) = c.preferred_worker_id {
-        check_worker(&s.db, actor, w).await?;
-    }
     let before = fetch(&s.db, id).await?;
     // Where the agents work, after this change.
     let kind = c.workspace_kind.clone().unwrap_or_else(|| before.workspace_kind.clone());
+    hosted_repo(s, &kind, c.repo_url.as_deref())?;
+    if let Some(Some(w)) = c.preferred_worker_id {
+        check_worker(&s.db, actor, w).await?;
+    }
     let folder = if kind == "folder" { c.folder.clone().unwrap_or_else(|| before.folder.clone()) } else { String::new() };
     let worker = match c.preferred_worker_id {
         Some(w) => w,

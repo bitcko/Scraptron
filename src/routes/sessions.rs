@@ -639,6 +639,7 @@ fn assistant_name(kind: &str) -> &'static str {
 /// one there of Claude Code, Codex and Gemini CLI.
 async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
     let manager = agent.kind != "agent";
+    let mut local_repo: Option<Vec<Uuid>> = None;
     // A project without git has its folder on one machine: it runs there or not at all.
     if let (Some(p), false) = (project_id, manager) {
         let home: Option<(String, Option<Uuid>, Option<String>)> = sqlx::query_as(
@@ -657,6 +658,14 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
                 return Err(AppError::Conflict(format!("{name}, where this project's files are, is offline. Start its worker, then try again.")));
             }
             wanted = Some(worker);
+        }
+        // A repository given as a folder path is cloned from the disk of the machine it runs on: only its
+        // owner's own machines, where that path was theirs to choose.
+        local_repo = super::projects::local_repo_machines(&s.db, p).await?;
+        if let (Some(ok), Some(w)) = (&local_repo, wanted) {
+            if !ok.contains(&w) {
+                return Err(AppError::Forbidden("This project's repository is a folder path on its owner's machines; its agents run only there. Pick one of them, or use a git URL.".into()));
+            }
         }
     }
     if let Some(w) = wanted {
@@ -695,6 +704,10 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
     .bind(&agent.model)
     .fetch_all(&s.db)
     .await?;
+    let cands: Vec<WorkerCandidate> = match &local_repo {
+        Some(ok) => cands.into_iter().filter(|c| ok.contains(&c.id)).collect(),
+        None => cands,
+    };
     if manager {
         let chosen = crate::tools::Tool::parse(provider);
         let fits = |c: &WorkerCandidate| match chosen {

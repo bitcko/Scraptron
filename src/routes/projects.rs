@@ -160,6 +160,44 @@ async fn check_reviewer(db: &sqlx::PgPool, actor: &Actor, agent: Option<Uuid>) -
     Ok(())
 }
 
+/// A git repository given as a folder path is read and cloned straight from a machine's disk, so it names a
+/// folder on its project owner's own machines: only they set it, and a machine named for it must be theirs.
+async fn check_local_repo(db: &sqlx::PgPool, actor: &Actor, repo: &str, worker: Option<Uuid>, project_owner: Option<Uuid>) -> ApiResult<()> {
+    if repo.is_empty() || !validate::is_local_path(repo) {
+        return Ok(());
+    }
+    let mine = access::own_worker(actor, project_owner)
+        && match worker {
+            Some(w) => matches!(access::run_access(db, actor, w).await?, Some(access::WorkerAccess::Owner)) && own_machine(db, actor, w).await?,
+            None => true,
+        };
+    if !mine {
+        return Err(AppError::bad(
+            "A folder path as the repository is for the project's owner, on one of their own machines: pick it under Runs on, or use a git URL (git@github.com:you/app.git or https://…).",
+        ));
+    }
+    Ok(())
+}
+
+/// The machines a git project's repository folder path may be read on: its owner's own (an ownerless machine
+/// is the admins'). `None` when the repository is a URL any worker can clone.
+pub async fn local_repo_machines(db: &sqlx::PgPool, project: Uuid) -> ApiResult<Option<Vec<Uuid>>> {
+    let row: Option<(String, String, Option<Uuid>)> = sqlx::query_as("SELECT workspace_kind, repo_url, owner_id FROM projects WHERE id = $1").bind(project).fetch_optional(db).await?;
+    let Some((kind, repo, owner)) = row else { return Ok(None) };
+    if kind != "git" || repo.is_empty() || !validate::is_local_path(&repo) {
+        return Ok(None);
+    }
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT w.id FROM workers w
+         WHERE w.owner_id = $1
+            OR (w.owner_id IS NULL AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND u.role = 'admin')))",
+    )
+    .bind(owner)
+    .fetch_all(db)
+    .await?;
+    Ok(Some(ids))
+}
+
 async fn own_machine(db: &sqlx::PgPool, actor: &Actor, worker: Uuid) -> ApiResult<bool> {
     let owner: Option<Option<Uuid>> = sqlx::query_scalar("SELECT owner_id FROM workers WHERE id = $1").bind(worker).fetch_optional(db).await?;
     Ok(owner.is_some_and(|o| access::own_worker(actor, o)))
@@ -184,6 +222,9 @@ pub async fn create_project(s: &AppState, actor: &Actor, input: ProjectInput) ->
     let kind = c.workspace_kind.clone().unwrap_or_else(|| "git".into());
     let folder = if kind == "folder" { c.folder.clone().unwrap_or_default() } else { String::new() };
     check_workspace(&s.db, actor, &kind, &folder, c.preferred_worker_id.flatten()).await?;
+    if kind == "git" {
+        check_local_repo(&s.db, actor, c.repo_url.as_deref().unwrap_or_default(), c.preferred_worker_id.flatten(), Some(actor.id)).await?;
+    }
     check_reviewer(&s.db, actor, c.reviewer_id.flatten()).await?;
     let mut tx = s.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
@@ -248,6 +289,10 @@ pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: Projec
         Some(w) => w,
         None => before.preferred_worker_id,
     };
+    let repo = c.repo_url.clone().unwrap_or_else(|| before.repo_url.clone());
+    if kind == "git" && (kind != before.workspace_kind || repo != before.repo_url || worker != before.preferred_worker_id) {
+        check_local_repo(&s.db, actor, &repo, worker, before.owner_id).await?;
+    }
     let moved = kind != before.workspace_kind || folder != before.folder || (kind != "git" && worker != before.preferred_worker_id);
     if moved {
         check_workspace(&s.db, actor, &kind, &folder, worker).await?;

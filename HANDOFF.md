@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): access checks closed after a security review
+
+Branch `fix/security-access-checks`. A full security review of the repository found three places where one path skipped a check the rest of the code makes.
+- **A repository folder path is its owner's** (`routes/projects.rs` `check_local_repo`, `local_repo_machines`): a git project's repository given as a folder path (`~/…`, `/…`) is read and cloned straight from a machine's disk. Only the project's owner sets it, and a machine named under Runs on must be their own. Agents for such a project run only on the owner's machines (`sessions::pick_worker` filters them; a chosen other machine is refused), and the Files tab reads only there (`files::files_machine`). Before, someone a machine was shared with could point a project of theirs at `~/` on it and read any file through the Files tab, Scraptron's own `secret.key` and tokens included (not in hosted mode, which refuses folder paths).
+- **The Files tab follows the share** (`files::may_read`, `Share::allows_project`): a "view" share, or one for other projects, no longer shows a project's files.
+- **Send back needs the right to drive the chat** (`review::changes_task`, both `/tasks/{id}/changes` and the board's Review → Running): it calls `sessions::require_driver`, like sending a message. Before, any editor could put text into a chat someone else started on their own machine, with their MCP servers and sign-ins.
+- **The CEO Manager reads a chat's files only on machines its person may use** (`manager_watch::chat_place` → `files::may_read`), as the Files tab does.
+- **Checked:** API tests `a_shared_machine_is_no_window_on_its_owners_disk`, `sending_a_task_back_needs_the_right_to_drive_its_chat`, `the_manager_reads_chat_files_only_on_machines_its_person_may_use`; the existing Files, watch, link-repo and send-back tests unchanged and passing; full `cargo test`, clippy. Web unchanged.
+- **Not checked live:** the refusals on a running server with a second person's machine.
+- **Left as they are (documented):** a share with **Git and GitHub** lets that person's agents run programs through git (the share dialog says so); `scraptron` cargo dependencies weren't audited (`cargo audit` not installed); web and landing `npm audit` show 0.
+
 ## Latest (2026-12-08): demo accounts made by an admin from contact requests
 
 Branch `feat/demo-requests`.

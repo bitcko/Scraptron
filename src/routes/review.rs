@@ -176,6 +176,12 @@ pub async fn changes_task(s: &AppState, actor: &Actor, t: &Task, comment: &str) 
         return Err(AppError::Conflict("Only a task in review can be sent back.".into()));
     }
     let comment = comment_of(comment)?;
+    // The comment becomes the next turn of the task's chat, on its starter's machine with their tools and
+    // sign-ins: only someone who may drive that chat may send it back.
+    if let Some(chat) = t.session_id {
+        let session = sessions::fetch(&s.db, chat).await?;
+        sessions::require_driver(s, actor, &session).await?;
+    }
     send_back(s, t, &actor.name, &comment, Some(actor.id), false).await
 }
 

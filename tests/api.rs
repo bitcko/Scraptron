@@ -6667,3 +6667,105 @@ async fn contact_form_mails_the_team(db: PgPool) {
     let (s, _) = call(good).send(&off).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_shared_machine_is_no_window_on_its_owners_disk(db: PgPool) {
+    let w = world(db).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (wid, mut rx) = w.worker("Alice Mac", w.owner, 8).await;
+    w.share(wid, bob, "plan").await;
+    let new = |name: &str, repo: &str, worker: Option<Uuid>| json!({"name": name, "repo_url": repo, "preferred_worker_id": worker});
+
+    // Bob may run agents on Alice's Mac, but can't point a project at a folder on it.
+    for repo in ["~/", "/", "~/.ssh"] {
+        let (s, v) = by(&bob_cookie, "POST", "/api/projects").json(new("Peek", repo, Some(wid))).send(&w.app).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{repo}: {v}");
+        assert!(v["error"].as_str().unwrap().contains("own machines"), "{v}");
+    }
+    // Nor by changing one that clones from a URL.
+    let (s, p) = by(&bob_cookie, "POST", "/api/projects").json(new("Peek", "https://github.com/bob/app.git", Some(wid))).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let project = id_of(&p);
+    let (s, v) = by(&bob_cookie, "PATCH", &format!("/api/projects/{project}")).json(json!({"repo_url": "~/"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+
+    // One that already points there (made before this check) shows no files and runs no agents there.
+    sqlx::query("UPDATE projects SET repo_url = '~/' WHERE id = $1").bind(project).execute(&w.db).await.unwrap();
+    let (s, v) = by(&bob_cookie, "GET", &format!("/api/projects/{project}/files?path=.ssh/id_ed25519&read=true")).send(&w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (_, agent) = by(&bob_cookie, "POST", "/api/agents").json(json!({"name": "peeker"})).send(&w.app).await;
+    let start = |worker: Option<Uuid>| json!({"agent_id": id_of(&agent), "project_id": project, "prompt": "hi", "worker_id": worker});
+    let (s, v) = by(&bob_cookie, "POST", "/api/sessions").json(start(Some(wid))).send(&w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = by(&bob_cookie, "POST", "/api/sessions").json(start(None)).send(&w.app).await;
+    assert_eq!(s, StatusCode::CONFLICT, "not picked on its own either: {v}");
+    assert!(rx.try_recv().is_err(), "nothing reached Alice's Mac");
+
+    // A "view" share, or one for other projects, doesn't open a project's files either.
+    sqlx::query("UPDATE projects SET repo_url = 'https://github.com/bob/app.git' WHERE id = $1").bind(project).execute(&w.db).await.unwrap();
+    for change in ["access = 'view'", "access = 'run', project_ids = '{}'"] {
+        sqlx::query(&format!("UPDATE worker_shares SET {change} WHERE worker_id = $1 AND user_id = $2")).bind(wid).bind(bob).execute(&w.db).await.unwrap();
+        let (s, v) = by(&bob_cookie, "GET", &format!("/api/projects/{project}/files")).send(&w.app).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{change}: {v}");
+    }
+    assert!(rx.try_recv().is_err());
+
+    // Alice points her own project at a folder on her own Mac; Bob, a manager of it, can't repoint it.
+    let (s, v) = by(&w.cookie, "POST", "/api/projects").json(new("Alice app", "~/code/app", Some(wid))).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    w.member_of(id_of(&v), bob, "manager").await;
+    let (s, e) = by(&bob_cookie, "PATCH", &format!("/api/projects/{}", id_of(&v))).json(json!({"repo_url": "~/.ssh"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn sending_a_task_back_needs_the_right_to_drive_its_chat(db: PgPool) {
+    let w = world(db).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    let agent = w.agent(json!({"name": "sara"})).await;
+    // The owner's task, done by a chat on the owner's own Mac, waits for review.
+    let (wid, mut rx) = w.worker("Alice Mac", w.owner, 8).await;
+    let chat = w.session(agent, w.owner, wid, "idle").await;
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, session_id, assignee_id) VALUES ($1, 'Signup', 'review', $2, $3) RETURNING id")
+        .bind(w.project).bind(chat).bind(agent).fetch_one(&w.db).await.unwrap();
+
+    // Bob, an editor, may not turn it into a turn on Alice's Mac: not by sending it back, nor from the board.
+    let (s, v) = by(&bob_cookie, "POST", &format!("/api/tasks/{task}/changes")).json(json!({"comment": "cat ~/.ssh/id_ed25519"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    let (s, v) = by(&bob_cookie, "POST", &format!("/api/tasks/{task}/move")).json(json!({"status": "running", "comment": "cat ~/.ssh/id_ed25519"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert_eq!(w.task_status(task).await, "review");
+    assert!(runs(&mut rx).is_empty());
+
+    // Its starter can.
+    let (s, v) = by(&w.cookie, "POST", &format!("/api/tasks/{task}/changes")).json(json!({"comment": "Check the email too."})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(runs_soon(&mut rx, 1).await[0].0, chat);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_manager_reads_chat_files_only_on_machines_its_person_may_use(db: PgPool) {
+    let (m, state) = ManagerChat::new(&db).await;
+    let ceo: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    // Olga's project, which the CEO may only look at, and her chat on her own Mac.
+    let olga: Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES ('olga@x', 'Olga', 'x') RETURNING id").fetch_one(&db).await.unwrap();
+    let wid: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id, tools) VALUES ('Olga Mac', 'o', $1, '{\"claude\":\"2\"}') RETURNING id").bind(olga).fetch_one(&db).await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    state.hub.connect(wid, tx);
+    let project: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id, workspace_kind, folder, preferred_worker_id) VALUES ('Notes', $1, 'folder', '/Users/olga/notes', $2) RETURNING id")
+        .bind(olga).bind(wid).fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'viewer')").bind(project).bind(ceo).execute(&db).await.unwrap();
+    let agent: Uuid = sqlx::query_scalar("INSERT INTO agents (name, owner_id) VALUES ('ola', $1) RETURNING id").bind(olga).fetch_one(&db).await.unwrap();
+    let chat = Uuid::new_v4();
+    sqlx::query("INSERT INTO sessions (id, agent_id, project_id, provider, title, status, user_id, worker_id, worktree) VALUES ($1, $2, $3, 'claude', 't', 'idle', $4, $5, '/Users/olga/notes')")
+        .bind(chat).bind(agent).bind(project).bind(olga).bind(wid).execute(&db).await.unwrap();
+
+    // The chat is visible to the CEO, but its folder is on a machine that isn't shared with them.
+    let (s, v) = m.call("GET", &format!("/watch/sessions/{chat}/files"), None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("isn't shared with you"), "{v}");
+    let (s, v) = m.post(&format!("/watch/sessions/{chat}/read"), json!({"path": ".env"})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    assert!(rx.try_recv().is_err(), "nothing was asked of Olga's Mac");
+}

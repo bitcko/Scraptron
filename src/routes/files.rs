@@ -56,11 +56,31 @@ pub async fn files_machine(s: &AppState, actor: &Actor, project: Uuid) -> ApiRes
         None => sqlx::query_scalar("SELECT id FROM workers WHERE is_local").fetch_optional(&s.db).await?.ok_or_else(|| AppError::Conflict("Pick the machine this project's files are on (Projects → Edit).".into()))?,
     };
     let label = name.unwrap_or_else(|| "this machine".into());
-    if access::run_access(&s.db, actor, worker).await?.is_none() {
-        return Err(AppError::Forbidden(format!("Its files are on {label}, which isn't shared with you.")));
+    may_read(s, actor, worker, Some(project)).await?;
+    // A repository given as a folder path is read straight from the disk: only on its owner's own machines.
+    if super::projects::local_repo_machines(&s.db, project).await?.is_some_and(|ok| !ok.contains(&worker)) {
+        return Err(AppError::Forbidden(format!(
+            "This project's repository is a folder path, and {label} isn't its owner's machine, so its files aren't shown. Use a git URL, or pick the owner's machine (Projects → Edit)."
+        )));
     }
     if !s.hub.is_online(worker) {
         return Err(AppError::Conflict(format!("{label} is offline, so its files can't be shown.")));
     }
     Ok((worker, label))
+}
+
+/// Fails unless `actor` may read files on `worker` for `project`: their own machine, or a share that runs
+/// this project there. A "view" share shows the machine, not what is on its disk.
+pub async fn may_read(s: &AppState, actor: &Actor, worker: Uuid, project: Option<Uuid>) -> ApiResult<()> {
+    let ok = match access::run_access(&s.db, actor, worker).await? {
+        Some(access::WorkerAccess::Owner) => true,
+        Some(access::WorkerAccess::Shared(sh)) => sh.allows_project(project),
+        None => false,
+    };
+    if ok {
+        return Ok(());
+    }
+    let label: Option<String> = sqlx::query_scalar("SELECT name FROM workers WHERE id = $1").bind(worker).fetch_optional(&s.db).await?;
+    let label = label.unwrap_or_else(|| "this machine".into());
+    Err(AppError::Forbidden(format!("Its files are on {label}, which isn't shared with you for this project.")))
 }

@@ -9,7 +9,6 @@ Branch `feat/contact-recaptcha`.
 - **Why the demo request email didn't arrive (found 2026-12-08):** SES put `info@scraptron.com` on the account suppression list after a bounce on 2026-12-07 (the domain's MX is Cloudflare Email Routing, which didn't take info@), so SES drops every later message to it. `mail_inbox`/`mail_forward_to` weren't set, so SES receives nothing.
 - **Checked:** API test `contact_form_needs_a_passing_recaptcha` (none, empty or wrong token refused, nothing kept or sent; the right one sends); unit tests in `captcha.rs` (Google's answer judged, empty and huge tokens refused); landing tests (`captchaFrom`, `recaptchaSiteKey`, the reCAPTCHA note on the form).
 - **Not checked live:** a real token from Google (needs the keys on the servers).
-- **Scraptron's own key:** a v3 key in Google Cloud project `scraptron-recaptcha` (domain scraptron.com). Its site key is `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts`, used when the page is scraptron.com and `SCRAPTRON_RECAPTCHA_SITE_KEY` is unset (like the analytics id). The secret goes in the demo server's `.env` by hand.
 
 ## Latest (2026-12-08): access checks closed after a security review
 

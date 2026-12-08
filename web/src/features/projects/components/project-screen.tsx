@@ -80,6 +80,7 @@ export function ProjectScreen() {
                 <h1 className="text-[22px] font-semibold tracking-tight">{p.name}</h1>
                 <ProjectStatusBadge status={p.status} />
                 {p.my_role && p.my_role !== 'manager' && <Badge tone="slate">{t(`Roles.${p.my_role}`)}</Badge>}
+                {vm.owner && <Badge tone="violet">{t('Projects.ownedBy', { name: vm.owner })}</Badge>}
               </div>
               {p.description && <p className="mt-1 max-w-3xl text-muted">{p.description}</p>}
               <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[12px] text-muted">

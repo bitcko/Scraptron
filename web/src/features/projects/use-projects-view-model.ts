@@ -27,12 +27,15 @@ export function useProjectViewModel(id: string) {
   const activity = useQuery({ queryKey: ['activity', { project_id: id }], queryFn: async () => unwrap(await dashboard.activity({ project_id: id, limit: 30 })) })
 
   const p = project.data
+  const me = useMe()
   return {
     loading: project.isPending || catalog.loading,
     error: project.error ?? catalog.error,
     notFound: (project.error as { code?: string } | null)?.code === 'not_found',
     retry: () => project.refetch(),
     project: p,
+    /** The owner's name when the project is someone else's (a workspace you were let into), null for yours. */
+    owner: p ? projectOwnerLabel(p, me?.id) : null,
     teams: catalog.teams,
     agents: catalog.agents,
     projectTeams: catalog.teams.filter((tm) => p?.team_ids.includes(tm.id)),

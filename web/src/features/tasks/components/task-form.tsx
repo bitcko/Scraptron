@@ -7,7 +7,8 @@ import { assignableAgents, checkName, criteriaOf, mayHold, quoted, templateOf } 
 import { Link } from 'react-router-dom'
 import { routes } from '@/lib/routes'
 import { timeAgo } from '@/ui/format'
-import { agentOption, projectOptions } from '@/features/shared/options'
+import { agentOption } from '@/features/shared/options'
+import { useProjectOptions } from '@/features/shared/use-project-options'
 import { Button, Input, Textarea } from '@/ui/atoms'
 import { Combobox, Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
@@ -43,6 +44,7 @@ export function TaskFormDialog({ open, onOpenChange, task, projects, teams, agen
   /** The other tasks, for picking an epic or story and listing subtasks. */
   tasks?: readonly Task[]
 }) {
+  const projectOptions = useProjectOptions()
   const t = useTranslations()
   const confirm = useConfirm()
   const defaults: Values = {

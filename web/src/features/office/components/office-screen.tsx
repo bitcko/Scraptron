@@ -6,7 +6,7 @@ import { displayName } from '@/domain/services'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar } from '@/features/shared/status'
-import { projectOptions } from '@/features/shared/options'
+import { useProjectOptions } from '@/features/shared/use-project-options'
 import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { Button } from '@/ui/atoms'
@@ -25,6 +25,7 @@ const SYSTEM = '@system'
 /** The 3D office. `?project=<id>` shows that project's teams; click a person to chat with them. */
 export function OfficeScreen() {
   const t = useTranslations('Office')
+  const projectOptions = useProjectOptions()
   const [params, setParams] = useSearchParams()
   const projectId = params.get('project') ?? undefined
   const agentParam = params.get('agent')

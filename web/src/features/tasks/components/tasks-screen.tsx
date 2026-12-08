@@ -3,7 +3,8 @@ import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Task } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
-import { agentOption, projectOptions } from '@/features/shared/options'
+import { agentOption } from '@/features/shared/options'
+import { useProjectOptions } from '@/features/shared/use-project-options'
 import { Button } from '@/ui/atoms'
 import { Combobox, PageHeader } from '@/ui/molecules'
 import { useTasksViewModel } from '../use-tasks-view-model'
@@ -12,6 +13,7 @@ import { TaskFormDialog } from './task-form'
 
 export function TasksScreen() {
   const t = useTranslations('Tasks')
+  const projectOptions = useProjectOptions()
   const vm = useTasksViewModel()
   const [open, setOpen] = useState<Task | 'new' | null>(null)
   const actions = { create: vm.create, update: vm.update, remove: vm.remove, move: vm.move, accept: vm.accept, requestChanges: vm.requestChanges, commit: vm.commit, reviewAgain: vm.reviewAgain }

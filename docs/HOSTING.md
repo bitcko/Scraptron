@@ -123,7 +123,7 @@ The machine shows **Online** in a few seconds. Share it with others from **Worke
 
 ## 7. Projects
 
-Use a git URL (`git@github.com:you/app.git` or `https://…`) for each project. A folder path is refused on a hosted server, because it only exists on one machine.
+Use a git URL (`git@github.com:you/app.git` or `https://…`) for a project any of your workers can run. A folder path works too, for its owner only: pick the machine it is on under Runs on. That machine's worker clones the folder, and agents push their branches back to it (`origin`) and to its own remote (`upstream`, for pull requests). Its agents run only on the owner's machines.
 
 **Bringing your local data:** `pg_dump` the local database (`127.0.0.1:5445`, database `scraptron`) and restore it into the server's Postgres before the first start, then change folder repositories to git URLs. Or start fresh and recreate the projects.
 

@@ -216,8 +216,12 @@ pub struct Share {
 impl Share {
     /// May start `tool` on `project` here.
     pub fn allows(&self, tool: &str, project: Option<Uuid>) -> bool {
+        self.providers.iter().any(|p| p == tool) && self.allows_project(project)
+    }
+
+    /// May run, or read files, for `project` here (whatever the tool).
+    pub fn allows_project(&self, project: Option<Uuid>) -> bool {
         self.access == "run"
-            && self.providers.iter().any(|p| p == tool)
             && match (&self.project_ids, project) {
                 (None, _) => true,
                 (Some(list), Some(p)) => list.contains(&p),

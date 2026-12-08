@@ -86,6 +86,8 @@ async fn chat_place(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<(Uuid, S
         return Err(AppError::bad("This chat has no folder yet: it hasn't started working."));
     }
     let worker = session.worker_id.filter(|w| s.hub.is_online(*w)).ok_or_else(|| AppError::Conflict("The machine this chat ran on is offline, so its files can't be read now.".into()))?;
+    // Reading a chat's folder reads that machine, as the Files tab does: your own, or shared with you for this project.
+    super::files::may_read(s, actor, worker, session.project_id).await?;
     Ok((worker, session.worktree))
 }
 

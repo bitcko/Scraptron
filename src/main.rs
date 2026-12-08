@@ -299,6 +299,10 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
         if let Some(days) = std::env::var("SCRAPTRON_DEMO_DAYS").ok().and_then(|d| d.trim().parse::<i64>().ok()).filter(|d| (1..=365).contains(d)) {
             tracing::info!("demo server: accounts close after {days} days");
             security = security.with_demo(days);
+            if std::env::var("SCRAPTRON_DEMO_SIGNUP").is_ok_and(|v| matches!(v.trim(), "off" | "0" | "false" | "no")) {
+                tracing::info!("demo server: public sign-up off, admins make the accounts");
+                security = security.without_signup();
+            }
         }
     }
     let state = AppState {

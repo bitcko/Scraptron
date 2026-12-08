@@ -3,6 +3,9 @@
 //!
 //! Anyone may call it, so it only ever mails that one fixed address (never one the caller names) and is
 //! limited per sender and per caller address. Off (404) unless the server sends email and has the address.
+//!
+//! Each message is also kept (`contact_requests`, 90 days) for the admins' Demo requests page
+//! (`routes/demo_requests.rs`), where a demo server makes demo accounts from them.
 
 use axum::extract::State;
 use axum::routing::post;
@@ -30,7 +33,7 @@ struct ContactBody {
 }
 
 /// The reasons the website offers, by id (`landing/lib/contact.ts`).
-const REASONS: &[(&str, &str)] = &[("install", "Private install or support"), ("demo", "A demo"), ("other", "Something else")];
+pub const REASONS: &[(&str, &str)] = &[("install", "Private install or support"), ("demo", "A demo"), ("other", "Something else")];
 
 /// One line of text: trimmed, at most `max` characters, no control characters (they could start new headers).
 fn line(v: &str, max: usize, what: &str) -> Result<String, AppError> {
@@ -46,7 +49,7 @@ fn line(v: &str, max: usize, what: &str) -> Result<String, AppError> {
 
 /// `POST /api/contact`: sends the message to the team's inbox.
 async fn send(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<ClientIp>, Json(b): Json<ContactBody>) -> ApiResult<Json<Value>> {
-    let (Some(to), Some((mailer, _))) = (s.security.contact_to.as_deref(), s.security.mailer()) else {
+    let (Some(to), Some((mailer, site))) = (s.security.contact_to.as_deref(), s.security.mailer()) else {
         return Err(AppError::NotFound("Not found.".into()));
     };
     let name = line(&b.name, 100, "name")?;
@@ -55,7 +58,7 @@ async fn send(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<Clie
     }
     let email = crate::validate::email(&b.email)?;
     let organization = line(&b.organization, 120, "organization")?;
-    let reason = REASONS.iter().find(|(id, _)| *id == b.reason).map(|(_, label)| *label).ok_or_else(|| AppError::bad("Pick a reason."))?;
+    let (reason_id, reason) = REASONS.iter().find(|(id, _)| *id == b.reason).copied().ok_or_else(|| AppError::bad("Pick a reason."))?;
     let message = b.message.trim();
     let n = message.chars().count();
     if n < 10 {
@@ -74,7 +77,23 @@ async fn send(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<Clie
     s.hub.logins.failed(&by_sender, None);
     s.hub.logins.failed(&by_caller, None);
 
-    let m = crate::mail::ContactMessage { name: &name, email: &email, organization: &organization, reason, message };
+    sqlx::query("INSERT INTO contact_requests (name, email, organization, reason, message) VALUES ($1, $2, $3, $4, $5)")
+        .bind(&name)
+        .bind(&email)
+        .bind(&organization)
+        .bind(reason_id)
+        .bind(message)
+        .execute(&s.db)
+        .await?;
+    let console = format!("{site}/demo-requests");
+    let m = crate::mail::ContactMessage { name: &name, email: &email, organization: &organization, reason, message, console: &console };
     mailer.send(crate::mail::contact(to, &m));
     Ok(Json(json!({ "message": format!("Thanks, your message is on its way. We'll answer at {email}.") })))
+}
+
+/// Called every minute by the scheduler: forgets contact requests older than 90 days.
+pub async fn tidy(s: &AppState) {
+    if let Err(e) = sqlx::query("DELETE FROM contact_requests WHERE created_at < now() - interval '90 days'").execute(&s.db).await {
+        tracing::warn!("old contact requests not deleted: {e}");
+    }
 }

@@ -387,6 +387,26 @@ pub fn demo_closed(to: &str, name: &str, install_url: &str, site: &str) -> Email
     .to(to, "Your Scraptron demo has ended", site)
 }
 
+/// An admin made a demo account from a contact request: how to sign in, and when it closes.
+pub fn demo_welcome(to: &str, name: &str, password: &str, sign_in: &str, ends: DateTime<Utc>, install_url: &str, site: &str) -> Email {
+    Letter {
+        preheader: "Your Scraptron demo account is ready.",
+        heading: "Your demo account is ready",
+        paragraphs: vec![
+            format!("Hi {name},"),
+            "Thanks for your interest in Scraptron. We made a demo account for you. Sign in with:".into(),
+            format!("Email: {to}"),
+            format!("Password: {password}"),
+            "You can change the password under your account once you're in.".into(),
+            format!("Your demo account closes on {}. Then it is deleted with everything in it: projects, tasks, chats, agents and notes. Install Scraptron on your own machine ({install_url}) to keep your work.", when(ends)),
+        ],
+        button: "Sign in",
+        url: sign_in,
+        note: "Keep this email to yourself: anyone who has it can sign in to your demo account.".into(),
+    }
+    .to(to, "Your Scraptron demo account", site)
+}
+
 /// What a visitor wrote in the website's contact form.
 pub struct ContactMessage<'a> {
     pub name: &'a str,
@@ -394,13 +414,15 @@ pub struct ContactMessage<'a> {
     pub organization: &'a str,
     pub reason: &'a str,
     pub message: &'a str,
+    /// The admins' Demo requests page, where this message is kept.
+    pub console: &'a str,
 }
 
 /// A contact form message for the team's inbox. Answering it goes to the visitor (Reply-To), never to the
 /// sender address. Plain on purpose: it is read by the team, not sent to customers.
 pub fn contact(to: &str, m: &ContactMessage) -> Email {
     let org = if m.organization.is_empty() { String::new() } else { format!("Organization: {}\n", m.organization) };
-    let text = format!("{}\n\n--\nName: {}\nEmail: {}\n{org}Reason: {}\n\nAnswer this email to reply to {}.\n", m.message, m.name, m.email, m.reason, m.name);
+    let text = format!("{}\n\n--\nName: {}\nEmail: {}\n{org}Reason: {}\n\nAnswer this email to reply to {}. It is also on the Demo requests page: {}\n", m.message, m.name, m.email, m.reason, m.name, m.console);
     let row = |k: &str, v: &str| format!(r#"<tr><td style="padding:2px 12px 2px 0;color:#71717a;">{}</td><td style="padding:2px 0;color:#18181b;">{}</td></tr>"#, esc(k), esc(v));
     let mut rows = row("Name", m.name) + &row("Email", m.email);
     if !m.organization.is_empty() {
@@ -412,10 +434,11 @@ pub fn contact(to: &str, m: &ContactMessage) -> Email {
 <body style="margin:0;padding:24px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#18181b;">
 <p style="margin:0 0 16px;white-space:pre-wrap;">{}</p>
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;padding-top:12px;border-top:1px solid #e4e4e7;font-size:14px;">{rows}</table>
-<p style="margin:0;font-size:13px;color:#71717a;">Sent from the contact form on the website. Answer this email to reply to {}.</p>
+<p style="margin:0;font-size:13px;color:#71717a;">Sent from the contact form on the website. Answer this email to reply to {}. It is also on the <a href="{}" style="color:#4f46e5;">Demo requests</a> page.</p>
 </body></html>"#,
         esc(m.message),
         esc(m.name),
+        esc(m.console),
     );
     let subject = format!("Contact: {} ({})", m.reason, m.name);
     Email {
@@ -456,7 +479,7 @@ mod tests {
 
     #[test]
     fn contact_messages_escape_and_reply_to_the_visitor() {
-        let m = ContactMessage { name: "Ada\r\nBcc: x@y.z", email: "ada@example.com", organization: "", reason: "A demo", message: "<b>hi</b>" };
+        let m = ContactMessage { name: "Ada\r\nBcc: x@y.z", email: "ada@example.com", organization: "", reason: "A demo", message: "<b>hi</b>", console: "https://demo.example.com/demo-requests" };
         let e = contact("info@example.com", &m);
         assert_eq!(e.reply_to.as_deref(), Some("ada@example.com"));
         assert!(!e.subject.contains('\n') && !e.subject.contains('\r'));

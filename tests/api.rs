@@ -6482,6 +6482,130 @@ async fn manager_reads_what_agents_made_and_where_things_stand(db: PgPool) {
 /// The website's contact form: a visitor's message goes to the team's fixed address with the visitor as
 /// Reply-To, bad input is refused, too many messages wait, and without an address the form is off.
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
+    scraptron::routes::manager::ensure_manager(&db).await.unwrap();
+    let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();
+    let security = Arc::new(
+        Security::new(TOKEN.into(), 4780, false)
+            .hosted(public.clone(), Some("setup-code-123".into()))
+            .with_mail(scraptron::mail::Mailer::memory())
+            .with_contact("info@example.com".into())
+            .with_demo(5)
+            .without_signup(),
+    );
+    let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+    let app = scraptron::app(state.clone());
+    let mail = || security.mail.as_ref().unwrap().sent();
+    let (_, _, owner) = public_call("POST", "/api/auth/setup")
+        .json(json!({"email": "ceo@example.com", "name": "Owner", "password": "a long password", "setup_code": "setup-code-123"}))
+        .send_full(&app)
+        .await;
+    let owner = owner.unwrap();
+
+    // Nobody signs up by themselves: the sign-in page sends them to the website's contact page instead.
+    let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "visitor@example.com"})).send(&app).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (_, st) = public_call("GET", "/api/auth/status").send(&app).await;
+    assert_eq!(st["demo_days"], 5);
+    assert!(st["demo_request_url"].as_str().unwrap().ends_with("/contact?reason=demo"), "{st}");
+
+    // A visitor asks through the contact form: it is kept, and the team's email links to the page.
+    let mut c = public_call("POST", "/api/contact").json(json!({"name": "Ada Lovelace", "email": "Ada@Example.com", "organization": "Engines Ltd", "reason": "demo", "message": "We'd like to try the board."}));
+    c.origin = None;
+    let (s, r) = c.send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(mail()[0].text.contains("https://scraptron.example.com/demo-requests"));
+    let (s, list) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{list}");
+    let req = &list[0];
+    assert_eq!((req["name"].as_str(), req["email"].as_str(), req["reason"].as_str(), req["reason_label"].as_str(), req["status"].as_str()), (Some("Ada Lovelace"), Some("ada@example.com"), Some("demo"), Some("A demo"), Some("new")));
+    let id = req["id"].as_str().unwrap().to_string();
+
+    // The local token can't make accounts.
+    let (s, _) = Call::new("POST", &format!("/api/users/demo-requests/{id}/account")).send(&app).await;
+    assert!(s.is_client_error(), "{s}");
+
+    // The admin makes the account: it closes in 5 days, and the password comes by email.
+    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["status"], "approved");
+    assert_eq!(r["handled_by"], "Owner");
+    assert_eq!(r["account_open"], true);
+    let ends: chrono::DateTime<chrono::Utc> = r["account_ends"].as_str().unwrap().parse().unwrap();
+    let left = ends - chrono::Utc::now();
+    assert!(left > chrono::Duration::days(5) - chrono::Duration::minutes(5) && left <= chrono::Duration::days(5), "{left}");
+    let m = mail().last().unwrap().clone();
+    assert_eq!(m.to, "ada@example.com");
+    assert_eq!(m.subject, "Your Scraptron demo account");
+    let password = m.text.split("Password: ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    assert_eq!(password.len(), 16);
+    assert!(m.html.contains("https://scraptron.example.com/"));
+    let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE email = 'ada@example.com'").fetch_one(&db).await.unwrap();
+    assert!(!stored.contains(&password), "only the hash is kept");
+
+    // Only once, and the visitor signs in with it.
+    let (s, _) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, _) = public_call("POST", &format!("/api/users/demo-requests/{id}/decline")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    let (s, me, ada) = public_call("POST", "/api/auth/login").json(json!({"email": "ada@example.com", "password": password})).send_full(&app).await;
+    assert_eq!(s, StatusCode::OK, "{me}");
+    assert!(me["expires_at"].is_string());
+    let ada = ada.unwrap();
+
+    // Demo people (not admins) don't see the requests at all.
+    let (s, _) = public_call("GET", "/api/users/demo-requests").as_user(&ada).send(&app).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&ada).send(&app).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // A second request from an address with an account is refused; another is declined.
+    let mut c = public_call("POST", "/api/contact").json(json!({"name": "Ada", "email": "ada@example.com", "reason": "other", "message": "One more question for you."}));
+    c.origin = None;
+    c.send(&app).await;
+    let mut c = public_call("POST", "/api/contact").json(json!({"name": "Bob", "email": "bob@example.com", "reason": "install", "message": "A private install, please."}));
+    c.origin = None;
+    c.send(&app).await;
+    let (_, list) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    assert_eq!(list.as_array().unwrap().len(), 3);
+    let again = list.as_array().unwrap().iter().find(|r| r["name"] == "Ada").unwrap()["id"].as_str().unwrap().to_string();
+    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{again}/account")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::CONFLICT);
+    assert!(r["error"].as_str().unwrap().contains("already has an account"), "{r}");
+    let bob = list.as_array().unwrap().iter().find(|r| r["name"] == "Bob").unwrap()["id"].as_str().unwrap().to_string();
+    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{bob}/decline")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["status"], "declined");
+    assert_eq!(r["reason_label"], "Private install or support");
+
+    // When the account closes it is deleted; the request remembers it ended.
+    sqlx::query("UPDATE users SET expires_at = now() - interval '1 minute' WHERE email = 'ada@example.com'").execute(&db).await.unwrap();
+    scraptron::demo::tick(&state).await;
+    let (_, r) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    let first = r.as_array().unwrap().iter().find(|x| x["id"] == id.as_str()).unwrap();
+    assert_eq!(first["account_open"], false);
+    assert_eq!(first["status"], "approved");
+
+    // Requests older than 90 days are forgotten.
+    sqlx::query("UPDATE contact_requests SET created_at = now() - interval '91 days' WHERE id = $1::uuid").bind(&bob).execute(&db).await.unwrap();
+    scraptron::routes::contact::tidy(&state).await;
+    let (_, r) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    assert_eq!(r.as_array().unwrap().len(), 2);
+
+    // Not a demo server: the page lists, but makes no accounts.
+    let plain = scraptron::app(AppState {
+        db,
+        security: Arc::new(Security::new(TOKEN.into(), 4780, false).hosted(public, None).with_mail(scraptron::mail::Mailer::memory())),
+        hub: Default::default(),
+        net: Default::default(),
+        app_net: Default::default(),
+        web_dir: None,
+    });
+    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{bob}/account")).as_user(&owner).send(&plain).await;
+    assert!(s == StatusCode::CONFLICT || s == StatusCode::NOT_FOUND, "{s} {r}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn contact_form_mails_the_team(db: PgPool) {
     scraptron::routes::manager::ensure_manager(&db).await.unwrap();
     let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();

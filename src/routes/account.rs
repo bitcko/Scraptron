@@ -88,6 +88,9 @@ struct Status {
     /// Demo server: anyone may ask for an account, which lasts this many days.
     #[serde(skip_serializing_if = "Option::is_none")]
     demo_days: Option<i64>,
+    /// Demo server without public sign-up: where visitors ask for a demo instead (the website's contact page).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    demo_request_url: Option<String>,
 }
 
 async fn status(State(s): State<AppState>, actor: Option<Actor>, net: Option<Extension<ViaNetwork>>) -> ApiResult<Json<Status>> {
@@ -103,6 +106,7 @@ async fn status(State(s): State<AppState>, actor: Option<Actor>, net: Option<Ext
         setup_code_needed: users == 0 && s.security.setup_code.is_some(),
         email: s.security.mailer().is_some(),
         demo_days: s.security.demo_days,
+        demo_request_url: s.security.demo_days.filter(|_| !s.security.demo_signup).map(|_| crate::demo::contact_url()),
     }))
 }
 

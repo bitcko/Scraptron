@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { FOOTER_NAV, MENU_GROUPS, PAGES, SITE_NAV } from '../nav'
 import { REASONS, reasonFrom } from '../contact'
 import { detailPage } from '../details'
-import { contactEmail } from '../site'
+import { OWN_ANALYTICS_ID, analyticsId, contactEmail } from '../site'
 import { CONNECT_APPS, connectApp, connectCommand } from '../tools'
 
 describe('site pages and links', () => {
@@ -91,5 +91,34 @@ describe('connect an app', () => {
     for (const a of CONNECT_APPS) expect(a.how).toMatch(/\.$/)
     expect(connectCommand('cursor')).toBe('scraptron connect cursor')
     expect(connectApp('nope')).toBe(CONNECT_APPS[0])
+  })
+})
+
+describe('google analytics', () => {
+  it('loads only at scraptron.com or with a G- id set', () => {
+    const was = { site: process.env.SCRAPTRON_SITE_URL, ga: process.env.SCRAPTRON_GA_ID }
+    const set = (k: 'SCRAPTRON_SITE_URL' | 'SCRAPTRON_GA_ID', v: string | undefined) => {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+    try {
+      set('SCRAPTRON_GA_ID', undefined)
+      set('SCRAPTRON_SITE_URL', undefined)
+      expect(analyticsId()).toBe('')
+      set('SCRAPTRON_SITE_URL', 'https://example.com')
+      expect(analyticsId()).toBe('')
+      set('SCRAPTRON_SITE_URL', 'https://scraptron.com.evil.example')
+      expect(analyticsId()).toBe('')
+      set('SCRAPTRON_SITE_URL', 'https://scraptron.com/')
+      expect(analyticsId()).toBe(OWN_ANALYTICS_ID)
+      set('SCRAPTRON_SITE_URL', 'https://example.com')
+      set('SCRAPTRON_GA_ID', ' G-ABC123 ')
+      expect(analyticsId()).toBe('G-ABC123')
+      set('SCRAPTRON_GA_ID', "G-1');alert(1)//")
+      expect(analyticsId()).toBe('')
+    } finally {
+      set('SCRAPTRON_SITE_URL', was.site)
+      set('SCRAPTRON_GA_ID', was.ga)
+    }
   })
 })

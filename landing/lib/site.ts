@@ -14,6 +14,20 @@ export const TITLE = 'Scraptron: a company of AI coding agents on your machines'
 export const DESCRIPTION =
   'Run a company of AI agents on your own machines. Claude Code, Codex, Gemini CLI or local models plan, build and hand you branches to review. Kanban board, Product Owner, Scrum Master, one-line install.'
 
+/** Scraptron's own Google Analytics property (scraptron.com and the hosted app). */
+export const OWN_ANALYTICS_ID = 'G-3LQ39JH28V'
+
+/**
+ * The Google Analytics measurement id to load (`SCRAPTRON_GA_ID`), or Scraptron's own when this page is
+ * published at scraptron.com. A copy run locally or published elsewhere sends nothing. Only `G-…` ids are
+ * taken, since the id goes into an inline script.
+ */
+export const analyticsId = () => {
+  const v = process.env.SCRAPTRON_GA_ID?.trim() ?? ''
+  if (/^G-[A-Z0-9]{4,20}$/.test(v)) return v
+  return /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_ANALYTICS_ID : ''
+}
+
 /** Where the source and the issue tracker live. */
 export const REPO_URL = 'https://github.com/bitcko/Scraptron'
 

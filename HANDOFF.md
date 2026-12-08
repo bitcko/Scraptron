@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): Google Analytics on scraptron.com and the hosted app
+
+- **Landing:** `landing/app/google-tag.tsx` (in the root layout) loads gtag.js with `next/script` after the page is interactive. `analyticsId()` in `landing/lib/site.ts` gives the id: `SCRAPTRON_GA_ID` when it is a `G-…` id, else Scraptron's own (`G-3LQ39JH28V`) when `SCRAPTRON_SITE_URL` is `https://scraptron.com`, else nothing. The 404 page is prerendered at build time without that address, so it has no tag.
+- **Web app:** an inline loader in `web/index.html` runs only when the host is `scraptron.com` or under it (app., demo.), so self-hosted installs send nothing to Google.
+- **Checked:** `analyticsId` unit test (`landing/lib/__tests__/site.test.ts`), the web loader run against hosted and other hosts (`web/src/ui/__tests__/analytics.test.ts`), `next start` with and without the scraptron.com address (tag present / absent in the HTML), full web and landing checks.
+- **Not checked:** hits arriving in Google Analytics; there is no consent banner.
+
 ## Latest (2026-12-08): info@ through SES: the contact form sends, SES receives and forwards
 Branch `feat/ses-info-mail`.
 - **Why email "didn't send":** the contact form never used SES (a `mailto:` link, and `contact_email` was unset, so it said email wasn't set up). Invites and reset links go through SES, whose account is in the sandbox: only verified recipients, and the role's policy covered only `identity/<domain>`, while the sandbox also checks the recipient's identity. Not confirmed on the live server (the AWS sign-in had expired).

@@ -1,18 +1,17 @@
 import { connection } from 'next/server'
 import { HOW_PARTS } from '@/lib/details'
-import { pageMetadata } from '@/lib/meta'
+import { metadataFor } from '@/lib/meta'
 import { PAGES } from '@/lib/nav'
+import { pageGraph } from '@/lib/seo'
+import { siteUrl } from '@/lib/site'
 import { CopyCode } from '../copy-code'
 import { sectionId } from '../detail-page'
 import { Closing, SiteFooter, SiteHeader } from '../site-chrome'
+import { JsonLd } from '../json-ld'
 import { FlowExplorer } from './flow-explorer'
 import { QueueChart } from './queue-chart'
 
-export const metadata = pageMetadata(
-  PAGES.how,
-  'How Scraptron works: the flow, the board and your tools',
-  'Step through how a goal becomes merged work, plan it on a Kanban board with stories and sprints, and bring your own MCP servers, skills and agent apps.',
-)
+export const metadata = metadataFor(PAGES.how)
 
 /** The three parts of the page, in order, for the index under the title. */
 const PARTS = [
@@ -29,6 +28,7 @@ export default async function HowItWorksPage() {
   await connection()
   return (
     <>
+      <JsonLd data={pageGraph(siteUrl(), PAGES.how)} />
       <a className="skip" href="#main">Skip to content</a>
       <SiteHeader current={PAGES.how} />
       <main id="main" className="page">

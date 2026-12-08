@@ -1,5 +1,8 @@
 import type { DetailPage } from '@/lib/details'
+import { pageGraph } from '@/lib/seo'
+import { siteUrl } from '@/lib/site'
 import { CopyCode } from './copy-code'
+import { JsonLd } from './json-ld'
 import { Closing, SiteFooter, SiteHeader } from './site-chrome'
 
 /** An anchor id from a section's title: "What agents need" → "what-agents-need". */
@@ -12,6 +15,7 @@ export const sectionId = (title: string) => title.toLowerCase().replace(/[^a-z0-
 export function DetailLayout({ page }: { page: DetailPage }) {
   return (
     <>
+      <JsonLd data={pageGraph(siteUrl(), page.path)} />
       <a className="skip" href="#main">Skip to content</a>
       <SiteHeader current={page.path} />
       <main id="main" className="page">

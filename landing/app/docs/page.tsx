@@ -1,16 +1,21 @@
 import { connection } from 'next/server'
 import { loadDoc } from '@/lib/docs/load'
 import { DOC_SECTIONS, docHref } from '@/lib/docs/pages'
-import { pageMetadata } from '@/lib/meta'
+import { metadataFor } from '@/lib/meta'
+import { PAGES } from '@/lib/nav'
+import { pageGraph } from '@/lib/seo'
+import { siteUrl } from '@/lib/site'
+import { JsonLd } from '../json-ld'
 import { DocsShell } from './docs-shell'
 
-export const metadata = pageMetadata('/docs', 'Docs · Scraptron', 'Install Scraptron, run your first agents, plan with the CEO Manager and sprints, review and merge their work, and run it for a team.')
+export const metadata = metadataFor(PAGES.docs)
 
 /** The docs' first page: what is here, section by section. */
 export default async function Page() {
   await connection()
   return (
     <DocsShell>
+      <JsonLd data={pageGraph(siteUrl(), PAGES.docs)} />
       <article className="doc">
         <h1>Scraptron docs</h1>
         <p className="doc-lead">How to install Scraptron, run agents on your own machines, plan and review their work, and run it for a team. New here? Start with <a href={docHref('get-started/what-is-scraptron')}>what Scraptron is</a>.</p>

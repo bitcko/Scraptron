@@ -12,7 +12,7 @@ export const siteUrl = () => httpUrl(process.env.SCRAPTRON_SITE_URL, 'http://loc
 
 export const TITLE = 'Scraptron: a company of AI coding agents on your machines'
 export const DESCRIPTION =
-  'Run a company of AI agents on your own machines. Claude Code, Codex, Gemini CLI or local models plan, build and hand you branches to review. Kanban board, Product Owner, Scrum Master, one-line install.'
+  'Run a company of AI coding agents on your own machines. Claude Code, Codex, Gemini CLI or local models plan, build and hand you branches to review.'
 
 /** Scraptron's own Google Analytics property (scraptron.com and the hosted app). */
 export const OWN_ANALYTICS_ID = 'G-3LQ39JH28V'

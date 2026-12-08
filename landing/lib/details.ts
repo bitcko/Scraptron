@@ -111,7 +111,7 @@ const SECURITY: DetailPage = {
   title: 'Your code and keys stay on your machines.',
   lead: 'Agents get only what they need, secrets never touch a command line, and every person sees only what they were let into.',
   metaTitle: 'Security in Scraptron: agents, secrets, roles and sharing',
-  metaDescription: 'How Scraptron keeps agents to what they need, stores secrets, and lets people and machines be shared with roles and limits.',
+  metaDescription: 'How Scraptron keeps agents to what they need, keeps tokens and passwords off command lines, and lets you share people and machines with roles and limits.',
   sections: [
     {
       title: 'Agents',
@@ -148,7 +148,7 @@ const INSTALL: DetailPage = {
   title: 'Start in one line.',
   lead: 'The installer downloads one file (the server, the web app and this machine’s worker), installs Postgres if the machine has none, and starts it. Then open localhost:4780 and create the owner account.',
   metaTitle: 'Install Scraptron in one line on macOS, Linux or Windows',
-  metaDescription: 'One line installs Scraptron with its own database. Add more machines as workers, and back everything up to one file.',
+  metaDescription: 'One line installs Scraptron with its own database and starts it. Add more machines as workers, see what each one needs, and back it all up to one file.',
   sections: [
     {
       title: 'Install',
@@ -189,7 +189,7 @@ const SELF_HOSTED: DetailPage = {
   title: 'Run it inside your own network.',
   lead: 'Scraptron is meant to run where your code already lives: on your own machines and servers, with your own logins, for a team of people who review the work before it lands. The plan is an open core anyone can run, and paid private installs, support and custom work for organizations.',
   metaTitle: 'Self-hosted Scraptron: open core, private installs for teams',
-  metaDescription: 'Run AI coding agents inside your own network: many machines, many people, review before merge. An open core, with private installs, support and custom work for organizations.',
+  metaDescription: 'Run AI coding agents inside your own network: many machines, many people, review before merge. An open core, with private installs and support for teams.',
   sections: [
     {
       title: 'Why self-hosted',
@@ -232,7 +232,7 @@ const ENTERPRISE: DetailPage = {
   eyebrow: 'Enterprise',
   title: 'AI coding agents inside your own network.',
   lead: 'Run Claude Code, Codex, Gemini CLI or local models across the machines your organization owns, for many people with roles, and nothing merges without a review. We install it with you, support it, and shape it around your team.',
-  metaTitle: 'Scraptron for organizations: private installs, support, custom work',
+  metaTitle: 'Scraptron for organizations: private installs and support',
   metaDescription: 'Self-hosted AI coding agents for organizations: private and air-gapped installs, roles, review before merge, local models, support and custom work.',
   sections: [
     {

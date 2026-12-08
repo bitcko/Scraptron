@@ -2,9 +2,12 @@ import type { CSSProperties, ReactNode } from 'react'
 import { connection } from 'next/server'
 import { CREW, type CrewMember } from '@/lib/crew'
 import { PAGES } from '@/lib/nav'
-import { DESCRIPTION, siteUrl } from '@/lib/site'
+import { metadataFor } from '@/lib/meta'
+import { homeGraph } from '@/lib/seo'
+import { siteUrl } from '@/lib/site'
 import { CONNECT_APPS, connectCommand } from '@/lib/tools'
 import { AppFrame } from './app-frame'
+import { JsonLd } from './json-ld'
 import { LandingClient } from './landing-client'
 import { SiteFooter, SiteHeader, TestingNote } from './site-chrome'
 
@@ -14,6 +17,8 @@ const GLYPH: Record<CrewMember['shape'], ReactNode> = {
   pyramid: <path d="M12 3.5 21 19.5H3Z" strokeLinejoin="round" />,
   hexagon: <path d="M7.5 4h9l4.5 8-4.5 8h-9L3 12Z" />,
 }
+
+export const metadata = metadataFor(PAGES.home)
 
 const CHAPTER_LINKS = [
   ['#hero', 'Start'],
@@ -32,27 +37,17 @@ const CHAPTER_LINKS = [
 /** Rendered on the server for every request; `LandingClient` adds the 3D scene and the demos in the browser. */
 export default async function LandingPage() {
   await connection()
-  // What search engines read about the product; `<` is escaped so the text can't end the script early.
-  const jsonLd = JSON.stringify({
-    '@context': 'https://schema.org',
-    '@type': 'SoftwareApplication',
-    name: 'Scraptron',
-    url: `${siteUrl()}/`,
-    description: DESCRIPTION,
-    applicationCategory: 'DeveloperApplication',
-    operatingSystem: 'macOS, Linux, Windows',
-    image: `${siteUrl()}/og.jpg`,
-  }).replace(/</g, '\\u003c')
   return (
     <>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLd }} />
+      {/* What search engines read about Scraptron: who makes it, the site, and the software. */}
+      <JsonLd data={homeGraph(siteUrl())} />
       <a className="skip" href="#main">Skip to content</a>
 
       <SiteHeader brandHref="#hero" />
 
       <div className="stage" id="stage">
         {/* The illustration shows until the 3D scene starts, and stays when WebGL can't. */}
-        <img className="stage-still" alt="" src="/orbital-workshop.webp" />
+        <img className="stage-still" alt="" src="/orbital-workshop.webp" width={1672} height={941} fetchPriority="high" decoding="async" />
       </div>
       <div className="tip" id="tip" role="status" aria-live="polite" hidden></div>
       <div className="progress" aria-hidden="true"><span id="progress"></span></div>

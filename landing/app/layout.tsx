@@ -1,32 +1,26 @@
 import type { Metadata, Viewport } from 'next'
 import type { ReactNode } from 'react'
-import { SHARE } from '@/lib/meta'
+import { OG_LOCALE, SHARE } from '@/lib/meta'
 import { DESCRIPTION, TITLE, siteUrl } from '@/lib/site'
 import { GoogleTag } from './google-tag'
 import '../../web/src/ui/tokens.css'
 import './landing.css'
 
-/** Built per request, so the canonical address and share cards follow `SCRAPTRON_SITE_URL`. */
+/**
+ * Built per request, so canonical addresses and share cards follow `SCRAPTRON_SITE_URL`. These are the
+ * site's defaults; every public page sets its own title, description, canonical address and share card
+ * (`metadataFor`, from `PUBLIC_PAGES` in `lib/seo.ts`). No canonical here, so a page without one (the 404)
+ * doesn't point at the home page.
+ */
 export async function generateMetadata(): Promise<Metadata> {
-  const share = SHARE
   return {
     metadataBase: new URL(siteUrl()),
     title: { absolute: TITLE },
     description: DESCRIPTION,
     applicationName: 'Scraptron',
     keywords: ['AI agents', 'Claude Code', 'Codex', 'Gemini CLI', 'Ollama', 'MCP', 'self-hosted', 'coding agents', 'git worktrees', 'Kanban'],
-    alternates: { canonical: '/' },
-    robots: { index: true, follow: true },
-    openGraph: {
-      type: 'website',
-      url: '/',
-      siteName: 'Scraptron',
-      title: TITLE,
-      description: 'A manager agent plans, the crew builds in its own git worktrees, and you review every branch.',
-      images: [share],
-      locale: 'en',
-    },
-    twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [share.url] },
+    openGraph: { type: 'website', siteName: 'Scraptron', title: TITLE, description: DESCRIPTION, images: [SHARE], locale: OG_LOCALE },
+    twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [SHARE.url] },
     icons: { icon: { url: '/favicon.svg', type: 'image/svg+xml' }, apple: '/apple-touch-icon.png' },
     other: { 'page-type': 'software', 'site-kind': 'software' },
   }

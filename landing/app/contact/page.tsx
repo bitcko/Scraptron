@@ -1,16 +1,14 @@
 import { connection } from 'next/server'
 import { reasonFrom } from '@/lib/contact'
-import { pageMetadata } from '@/lib/meta'
+import { metadataFor } from '@/lib/meta'
 import { PAGES } from '@/lib/nav'
-import { contactApi, contactEmail, recaptchaSiteKey } from '@/lib/site'
+import { pageGraph } from '@/lib/seo'
+import { contactApi, contactEmail, recaptchaSiteKey, siteUrl } from '@/lib/site'
 import { SiteFooter, SiteHeader } from '../site-chrome'
+import { JsonLd } from '../json-ld'
 import { ContactForm } from './contact-form'
 
-export const metadata = pageMetadata(
-  PAGES.contact,
-  'Contact Scraptron: private installs, demos, support and licences',
-  'Plan a private install of Scraptron, ask for a demo, support, custom work or a commercial licence, or contribute to the open source project.',
-)
+export const metadata = metadataFor(PAGES.contact)
 
 /** The contact page. `?reason=install` (or `demo`, `other`) picks the reason. */
 export default async function ContactPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -18,6 +16,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
   const reason = reasonFrom((await searchParams).reason)
   return (
     <>
+      <JsonLd data={pageGraph(siteUrl(), PAGES.contact)} />
       <a className="skip" href="#main">Skip to content</a>
       <SiteHeader current={PAGES.contact} />
       <main id="main" className="page">

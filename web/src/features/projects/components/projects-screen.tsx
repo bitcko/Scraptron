@@ -6,7 +6,7 @@ import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar, ProjectStatusBadge } from '@/features/shared/status'
-import { Button } from '@/ui/atoms'
+import { Badge, Button } from '@/ui/atoms'
 import { Card, Empty, PageHeader } from '@/ui/molecules'
 import { useProjectsViewModel } from '../use-projects-view-model'
 import { ProjectFormDialog } from './project-form'
@@ -38,12 +38,18 @@ export function ProjectsScreen() {
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {vm.projects.map((p) => {
               const people = vm.agents.filter((a) => p.agent_ids.includes(a.id) || vm.teams.some((tm) => p.team_ids.includes(tm.id) && tm.member_ids.includes(a.id)))
+              const owner = vm.ownerOf(p)
               return (
                 <Link key={p.id} to={routes.project(p.id)} className="group rounded-xl border border-line bg-surface p-4 transition hover:border-accent/50 hover:shadow-sm">
                   <div className="flex items-start gap-2">
                     <h2 className="min-w-0 flex-1 truncate text-[16px] font-semibold group-hover:text-accent">{p.name}</h2>
                     <ProjectStatusBadge status={p.status} />
                   </div>
+                  {owner && (
+                    <div className="mt-1.5">
+                      <Badge tone="violet">{t('ownedBy', { name: owner })}</Badge>
+                    </div>
+                  )}
                   <p className="mt-1 line-clamp-2 min-h-10 text-[13px] text-muted">{p.description || '—'}</p>
                   <p className="mt-3 flex items-center gap-1.5 truncate font-mono text-[12px] text-muted">
                     <WorkspaceLine project={p} />

@@ -1,5 +1,11 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): the projects list says whose project it is
+Branch `feat/project-owner-label`.
+- **What:** someone let into another person's workspace sees that person's projects mixed in with their own on Projects. Each card of a project they don't own now shows a badge "Bob's project". Own projects show nothing. Web only: the API already sent `owner_id` and `owner_name`. `domain/services` `projectOwnerLabel(project, meId)` decides (null for your own, unknown owner or signed out; `?` when the name is empty), `useProjectsViewModel().ownerOf`, `Projects.ownedBy` in `en.json`.
+- **Checked:** new `features/shared/__tests__/project-owner.test.tsx` (badge on Bob's project, none on yours; the helper's edge cases). `workspace_members_get_a_role_on_every_project` in `tests/api.rs` now checks that a member's `/api/projects` lists the owner's projects with the owner's id, name and her role, her own with her as owner and manager, and that the owner doesn't see hers. Full Rust and web checks.
+- **Not checked live:** on a real server with two accounts. Local demo data has no projects of another owner.
+- **Limit:** only the projects list. The project page header and pickers (`projectOptions`) don't say whose it is yet.
 ## Latest (2026-12-07): the CEO Manager's project, task and visibility tools (Phases 2 and 3)
 Branch `feat/manager-tools-2`.
 - **Phase 2 tools** (`src/mcp.rs` `work_tools`, `routes/manager_work.rs`, `/api/pm/work/*`): `update_project` (a new repository is checked, then waits for the CEO as change kind `update_project`), `archive_project` (approval, refused while tasks run; `get_company` gains `include_archived`, `propose_plan` and `create_task` refuse archived projects), `add_to_project` / `remove_from_project` (agents and teams; same `projects::add_project_*` functions as `assign_agents`, which covers agents only, so these are not a second code path), `list_plans` (state worked out from tasks), `create_task` (a plan of one via `manager::save_plan`, which `propose_plan` now uses too), `reassign_task` (force for running: stops the chat, starts the new agent, handover note in its brief), `cancel_task` (reason; running chat stops), `retry_task` (failed or cancelled; new chat; old ids in `tasks.previous_sessions`).

@@ -416,6 +416,7 @@
     "new": "New project",
     "emptyTitle": "No projects yet",
     "emptyBody": "Create a project for each app or repository, for example MyApp.",
+    "ownedBy": "{name}'s project",
     "name": "Name",
     "namePlaceholder": "MyApp",
     "description": "Description",

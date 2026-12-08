@@ -2813,6 +2813,17 @@ async fn workspace_members_get_a_role_on_every_project(db: PgPool) {
     let later = id_of(&later);
     let (_, p) = by(&fran_cookie, "GET", &format!("/api/projects/{later}")).send(&w.app).await;
     assert_eq!(p["my_role"], "editor", "{p}");
+    // Her list mixes her own projects with the owner's, each saying whose it is (the web labels the owner's).
+    let (_, own) = by(&fran_cookie, "POST", "/api/projects").json(json!({"name": "Frans"})).send(&w.app).await;
+    let own = id_of(&own);
+    let owner_name: String = sqlx::query_scalar("SELECT name FROM users WHERE id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let (_, list) = by(&fran_cookie, "GET", "/api/projects").send(&w.app).await;
+    let whose = |id: Uuid| list.as_array().unwrap().iter().find(|p| p["id"] == json!(id)).map(|p| (p["owner_id"].clone(), p["owner_name"].clone(), p["my_role"].clone()));
+    assert_eq!(whose(later), Some((json!(w.owner), json!(owner_name), json!("editor"))), "{list}");
+    assert_eq!(whose(w.project), Some((json!(w.owner), json!(owner_name), json!("editor"))), "{list}");
+    assert_eq!(whose(own), Some((json!(fran), json!("Fran"), json!("manager"))), "{list}");
+    let (_, owners) = by(&w.cookie, "GET", "/api/projects").send(&w.app).await;
+    assert!(!owners.as_array().unwrap().iter().any(|p| p["id"] == json!(own)), "the owner doesn't see hers: {owners}");
     assert_eq!(by(&fran_cookie, "GET", &format!("/api/agents/{agent}")).send(&w.app).await.0, StatusCode::OK);
     assert_eq!(by(&fran_cookie, "GET", &format!("/api/teams/{}", id_of(&team))).send(&w.app).await.0, StatusCode::OK);
     let owners_manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();

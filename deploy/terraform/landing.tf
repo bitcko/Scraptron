@@ -21,8 +21,9 @@ resource "aws_lightsail_instance" "landing" {
     repo_url      = var.repo_url
     repo_ref      = var.repo_ref
     contact_email = var.contact_email
-    # The contact form sends through the server's email when it has both.
-    contact_api = local.mail && var.contact_email != "" ? "https://${local.domain}/api/contact" : ""
+    # The contact form sends through the server's email when it has both; to the demo server when admins make
+    # demo accounts from its requests there.
+    contact_api = local.mail && var.contact_email != "" ? (var.demo_domain != "" && !var.demo_signup ? "https://${var.demo_domain}/api/contact" : "https://${local.domain}/api/contact") : ""
   })
 
   tags = { Name = "${var.name}-landing" }

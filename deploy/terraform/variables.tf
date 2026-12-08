@@ -87,6 +87,12 @@ variable "demo_days" {
   default     = 7
 }
 
+variable "demo_signup" {
+  description = "Visitors may sign up on the demo server by themselves. false: admins make demo accounts from contact requests (the landing page's contact form then sends to the demo server)."
+  type        = bool
+  default     = true
+}
+
 variable "mail_domain" {
   description = "Send email (reset links, invites, demo sign-ups) through Amazon SES from this domain. Empty: no email. The outputs list the DNS records to add."
   type        = string

@@ -22,6 +22,11 @@ ssh_cidr     = ""
 
 snapshots = true
 
+# A demo server on the same instance (accounts close and are deleted after demo_days).
+# demo_domain = "demo.example.com"
+# demo_days   = 5
+# demo_signup = false   # admins make demo accounts from contact requests instead of open sign-up
+
 # Email through Amazon SES (see README): send from mail_from, receive at mail_inbox and forward it to your inbox.
 # mail_domain     = "example.com"
 # mail_from       = "Example <info@example.com>"

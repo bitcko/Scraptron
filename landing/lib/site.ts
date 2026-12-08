@@ -41,14 +41,19 @@ export const OWN_CONTACT_API = 'https://demo.scraptron.com/api/contact'
  */
 export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_CONTACT_API : '')
 
+/** Scraptron's own reCAPTCHA v3 site key (public; Google Cloud project scraptron-recaptcha, domain scraptron.com). */
+export const OWN_RECAPTCHA_SITE_KEY = '6Lf4aEIuAAAAAJ7d1FbjhWOHasN9Mu7INmf8rjuT'
+
 /**
- * The reCAPTCHA v3 site key for the contact form (`SCRAPTRON_RECAPTCHA_SITE_KEY`). It is public: it goes into
- * the page, which asks Google for a token on sending. The Scraptron server checks the token with the secret
- * key (`SCRAPTRON_RECAPTCHA_SECRET`). Empty: no reCAPTCHA. Only key-shaped values are taken (it goes in a URL).
+ * The reCAPTCHA v3 site key for the contact form (`SCRAPTRON_RECAPTCHA_SITE_KEY`), or Scraptron's own when this
+ * page is published at scraptron.com. It is public: it goes into the page, which asks Google for a token on
+ * sending. The Scraptron server checks the token with the secret key (`SCRAPTRON_RECAPTCHA_SECRET`). Empty: no
+ * reCAPTCHA. Only key-shaped values are taken (it goes in a URL).
  */
 export const recaptchaSiteKey = () => {
   const v = process.env.SCRAPTRON_RECAPTCHA_SITE_KEY?.trim() ?? ''
-  return /^[A-Za-z0-9_-]{20,100}$/.test(v) ? v : ''
+  if (/^[A-Za-z0-9_-]{20,100}$/.test(v)) return v
+  return /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_RECAPTCHA_SITE_KEY : ''
 }
 
 /**

@@ -995,12 +995,6 @@ pub(crate) async fn project_workspace(s: &AppState, project_id: Uuid) -> ApiResu
         return Err(AppError::bad(format!("Set the repository of {} first (Projects → Edit).", p.name)));
     }
     validate::repo(&p.repo_url)?;
-    if s.security.public.is_some() && validate::is_local_path(&p.repo_url) {
-        return Err(AppError::bad(format!(
-            "{} uses a folder path as its repository; on a hosted server use a git URL (git@… or https://…) that the workers can clone.",
-            p.name
-        )));
-    }
     validate::branch(&p.default_branch)?;
     Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new() })
 }

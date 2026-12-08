@@ -10,15 +10,21 @@ const PLACEHOLDER: Record<Reason, string> = {
   other: 'A question, an idea, a bug, or how you would like to help.',
 }
 
+/** Sending through the page's own route: under way, sent (the answer), or failed (why). */
+type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; message: string } | { state: 'failed'; error: string }
+
 /**
- * The contact form. Nothing is sent from this site: a valid form opens the visitor's own email app with the
- * message filled in (`to`, from `SCRAPTRON_CONTACT_EMAIL`). With no address set, it says so and shows the
- * message ready to copy, so nothing the visitor wrote is lost.
+ * The contact form. With `canSend` (the site has `SCRAPTRON_CONTACT_API`), a valid form is sent by email
+ * through the Scraptron server, and if that fails the visitor can still write the email themselves. Without
+ * it, a valid form opens the visitor's own email app with the message filled in (`to`, from
+ * `SCRAPTRON_CONTACT_EMAIL`). With neither, it says so and shows the message ready to copy, so nothing the
+ * visitor wrote is lost.
  */
-export function ContactForm({ to, reason }: { to: string; reason: Reason }) {
+export function ContactForm({ to, reason, canSend = false }: { to: string; reason: Reason; canSend?: boolean }) {
   const [form, setForm] = useState<Form>({ name: '', email: '', organization: '', reason, message: '' })
   const [errors, setErrors] = useState<ContactErrors>({})
   const [href, setHref] = useState('')
+  const [sent, setSent] = useState<Sent>({ state: 'idle' })
   const ids = useId()
   const id = (k: string) => `${ids}-${k}`
 
@@ -26,6 +32,19 @@ export function ContactForm({ to, reason }: { to: string; reason: Reason }) {
     setForm((f) => ({ ...f, [k]: v }))
     if (errors[k]) setErrors((e) => ({ ...e, [k]: undefined }))
     setHref('')
+    if (sent.state === 'failed') setSent({ state: 'idle' })
+  }
+
+  const send = async () => {
+    setSent({ state: 'sending' })
+    try {
+      const r = await fetch('/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(form) })
+      const data = (await r.json().catch(() => ({}))) as { message?: string; error?: string }
+      if (r.ok) setSent({ state: 'sent', message: data.message ?? 'Thanks, your message is on its way.' })
+      else setSent({ state: 'failed', error: data.error ?? 'We couldn’t send your message just now.' })
+    } catch {
+      setSent({ state: 'failed', error: 'We couldn’t reach the site. Check your connection and try again.' })
+    }
   }
 
   const submit = (e: FormEvent<HTMLFormElement>) => {
@@ -35,6 +54,10 @@ export function ContactForm({ to, reason }: { to: string; reason: Reason }) {
     const first = (Object.keys(found) as (keyof Form)[])[0]
     if (first) {
       document.getElementById(id(first))?.focus()
+      return
+    }
+    if (canSend) {
+      if (sent.state !== 'sending') void send()
       return
     }
     if (!to) return setHref('none')
@@ -47,6 +70,15 @@ export function ContactForm({ to, reason }: { to: string; reason: Reason }) {
     errors[k] ? <p className="field-error" id={id(`${k}-error`)}>{errors[k]}</p> : null
   const described = (k: keyof Form, hint?: string) =>
     [errors[k] ? id(`${k}-error`) : '', hint ?? ''].filter(Boolean).join(' ') || undefined
+
+  if (sent.state === 'sent') {
+    return (
+      <div className="contact-result" role="status">
+        <p>{sent.message}</p>
+        <p>We read every message and answer by email.</p>
+      </div>
+    )
+  }
 
   return (
     <form className="contact-form" noValidate onSubmit={submit}>
@@ -95,13 +127,24 @@ export function ContactForm({ to, reason }: { to: string; reason: Reason }) {
       </div>
 
       <div className="contact-actions">
-        <button type="submit" className="btn btn-primary">{to ? 'Write the email' : 'Check my message'}</button>
+        <button type="submit" className="btn btn-primary" disabled={sent.state === 'sending'} aria-busy={sent.state === 'sending'}>
+          {canSend ? (sent.state === 'sending' ? 'Sending…' : 'Send message') : to ? 'Write the email' : 'Check my message'}
+        </button>
         <p className="muted contact-how">
-          {to
-            ? 'This opens your own email app with your message filled in. Nothing is sent until you send it there.'
-            : 'Email isn’t set up on this site yet.'}
+          {canSend
+            ? 'Your message goes straight to our team. We answer at the email you gave.'
+            : to
+              ? 'This opens your own email app with your message filled in. Nothing is sent until you send it there.'
+              : 'Email isn’t set up on this site yet.'}
         </p>
       </div>
+
+      {sent.state === 'failed' && (
+        <p className="contact-result contact-failed" role="alert">
+          {sent.error}{' '}
+          {to && <>You can also <a href={mailtoHref(to, form)}>write the email yourself</a> to <a href={`mailto:${to}`}>{to}</a>.</>}
+        </p>
+      )}
 
       {href === 'none' && (
         <div className="contact-result" role="status">

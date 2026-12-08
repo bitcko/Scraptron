@@ -50,6 +50,13 @@ then `sudo tail -f /var/log/scraptron-setup.log`.
 
 On the instance: `sudo cat /srv/scraptron/scraptron/setup-code`. Open `./tf.sh output -raw url`, enter the code, and create the owner account. Then follow steps 5 to 7 of [HOSTING.md](../../docs/HOSTING.md) for worker binaries, workers and projects.
 
+## Email (Amazon SES)
+
+- **Sending:** `mail_domain` and `mail_from` (e.g. `Scraptron <info@example.com>`). Add the `dns_records` (DKIM, MAIL FROM, DMARC). A new account is in the SES sandbox and only mails verified addresses: ask for production access in the SES console.
+- **Contact form:** `contact_email` (e.g. `info@example.com`): the server mails the website's contact form there (`SCRAPTRON_CONTACT_TO`) and the landing page sends through it (`SCRAPTRON_CONTACT_API`).
+- **Receiving:** `mail_inbox` (e.g. `info@example.com`) makes SES receive that address into a private S3 bucket (90 days, `mail_bucket` output), and `mail_forward_to` forwards each message to your own inbox through a small Lambda (`mail-forward/forward.py`, from the inbox's address, the sender as Reply-To, spam and viruses dropped). Add the MX record from `dns_records`: it **replaces any other mail host** of the domain (for example Cloudflare Email Routing). While in the sandbox, verify `mail_forward_to` in SES first. Test the forwarder with `python3 -m unittest discover -s deploy/terraform/mail-forward`.
+- **An instance made before these settings** keeps its old `.env` and service files (`user_data` changes are ignored). Add `SCRAPTRON_CONTACT_TO=info@example.com` (and the new `SCRAPTRON_MAIL_FROM`) to `/opt/scraptron/deploy/ec2/.env` and restart the server; on the landing instance add `Environment=SCRAPTRON_CONTACT_API=https://<app domain>/api/contact` to `/etc/systemd/system/landing.service`, then `systemctl daemon-reload` and `systemctl restart landing`.
+
 ## Updates
 
 On the instance:

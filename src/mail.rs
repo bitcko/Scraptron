@@ -31,6 +31,8 @@ pub struct Email {
     pub subject: String,
     pub html: String,
     pub text: String,
+    /// Where answers go when it isn't the sender (a contact form's visitor).
+    pub reply_to: Option<String>,
 }
 
 #[derive(Clone)]
@@ -87,7 +89,7 @@ impl Mailer {
     fn send_now(&self, email: &Email) -> anyhow::Result<()> {
         let Mailer::Ses { region, from, creds } = self else { return Ok(()) };
         let c = self.credentials(creds)?;
-        let body = json!({
+        let mut body = json!({
             "FromEmailAddress": from,
             "Destination": { "ToAddresses": [email.to] },
             "Content": { "Simple": {
@@ -97,8 +99,11 @@ impl Mailer {
                     "Text": { "Data": email.text, "Charset": "UTF-8" }
                 }
             }}
-        })
-        .to_string();
+        });
+        if let Some(r) = &email.reply_to {
+            body["ReplyToAddresses"] = json!([r]);
+        }
+        let body = body.to_string();
         let host = format!("email.{region}.amazonaws.com");
         let path = "/v2/email/outbound-emails";
         let now = Utc::now();
@@ -219,7 +224,7 @@ pub struct Letter<'a> {
 
 impl Letter<'_> {
     pub fn to(&self, to: &str, subject: &str, site: &str) -> Email {
-        Email { to: to.to_string(), subject: subject.chars().map(|c| if c.is_control() { ' ' } else { c }).collect(), html: self.html(site), text: self.text(site) }
+        Email { to: to.to_string(), subject: subject.chars().map(|c| if c.is_control() { ' ' } else { c }).collect(), html: self.html(site), text: self.text(site), reply_to: None }
     }
 
     fn text(&self, site: &str) -> String {
@@ -382,6 +387,46 @@ pub fn demo_closed(to: &str, name: &str, install_url: &str, site: &str) -> Email
     .to(to, "Your Scraptron demo has ended", site)
 }
 
+/// What a visitor wrote in the website's contact form.
+pub struct ContactMessage<'a> {
+    pub name: &'a str,
+    pub email: &'a str,
+    pub organization: &'a str,
+    pub reason: &'a str,
+    pub message: &'a str,
+}
+
+/// A contact form message for the team's inbox. Answering it goes to the visitor (Reply-To), never to the
+/// sender address. Plain on purpose: it is read by the team, not sent to customers.
+pub fn contact(to: &str, m: &ContactMessage) -> Email {
+    let org = if m.organization.is_empty() { String::new() } else { format!("Organization: {}\n", m.organization) };
+    let text = format!("{}\n\n--\nName: {}\nEmail: {}\n{org}Reason: {}\n\nAnswer this email to reply to {}.\n", m.message, m.name, m.email, m.reason, m.name);
+    let row = |k: &str, v: &str| format!(r#"<tr><td style="padding:2px 12px 2px 0;color:#71717a;">{}</td><td style="padding:2px 0;color:#18181b;">{}</td></tr>"#, esc(k), esc(v));
+    let mut rows = row("Name", m.name) + &row("Email", m.email);
+    if !m.organization.is_empty() {
+        rows += &row("Organization", m.organization);
+    }
+    rows += &row("Reason", m.reason);
+    let html = format!(
+        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Contact form</title></head>
+<body style="margin:0;padding:24px;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:24px;color:#18181b;">
+<p style="margin:0 0 16px;white-space:pre-wrap;">{}</p>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 16px;padding-top:12px;border-top:1px solid #e4e4e7;font-size:14px;">{rows}</table>
+<p style="margin:0;font-size:13px;color:#71717a;">Sent from the contact form on the website. Answer this email to reply to {}.</p>
+</body></html>"#,
+        esc(m.message),
+        esc(m.name),
+    );
+    let subject = format!("Contact: {} ({})", m.reason, m.name);
+    Email {
+        to: to.to_string(),
+        subject: subject.chars().map(|c| if c.is_control() { ' ' } else { c }).collect(),
+        html,
+        text,
+        reply_to: Some(m.email.to_string()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,5 +452,15 @@ mod tests {
         assert!(e.html.contains("A &amp; B"));
         assert!(e.text.contains("https://x/invite/t"));
         assert!(e.subject.contains("A & B"));
+    }
+
+    #[test]
+    fn contact_messages_escape_and_reply_to_the_visitor() {
+        let m = ContactMessage { name: "Ada\r\nBcc: x@y.z", email: "ada@example.com", organization: "", reason: "A demo", message: "<b>hi</b>" };
+        let e = contact("info@example.com", &m);
+        assert_eq!(e.reply_to.as_deref(), Some("ada@example.com"));
+        assert!(!e.subject.contains('\n') && !e.subject.contains('\r'));
+        assert!(e.html.contains("&lt;b&gt;hi&lt;/b&gt;") && !e.html.contains("<b>hi"));
+        assert!(!e.text.contains("Organization:"));
     }
 }

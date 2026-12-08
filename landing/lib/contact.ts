@@ -1,6 +1,7 @@
 /**
- * The contact form's rules. There is no mail service behind the site yet, so a valid form becomes a
- * `mailto:` link that opens the visitor's own email app with everything filled in; nothing is sent by us.
+ * The contact form's rules, shared by the page and its route. A valid form is sent by email through the
+ * Scraptron server when the site has `SCRAPTRON_CONTACT_API` (`contact-send.ts`); otherwise it becomes a
+ * `mailto:` link that opens the visitor's own email app with everything filled in.
  */
 
 /** What people get in touch about: three choices, the organization's first (docs/APPROACH.md). */

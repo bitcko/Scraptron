@@ -55,6 +55,8 @@ output "dns_records" {
         { type = "TXT", name = "_dmarc.${var.mail_domain}", value = "v=DMARC1; p=quarantine" },
       ]
     ) : [],
+    # Receiving: replaces any other MX record of that domain.
+    local.inbox ? [{ type = "MX", name = local.inbox_domain, value = "10 inbound-smtp.${var.region}.amazonaws.com" }] : [],
   )
 }
 
@@ -65,4 +67,9 @@ output "image_repository" {
 
 output "landing_instance" {
   value = local.landing ? aws_lightsail_instance.landing[0].name : null
+}
+
+output "mail_bucket" {
+  description = "Where SES keeps the mail mail_inbox receives (90 days)."
+  value       = local.inbox ? aws_s3_bucket.inbox[0].id : null
 }

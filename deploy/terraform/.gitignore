@@ -5,3 +5,4 @@
 !terraform.tfvars.example
 crash.log
 *.tfplan
+.build/

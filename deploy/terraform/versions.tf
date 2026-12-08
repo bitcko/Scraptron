@@ -6,6 +6,11 @@ terraform {
       source  = "hashicorp/aws"
       version = "~> 5.80"
     }
+    # Zips the mail forwarder (inbound.tf).
+    archive = {
+      source  = "hashicorp/archive"
+      version = "~> 2.7"
+    }
   }
 
   # State stays on this machine (terraform.tfstate, ignored by git). It holds no secrets: the database password

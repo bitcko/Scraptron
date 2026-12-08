@@ -118,9 +118,11 @@ resource "aws_iam_role_policy" "send_email" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [{
-      Effect    = "Allow"
-      Action    = ["ses:SendEmail", "ses:SendRawEmail"]
-      Resource  = [aws_sesv2_email_identity.mail[0].arn, "arn:aws:ses:${var.region}:${local.account_id}:configuration-set/*"]
+      Effect = "Allow"
+      Action = ["ses:SendEmail", "ses:SendRawEmail"]
+      # Every identity, not only the domain: while SES is in the sandbox it also checks the recipient's
+      # (verified) address. The condition keeps the sender to the mail domain.
+      Resource  = ["arn:aws:ses:${var.region}:${local.account_id}:identity/*", "arn:aws:ses:${var.region}:${local.account_id}:configuration-set/*"]
       Condition = { StringLike = { "ses:FromAddress" = "*@${var.mail_domain}" } }
     }]
   })
@@ -178,6 +180,7 @@ resource "aws_instance" "this" {
     demo_domain = var.demo_domain
     demo_days   = var.demo_days
     mail_from   = local.mail_from
+    contact_to  = local.mail ? var.contact_email : ""
     site_url    = var.site_url
   })
   user_data_replace_on_change = false

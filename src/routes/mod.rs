@@ -6,6 +6,7 @@ use crate::state::AppState;
 
 pub mod access_tokens;
 pub mod account;
+mod contact;
 pub mod mcp_http;
 pub mod mcp_servers;
 pub mod skills;
@@ -59,6 +60,7 @@ pub fn router() -> Router<AppState> {
         .route("/workers/{id}/shares/{user_id}", axum::routing::patch(workers::update_share).delete(workers::remove_share))
         .merge(account::router())
         .merge(crate::demo::router())
+        .merge(contact::router())
         .merge(access_tokens::router())
         .merge(mcp_servers::router())
         .merge(mcp_http::router())

@@ -10,20 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
     <meta name="color-scheme" content="light dark" />
     <title>Scraptron</title>
-    <script>
-      // Google Analytics on Scraptron's own hosted app only (app.scraptron.com, demo.scraptron.com):
-      // the copies people install and run themselves send nothing.
-      if (/(^|\.)scraptron\.com$/.test(location.hostname)) {
-        window.dataLayer = window.dataLayer || [];
-        window.gtag = function () { window.dataLayer.push(arguments); };
-        window.gtag('js', new Date());
-        window.gtag('config', 'G-3LQ39JH28V');
-        var tag = document.createElement('script');
-        tag.async = true;
-        tag.src = 'https://www.googletagmanager.com/gtag/js?id=G-3LQ39JH28V';
-        document.head.appendChild(tag);
-      }
-    </script>
+    <script src="/analytics.js"></script>
   </head>
   <body>
     <div id="root"></div>

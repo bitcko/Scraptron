@@ -10,8 +10,25 @@ use tower_http::services::ServeDir;
 
 use crate::state::AppState;
 
+/// The page's policy on a server people run themselves: nothing leaves for another host.
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; \
                    connect-src 'self'; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// The same in hosted mode (`SCRAPTRON_PUBLIC_URL`), plus Google Analytics' hosts: `/analytics.js` loads
+/// gtag.js there (on `*.scraptron.com` only), and gtag.js sends its hits to these.
+const CSP_HOSTED: &str = "default-src 'self'; script-src 'self' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; \
+                          img-src 'self' data: blob: https:; connect-src 'self' https://*.google-analytics.com \
+                          https://*.analytics.google.com https://www.googletagmanager.com; font-src 'self' data:; \
+                          frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// The page's Content-Security-Policy: Google's hosts only on a hosted server.
+fn csp(hosted: bool) -> &'static str {
+    if hosted {
+        CSP_HOSTED
+    } else {
+        CSP
+    }
+}
 
 pub fn attach(router: Router<AppState>, state: &AppState) -> Router<AppState> {
     match &state.web_dir {
@@ -57,7 +74,7 @@ fn content_type(path: &str) -> &'static str {
 }
 
 /// A file of the embedded web app; anything else is the app's page (its routes are the browser's).
-async fn embedded_file(uri: Uri) -> Response {
+async fn embedded_file(State(s): State<AppState>, uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');
     if path.starts_with("api/") {
         return (StatusCode::NOT_FOUND, "not found").into_response();
@@ -69,16 +86,16 @@ async fn embedded_file(uri: Uri) -> Response {
             ([(header::CONTENT_TYPE, content_type(p)), (header::CACHE_CONTROL, cache)], *bytes).into_response()
         }
         None => match ASSETS.iter().find(|(p, _)| *p == "index.html") {
-            Some((_, html)) => page(String::from_utf8_lossy(html).into_owned()),
+            Some((_, html)) => page(&s, String::from_utf8_lossy(html).into_owned()),
             None => Html("UI not built.").into_response(),
         },
     }
 }
 
-fn page(html: String) -> Response {
+fn page(s: &AppState, html: String) -> Response {
     (
         [
-            (header::CONTENT_SECURITY_POLICY, CSP),
+            (header::CONTENT_SECURITY_POLICY, csp(s.security.public.is_some())),
             (header::X_FRAME_OPTIONS, "DENY"),
             (header::REFERRER_POLICY, "no-referrer"),
             (header::CACHE_CONTROL, "no-store"),
@@ -93,14 +110,14 @@ async fn index(State(s): State<AppState>) -> Response {
         return Html("UI not built.").into_response();
     };
     match tokio::fs::read_to_string(dir.join("index.html")).await {
-        Ok(html) => page(html),
+        Ok(html) => page(&s, html),
         Err(_) => Html("UI not built. Run `npm run build` in web/.").into_response(),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::content_type;
+    use super::{content_type, csp};
 
     #[test]
     fn embedded_files_have_their_type() {
@@ -109,5 +126,25 @@ mod tests {
         assert_eq!(content_type("assets/x.woff2"), "font/woff2");
         assert_eq!(content_type("manifest.webmanifest"), "application/manifest+json");
         assert_eq!(content_type("weird"), "application/octet-stream");
+    }
+
+    #[test]
+    fn only_a_hosted_page_may_reach_google_analytics() {
+        let local = csp(false);
+        assert!(local.contains("script-src 'self';"), "{local}");
+        assert!(local.contains("connect-src 'self';"), "{local}");
+        assert!(!local.contains("google"), "{local}");
+
+        let hosted = csp(true);
+        assert!(hosted.contains("script-src 'self' https://www.googletagmanager.com;"), "{hosted}");
+        assert!(
+            hosted.contains("connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com;"),
+            "{hosted}"
+        );
+        // The rest stays as strict as the local policy: still no inline scripts, frames or other hosts.
+        assert!(!hosted.contains("unsafe-eval") && !hosted.contains("script-src 'self' 'unsafe-inline'"), "{hosted}");
+        for part in ["default-src 'self';", "frame-ancestors 'none';", "base-uri 'none';", "form-action 'none'", "img-src 'self' data: blob: https:;"] {
+            assert!(local.contains(part) && hosted.contains(part), "{part}");
+        }
     }
 }

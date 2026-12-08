@@ -26,6 +26,13 @@ Branch `feat/app-wide-ui-polish`.
 - **Checked:** web `tsc`, oxlint, vitest 54 files / 239 tests (new `domain/services/__tests__/search-status.test.ts`; `features/shared/__tests__/app-wide-ui.test.tsx`: agents search by accentless person name and tool, no results and clear, status counts and filters, projects "Show more" and reset on search, the floating agent following, card, pinning, minimising; the board test uses the new search box), `vite build` (the floating agent is a 10 KB chunk plus 4 KB for its scene; three.js stays in its own chunk). Landing typecheck, 116 tests, build. In the browser on local demo data (`VITE_DATA_MODE=local VITE_DEMO=1`): the robot renders and types, the card opens, Agents search/filters, the board's multi-word search and no-match line, clicking Grace's name tag in the office selects her; phone width (390 px).
 - **Not checked:** against the real server with live agents (status flips come from the same session events the sidebar uses); no Rust changed.
 
+## Latest (2026-12-08): Google Analytics in the web app no longer blocked by the CSP
+
+- **Problem:** the GA loader was an inline `<script>` in `web/index.html`, but the page's Content-Security-Policy (`src/web.rs`) is `script-src 'self'` and `connect-src 'self'`. Browsers refused it on every host ("Executing inline script violates ... script-src 'self'"), so GA never ran on the hosted app and every local install logged a console error.
+- **Fix:** the loader is now `web/public/analytics.js` (`<script src="/analytics.js">`), still a no-op off `*.scraptron.com`. `src/web.rs` picks the policy per server: a hosted one (`SCRAPTRON_PUBLIC_URL`) adds `https://www.googletagmanager.com` to `script-src` and `https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com` to `connect-src`; a local install keeps the strict policy. Both the `web/dist` path and the embedded-assets path go through `page()`, so they send the same header.
+- **Checked:** `web::tests::only_a_hosted_page_may_reach_google_analytics` (policy text), `web_page_csp_allows_google_analytics_only_when_hosted` in `tests/api.rs` (the header on a served page, local and hosted), `web/src/ui/__tests__/analytics.test.ts` (the loader per host, and no inline script in `index.html`), full Rust and web checks.
+- **Not checked:** a real browser on app.scraptron.com (not deployed); hits arriving in Google Analytics.
+
 ## Latest (2026-12-08): a folder on your own machine as a git repository on a hosted server
 
 Branch `feat/hosted-local-repo`.
@@ -105,7 +112,7 @@ Branch `feat/demo-requests`.
 ## Latest (2026-12-08): Google Analytics on scraptron.com and the hosted app
 
 - **Landing:** `landing/app/google-tag.tsx` (in the root layout) loads gtag.js with `next/script` after the page is interactive. `analyticsId()` in `landing/lib/site.ts` gives the id: `SCRAPTRON_GA_ID` when it is a `G-…` id, else Scraptron's own (`G-3LQ39JH28V`) when `SCRAPTRON_SITE_URL` is `https://scraptron.com`, else nothing. The 404 page is prerendered at build time without that address, so it has no tag.
-- **Web app:** an inline loader in `web/index.html` runs only when the host is `scraptron.com` or under it (app., demo.), so self-hosted installs send nothing to Google.
+- **Web app:** a loader (now `web/public/analytics.js`, see above) runs only when the host is `scraptron.com` or under it (app., demo.), so self-hosted installs send nothing to Google.
 - **Checked:** `analyticsId` unit test (`landing/lib/__tests__/site.test.ts`), the web loader run against hosted and other hosts (`web/src/ui/__tests__/analytics.test.ts`), `next start` with and without the scraptron.com address (tag present / absent in the HTML), full web and landing checks.
 - **Not checked:** hits arriving in Google Analytics; there is no consent banner.
 

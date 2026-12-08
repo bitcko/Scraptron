@@ -500,6 +500,40 @@ fn hosted_app(db: PgPool) -> Router {
     })
 }
 
+/// The web page's Content-Security-Policy: Google Analytics' hosts only on a hosted server, so
+/// `/analytics.js` can load gtag.js there and a self-hosted install keeps the strict policy.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn web_page_csp_allows_google_analytics_only_when_hosted(db: PgPool) {
+    let dir = std::env::temp_dir().join(format!("scraptron-web-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("index.html"), "<!doctype html><title>Scraptron</title>").unwrap();
+    let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();
+    let state = |security: Security| AppState {
+        db: db.clone(),
+        security: Arc::new(security),
+        hub: Default::default(),
+        net: Default::default(),
+        app_net: Default::default(),
+        web_dir: Some(dir.clone()),
+    };
+    let local = scraptron::app(state(Security::new(TOKEN.into(), 4780, false)));
+    let hosted = scraptron::app(state(Security::new(TOKEN.into(), 4780, false).hosted(public, None)));
+
+    let csp_of = |app: Router, host: &'static str| async move {
+        let req = Request::builder().uri("/projects").header("host", host).body(Body::empty()).unwrap();
+        let res = app.oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        res.headers()["content-security-policy"].to_str().unwrap().to_string()
+    };
+    let l = csp_of(local, "localhost:4780").await;
+    assert!(l.contains("script-src 'self';") && l.contains("connect-src 'self';") && !l.contains("google"), "{l}");
+    let h = csp_of(hosted, "scraptron.example.com").await;
+    assert!(h.contains("script-src 'self' https://www.googletagmanager.com;"), "{h}");
+    assert!(h.contains("connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com;"), "{h}");
+    assert!(!h.contains("script-src 'self' 'unsafe-inline'"), "{h}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// As a browser on the public address, through the proxy.
 fn public_call<'a>(method: &'a str, path: &'a str) -> Call<'a> {
     let mut c = Call::new(method, path);

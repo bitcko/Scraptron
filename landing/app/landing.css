@@ -515,6 +515,7 @@ h3 { font-family: var(--display); font-weight: 600; letter-spacing: -0.01em; mar
 .contact-result { margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgb(92 231 192 / 0.4); background: rgb(92 231 192 / 0.08); font-size: 15px; }
 .contact-result p { margin: 0 0 8px; }
 .contact-result a { color: var(--mint); }
+.contact-failed { border-color: rgb(255 138 128 / 0.45); background: rgb(255 138 128 / 0.08); }
 .contact-result textarea { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: #0f1024; color: var(--fg); font: 13.5px/1.5 var(--mono); resize: vertical; }
 .contact-aside { padding-top: 8px; }
 

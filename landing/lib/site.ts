@@ -18,8 +18,15 @@ export const DESCRIPTION =
 export const REPO_URL = 'https://github.com/bitcko/Scraptron'
 
 /**
- * Where the contact form's email goes (`SCRAPTRON_CONTACT_EMAIL`). There is no mail service behind the page, so
- * the form opens the visitor's own email app; with no address set, it points to the issue tracker instead.
+ * The Scraptron server's contact endpoint (`SCRAPTRON_CONTACT_API`, e.g. https://app.example.com/api/contact).
+ * With it, the contact form sends through the server's email (Amazon SES); without it, the form falls back
+ * to the visitor's own email app. Empty when unset or not an http(s) address.
+ */
+export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, '')
+
+/**
+ * Where the contact form's email goes (`SCRAPTRON_CONTACT_EMAIL`). Without `contactApi`, or when sending
+ * through it fails, the form opens the visitor's own email app with this address filled in.
  */
 export const contactEmail = () => {
   const v = process.env.SCRAPTRON_CONTACT_EMAIL?.trim() ?? ''

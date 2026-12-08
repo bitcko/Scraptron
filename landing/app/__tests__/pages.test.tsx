@@ -86,6 +86,13 @@ describe('contact form', () => {
     expect(h).toContain('Check my message')
     expect(h).toContain('isn’t set up on this site yet')
   })
+
+  it('sends the message itself when the site can send email', () => {
+    const h = html(<ContactForm to="hello@example.com" reason="demo" canSend />)
+    expect(h).toContain('Send message')
+    expect(h).toContain('goes straight to our team')
+    expect(h).not.toContain('Write the email')
+  })
 })
 
 describe('inside the app', () => {

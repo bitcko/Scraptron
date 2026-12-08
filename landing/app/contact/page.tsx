@@ -2,7 +2,7 @@ import { connection } from 'next/server'
 import { reasonFrom } from '@/lib/contact'
 import { pageMetadata } from '@/lib/meta'
 import { PAGES } from '@/lib/nav'
-import { contactEmail } from '@/lib/site'
+import { contactApi, contactEmail } from '@/lib/site'
 import { SiteFooter, SiteHeader } from '../site-chrome'
 import { ContactForm } from './contact-form'
 
@@ -31,7 +31,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
         <section className="page-section">
           <div className="wrap contact-grid">
             <div className="form-frame">
-              <ContactForm to={contactEmail()} reason={reason} />
+              <ContactForm to={contactEmail()} reason={reason} canSend={contactApi() !== ''} />
             </div>
             <aside className="contact-aside" aria-label="Good to know">
               <dl className="pairs pairs-one">

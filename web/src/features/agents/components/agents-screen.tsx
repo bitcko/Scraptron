@@ -27,7 +27,7 @@ export function AgentsScreen() {
   return (
     <>
       <PageHeader title={t('title')} sub={t('sub')} actions={<>{importButton}<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> {t('new')}</Button></>} />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
+      <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
         {vm.agents.length === 0 ? (
           <Card>
             <Empty icon={<Bot size={28} />} title={t('emptyTitle')} action={<div className="flex gap-2">{importButton}<Button variant="primary" onClick={() => setOpen(true)}>{t('new')}</Button></div>}>

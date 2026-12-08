@@ -3,8 +3,8 @@ import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { PROVIDERS, TOOL_INFO, type AgentTool, type Provider } from '@/domain/models'
 import { routes } from '@/lib/routes'
-import { Button, Spinner } from '@/ui/atoms'
-import { Field, Select } from '@/ui/molecules'
+import { Button } from '@/ui/atoms'
+import { Field, LoadingSkeleton, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useImportAgents } from '../use-agents-view-model'
 
@@ -26,7 +26,7 @@ export function ImportAgentsDialog({ open, onOpenChange }: { open: boolean; onOp
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t('importTitle')} description={t('importSub')} closeLabel={tc('close')}>
       {vm.loading ? (
-        <Spinner label={tc('loading')} />
+        <LoadingSkeleton variant="lines" label={tc('loading')} />
       ) : vm.machines.length === 0 ? (
         <div className="flex flex-col gap-3 text-[13px]">
           <p>{t('importNoMachine')}</p>

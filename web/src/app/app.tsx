@@ -1,31 +1,47 @@
 // Routes: thin pages that render one feature screen inside the shell.
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ComponentType } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { AgentScreen } from '@/features/agents/components/agent-screen'
-import { AgentsScreen } from '@/features/agents/components/agents-screen'
+import { useTranslations } from 'use-intl'
 import { DashboardScreen } from '@/features/dashboard/components/dashboard-screen'
-import { ProjectScreen } from '@/features/projects/components/project-screen'
-import { ProjectsScreen } from '@/features/projects/components/projects-screen'
 import { AppShell } from '@/features/shell/app-shell'
-import { ManagerScreen } from '@/features/manager/components/manager-screen'
-import { WorkersScreen } from '@/features/workers/workers-screen'
-import { TasksScreen } from '@/features/tasks/components/tasks-screen'
-import { TeamsScreen } from '@/features/teams/components/teams-screen'
 import { routes } from '@/lib/routes'
 import { AuthGate } from '@/features/auth/auth-gate'
 import { ForgotScreen, InviteScreen, ResetScreen, SignupScreen } from '@/features/auth/auth-screens'
-import { AccountScreen } from '@/features/people/account-screen'
-import { NotificationsScreen } from '@/features/notifications/components/notifications-screen'
-import { ToolsScreen } from '@/features/tools/tools-screen'
-import { PeopleScreen } from '@/features/people/people-screen'
-import { DemoRequestsScreen } from '@/features/people/demo-requests-screen'
-import { SecurityScreen } from '@/features/people/security-screen'
-import { Spinner } from '@/ui/atoms'
-import { UsageScreen } from '@/features/usage/components/usage-screen'
 import { useUsageAvailable } from '@/features/usage/use-usage-view-model'
+import { LoadingSkeleton, type SkeletonVariant } from '@/ui/molecules'
 
-// The 3D office (three.js) is most of the bundle: load it only when someone opens it.
-const OfficeScreen = lazy(() => import('@/features/office/components/office-screen').then((m) => ({ default: m.OfficeScreen })))
+/**
+ * A screen loaded only when someone opens it, so the first page needs only the dashboard's code. Each screen is
+ * its own chunk; the 3D office (three.js) is the biggest.
+ */
+const screen = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
+
+const ProjectsScreen = screen(() => import('@/features/projects/components/projects-screen'), 'ProjectsScreen')
+const ProjectScreen = screen(() => import('@/features/projects/components/project-screen'), 'ProjectScreen')
+const TeamsScreen = screen(() => import('@/features/teams/components/teams-screen'), 'TeamsScreen')
+const AgentsScreen = screen(() => import('@/features/agents/components/agents-screen'), 'AgentsScreen')
+const AgentScreen = screen(() => import('@/features/agents/components/agent-screen'), 'AgentScreen')
+const TasksScreen = screen(() => import('@/features/tasks/components/tasks-screen'), 'TasksScreen')
+const ManagerScreen = screen(() => import('@/features/manager/components/manager-screen'), 'ManagerScreen')
+const OfficeScreen = screen(() => import('@/features/office/components/office-screen'), 'OfficeScreen')
+const WorkersScreen = screen(() => import('@/features/workers/workers-screen'), 'WorkersScreen')
+const ToolsScreen = screen(() => import('@/features/tools/tools-screen'), 'ToolsScreen')
+const UsageScreen = screen(() => import('@/features/usage/components/usage-screen'), 'UsageScreen')
+const PeopleScreen = screen(() => import('@/features/people/people-screen'), 'PeopleScreen')
+const DemoRequestsScreen = screen(() => import('@/features/people/demo-requests-screen'), 'DemoRequestsScreen')
+const NotificationsScreen = screen(() => import('@/features/notifications/components/notifications-screen'), 'NotificationsScreen')
+const AccountScreen = screen(() => import('@/features/people/account-screen'), 'AccountScreen')
+const SecurityScreen = screen(() => import('@/features/people/security-screen'), 'SecurityScreen')
+
+/** A lazy screen, with the shape of its page while its code loads. */
+function Lazy({ screen: Screen, skeleton }: { screen: ComponentType; skeleton: SkeletonVariant }) {
+  const t = useTranslations('Common')
+  return (
+    <Suspense fallback={<LoadingSkeleton variant={skeleton} label={t('loading')} className={skeleton === 'block' ? 'h-full p-4' : undefined} />}>
+      <Screen />
+    </Suspense>
+  )
+}
 
 export function AppRoutes() {
   // The Usage page runs only on the demo data for now.
@@ -34,29 +50,22 @@ export function AppRoutes() {
     <AppShell>
       <Routes>
         <Route path={routes.dashboard} element={<DashboardScreen />} />
-        <Route path={routes.projects} element={<ProjectsScreen />} />
-        <Route path="/projects/:id" element={<ProjectScreen />} />
-        <Route path={routes.teams} element={<TeamsScreen />} />
-        <Route path={routes.agents} element={<AgentsScreen />} />
-        <Route path="/agents/:id" element={<AgentScreen />} />
-        <Route path={routes.tasks} element={<TasksScreen />} />
-        <Route path={routes.ceo} element={<ManagerScreen />} />
-        <Route
-          path={routes.office}
-          element={
-            <Suspense fallback={<div className="grid h-full place-items-center"><Spinner label="Loading the office" /></div>}>
-              <OfficeScreen />
-            </Suspense>
-          }
-        />
-        <Route path={routes.workers} element={<WorkersScreen />} />
-        <Route path={routes.tools} element={<ToolsScreen />} />
-        {usage && <Route path={routes.usage} element={<UsageScreen />} />}
-        <Route path={routes.people} element={<PeopleScreen />} />
-        <Route path={routes.demoRequests} element={<DemoRequestsScreen />} />
-        <Route path={routes.notifications} element={<NotificationsScreen />} />
-        <Route path={routes.account} element={<AccountScreen />} />
-        <Route path={routes.security} element={<SecurityScreen />} />
+        <Route path={routes.projects} element={<Lazy screen={ProjectsScreen} skeleton="cards" />} />
+        <Route path="/projects/:id" element={<Lazy screen={ProjectScreen} skeleton="detail" />} />
+        <Route path={routes.teams} element={<Lazy screen={TeamsScreen} skeleton="cards" />} />
+        <Route path={routes.agents} element={<Lazy screen={AgentsScreen} skeleton="cards" />} />
+        <Route path="/agents/:id" element={<Lazy screen={AgentScreen} skeleton="detail" />} />
+        <Route path={routes.tasks} element={<Lazy screen={TasksScreen} skeleton="board" />} />
+        <Route path={routes.ceo} element={<Lazy screen={ManagerScreen} skeleton="chat" />} />
+        <Route path={routes.office} element={<Lazy screen={OfficeScreen} skeleton="block" />} />
+        <Route path={routes.workers} element={<Lazy screen={WorkersScreen} skeleton="cards" />} />
+        <Route path={routes.tools} element={<Lazy screen={ToolsScreen} skeleton="cards" />} />
+        {usage && <Route path={routes.usage} element={<Lazy screen={UsageScreen} skeleton="dashboard" />} />}
+        <Route path={routes.people} element={<Lazy screen={PeopleScreen} skeleton="list" />} />
+        <Route path={routes.demoRequests} element={<Lazy screen={DemoRequestsScreen} skeleton="list" />} />
+        <Route path={routes.notifications} element={<Lazy screen={NotificationsScreen} skeleton="list" />} />
+        <Route path={routes.account} element={<Lazy screen={AccountScreen} skeleton="detail" />} />
+        <Route path={routes.security} element={<Lazy screen={SecurityScreen} skeleton="list" />} />
         <Route path="*" element={<Navigate to={routes.dashboard} replace />} />
       </Routes>
     </AppShell>

@@ -5,10 +5,10 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import type { Project, ProjectFiles } from '@/domain/models'
 import { unwrap } from '@/domain/result'
-import { Button, Spinner } from '@/ui/atoms'
+import { Button } from '@/ui/atoms'
 import { errorMessage } from '@/ui/error-message'
 import { Markdown } from '@/ui/markdown'
-import { Card, CardHeader } from '@/ui/molecules'
+import { Card, CardHeader, LoadingSkeleton } from '@/ui/molecules'
 
 type FileContent = NonNullable<ProjectFiles['file']>
 
@@ -61,7 +61,7 @@ export function FilesCard({ project }: { project: Project }) {
               ))}
             </nav>
             {list.isFetching && !list.data ? (
-              <div className="p-4"><Spinner label={t('loading')} /></div>
+              <LoadingSkeleton variant="lines" className="p-4" label={t('loading')} />
             ) : list.error ? (
               <p role="alert" className="p-4 text-[13px] text-danger">{errorMessage(list.error, tr)}</p>
             ) : (
@@ -87,7 +87,7 @@ export function FilesCard({ project }: { project: Project }) {
             {!file ? (
               <p className="text-[13px] text-muted">{t('pick')}</p>
             ) : read.isFetching ? (
-              <Spinner label={t('loading')} />
+              <LoadingSkeleton variant="lines" label={t('loading')} />
             ) : read.error ? (
               <p role="alert" className="text-[13px] text-danger">{errorMessage(read.error, tr)}</p>
             ) : read.data?.file ? (

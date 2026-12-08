@@ -27,7 +27,7 @@ export function ProjectsScreen() {
           </Button>
         }
       />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
+      <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
         {vm.projects.length === 0 ? (
           <Card>
             <Empty icon={<FolderKanban size={28} />} title={t('emptyTitle')} action={<Button variant="primary" onClick={() => setOpen(true)}>{t('new')}</Button>}>

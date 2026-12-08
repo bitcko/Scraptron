@@ -7,8 +7,8 @@ import type { Worker } from '@/domain/models'
 import { isOwnWorker } from '@/domain/services'
 import { unwrap } from '@/domain/result'
 import { cn } from '@/lib/utils'
-import { Button, Input, Spinner } from '@/ui/atoms'
-import { Combobox } from '@/ui/molecules'
+import { Button, Input } from '@/ui/atoms'
+import { Combobox, LoadingSkeleton } from '@/ui/molecules'
 import { errorMessage } from '@/ui/error-message'
 
 /**
@@ -89,7 +89,7 @@ export function FolderPicker({ workers, workerId, start, onPick, onClose, git = 
 
       <div className="h-64 overflow-y-auto rounded-lg border border-line bg-surface">
         {q.isFetching && !l ? (
-          <div className="grid h-full place-items-center"><Spinner label={t('Common.loading')} /></div>
+          <LoadingSkeleton variant="lines" className="p-3" label={t('Common.loading')} />
         ) : q.error ? (
           <p role="alert" className="p-3 text-[13px] text-danger">{errorMessage(q.error, t)}</p>
         ) : l?.error ? (

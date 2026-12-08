@@ -33,7 +33,7 @@ export function TasksScreen() {
           </>
         }
       />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+      <QueryState skeleton="board" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         <p className="mb-3 text-[13px] text-muted">{t('count', { n: vm.tasks.length })}</p>
         <KanbanBoard tasks={vm.tasks} agents={vm.agents} projects={vm.projects} projectId={vm.filter.project_id} actions={actions} onOpen={setOpen} />
       </QueryState>

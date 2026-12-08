@@ -7,10 +7,10 @@ import { displayName } from '@/domain/services'
 import { AgentAvatar } from '@/features/shared/status'
 import { useProjectOptions } from '@/features/shared/use-project-options'
 import { cn } from '@/lib/utils'
-import { Button, Spinner } from '@/ui/atoms'
+import { Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { Markdown } from '@/ui/markdown'
-import { Combobox } from '@/ui/molecules'
+import { Combobox, LoadingSkeleton } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { errorMessage } from '@/ui/error-message'
@@ -241,7 +241,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
               <p>{manager ? t('Manager.helloBody') : t('Chat.helloBody', { tool: t(`Status.${agent.provider}`), kind: projects.find((p) => p.id === (fixedProjectId ?? vm.projectId))?.workspace_kind ?? 'git' })}</p>
             </div>
           )}
-          {vm.loading && <Spinner className="m-auto" label={t('Common.loading')} />}
+          {vm.loading && <LoadingSkeleton variant="chat" label={t('Common.loading')} />}
           {s?.messages.map((m, i) => {
             const side = sideOf(m)
             const before = i > 0 ? sideOf(s.messages[i - 1]!) : null
@@ -438,7 +438,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
 
       <Dialog open={diffOpen} onOpenChange={setDiffOpen} title={t('Chat.changesTitle', { name })} description={git ? s?.branch : t('Chat.sinceLastTurn')} closeLabel={t('Common.close')} wide>
         {vm.diff.isFetching ? (
-          <Spinner label={t('Common.loading')} />
+          <LoadingSkeleton variant="lines" label={t('Common.loading')} />
         ) : vm.diff.error ? (
           <p className="text-danger">{errorMessage(vm.diff.error, t)}</p>
         ) : vm.diff.data && !vm.diff.data.ok ? (

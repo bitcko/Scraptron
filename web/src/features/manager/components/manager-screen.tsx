@@ -29,7 +29,7 @@ export function ManagerScreen() {
         actions={<Button onClick={() => setSettings(true)}><Settings2 size={15} /> {t('settings')}</Button>}
       />
       <ManagerSettingsDialog open={settings} onOpenChange={setSettings} />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+      <QueryState skeleton="chat" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_440px]">
           <Card className="flex h-[calc(100dvh-190px)] min-h-[420px] flex-col overflow-hidden max-sm:h-[calc(100dvh-130px)]">
             {vm.agent && (

@@ -22,7 +22,7 @@ export function DashboardScreen() {
   return (
     <>
       <PageHeader title={t('title')} sub={t('sub')} />
-      <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+      <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {vm.counts && (
           <>
             {vm.setup && !setupDone && (

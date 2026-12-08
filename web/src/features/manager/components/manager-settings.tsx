@@ -10,8 +10,8 @@ import { MemoryPanel } from '@/features/memory/memory-panel'
 import { useAction } from '@/features/shared/use-action'
 import { ModelSelect } from '@/features/shared/model-select'
 import { ProviderBadge } from '@/features/shared/status'
-import { Button, Input, Spinner, Textarea } from '@/ui/atoms'
-import { Field, Select } from '@/ui/molecules'
+import { Button, Input, Textarea } from '@/ui/atoms'
+import { Field, LoadingSkeleton, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 
 const RUNS_ON: Record<LocalServer, string> = { '': 'runsOnAccount', ollama: 'runsOnOllama', lmstudio: 'runsOnLmstudio' }
@@ -90,7 +90,7 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t(`${who}.title`)} description={t(`${who}.sub`)} closeLabel={tc('close')} wide>
       {!q.data ? (
-        <Spinner label={tc('loading')} />
+        <LoadingSkeleton variant="form" label={tc('loading')} />
       ) : (
         <div className="flex flex-col gap-5">
           <form

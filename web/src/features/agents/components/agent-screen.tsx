@@ -51,7 +51,7 @@ export function AgentScreen() {
   }
 
   return (
-    <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
+    <QueryState skeleton="detail" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
       {a && (
         <>
           <Link to={routes.agents} className="mb-3 inline-flex items-center gap-1 text-[13px] text-muted hover:text-fg">

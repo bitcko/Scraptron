@@ -1,5 +1,14 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-08): loading skeletons and lazy-loaded screens (web app and landing)
+
+Branch `feat/loading-skeletons`.
+- **Web, skeletons:** `src/ui/molecules/skeleton.tsx`: `Skeleton` (one grey shape, `aria-hidden`, pulse off with reduced motion) and `LoadingSkeleton` (`role="status"`, `aria-busy`, says "Loading…" once) in shapes `list`, `cards`, `detail`, `board`, `dashboard`, `chat`, `block`, `lines`, `form`. `QueryState` takes `skeleton` and shows it instead of the spinner line: board for tasks, cards for projects/agents/teams/workers, detail for a project or agent, dashboard for the dashboard and usage, chat for the CEO Manager, block for the office, list for the rest. Spinners that stood for content are skeletons too: a chat's messages and diff, memory, files, the Product Owner card, the folder picker, the import and manager-settings dialogs. Small inline spinners (checking a repository, a button's `loading`) stay.
+- **Web, lazy loading:** every screen but the dashboard is `lazy()` in `src/app/app.tsx`, each in a `Suspense` with its page's skeleton (`Lazy`). The main chunk went from 1,193 KB to 856 KB; each screen is its own chunk (board 75 KB, chat 46 KB, the office 686 KB as before).
+- **Landing:** the home page's demo panels (`#sessions`, `#diff`, `#kanban`) are empty until `lib/main.ts` loads; `.x:empty` rules in `landing.css` give them their filled height (measured on scraptron.com at 375 and 1024 px) and a striped skeleton that pulses only without reduced motion. The other landing pages are rendered whole on the server and need none.
+- **Checked:** web `tsc`, oxlint, vitest 52 files / 227 tests (new `features/shared/__tests__/skeleton.test.tsx`: every shape is one status with hidden shapes; `QueryState` shows the skeleton then the content; `/projects` shows its skeleton before its lazy code arrives), `vite build`. Landing typecheck, 16 files / 116 tests (demo panels start empty with an `:empty` min-height; reduced motion), `npm run build`.
+- **Not checked:** the web skeletons in a real browser (local data answers at once, so they flash too fast to see); the web app isn't deployed by this change (`scripts/deploy.sh app|demo` needs the owner's go-ahead).
+
 ## Latest (2026-12-08): SEO across the landing site
 
 Branch `feat/landing-seo`.

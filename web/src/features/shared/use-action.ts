@@ -28,6 +28,12 @@ export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>, s
   })
 }
 
+/**
+ * The empty list while a catalog query loads: one array, so screens that memoize on these lists
+ * (or reset state when they change) see the same value on every render, not a new [] each time.
+ */
+const NONE: never[] = []
+
 /** Projects, teams and agents: the lists most screens need for names, pickers and relations. */
 export function useCatalog() {
   const { projects, teams, agents } = useRepositories()
@@ -35,9 +41,9 @@ export function useCatalog() {
   const tm = useQuery({ queryKey: ['teams'], queryFn: async () => unwrap(await teams.list()) })
   const a = useQuery({ queryKey: ['agents'], queryFn: async () => unwrap(await agents.list()) })
   return {
-    projects: p.data ?? [],
-    teams: tm.data ?? [],
-    agents: a.data ?? [],
+    projects: p.data ?? NONE,
+    teams: tm.data ?? NONE,
+    agents: a.data ?? NONE,
     loading: p.isPending || tm.isPending || a.isPending,
     error: p.error ?? tm.error ?? a.error,
     refetch: () => Promise.all([p.refetch(), tm.refetch(), a.refetch()]),

@@ -130,6 +130,23 @@ describe('Office', () => {
     await waitFor(() => expect(scene.at).toBeNull())
   })
 
+  it('renders while the teams still load after the projects arrived (a fresh reload)', async () => {
+    const db = new LocalDb()
+    unwrap(await new LocalProjectRepository(db).create({ name: 'Food app', repo_url: '/tmp/food' }))
+    const container = createContainer({ mode: 'local', db })
+    // Over the network the catalog's queries land one by one: the teams never do here.
+    ;(container.teams as LocalTeamRepository).list = () => new Promise(() => {})
+    render(
+      <AppProviders container={container} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/office']}>
+          <Routes><Route path="/office" element={<OfficeScreen />} /></Routes>
+        </MemoryRouter>
+      </AppProviders>,
+    )
+    await waitFor(() => expect(scene.planets.map((p) => p.name)).toContain('Food app'))
+    expect(screen.getByRole('heading', { name: 'Office' })).toBeInTheDocument()
+  })
+
   it('turns the starships and rocks off and on, and remembers it', async () => {
     localStorage.removeItem('office.scifi')
     await office()

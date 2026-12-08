@@ -287,6 +287,14 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
         if let Some(m) = scraptron::mail::Mailer::from_env() {
             tracing::info!("email on (Amazon SES)");
             security = security.with_mail(m);
+            match std::env::var("SCRAPTRON_CONTACT_TO").ok().filter(|v| !v.trim().is_empty()).map(|v| scraptron::validate::email(&v)) {
+                Some(Ok(to)) => {
+                    tracing::info!("contact form on");
+                    security = security.with_contact(to);
+                }
+                Some(Err(_)) => tracing::warn!("SCRAPTRON_CONTACT_TO is not an email address: the contact form is off"),
+                None => {}
+            }
         }
         if let Some(days) = std::env::var("SCRAPTRON_DEMO_DAYS").ok().and_then(|d| d.trim().parse::<i64>().ok()).filter(|d| (1..=365).contains(d)) {
             tracing::info!("demo server: accounts close after {days} days");

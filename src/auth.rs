@@ -208,7 +208,7 @@ fn public(path: &str) -> bool {
     ) || path.starts_with("/api/invites/")
         // A worker fetching a chat's file checks its own token.
         || path.starts_with("/api/worker/uploads/")
-        || matches!(path, "/api/auth/login/2fa" | "/api/auth/forgot" | "/api/auth/signup")
+        || matches!(path, "/api/auth/login/2fa" | "/api/auth/forgot" | "/api/auth/signup" | "/api/contact")
         || path.starts_with("/api/auth/reset/")
 }
 

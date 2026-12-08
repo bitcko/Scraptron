@@ -43,6 +43,8 @@ pub struct Security {
     /// Demo server: anyone may ask for an account, and every account made by an invite closes and is
     /// deleted after this many days (`SCRAPTRON_DEMO_DAYS`).
     pub demo_days: Option<i64>,
+    /// Where the website's contact form goes (`SCRAPTRON_CONTACT_TO`, e.g. info@example.com). Needs email on.
+    pub contact_to: Option<String>,
 }
 
 /// The server's public address in hosted mode.
@@ -98,6 +100,7 @@ impl Security {
             port,
             mail: None,
             demo_days: None,
+            contact_to: None,
         }
     }
 
@@ -108,6 +111,11 @@ impl Security {
 
     pub fn with_mail(mut self, m: crate::mail::Mailer) -> Self {
         self.mail = Some(Arc::new(m));
+        self
+    }
+
+    pub fn with_contact(mut self, to: String) -> Self {
+        self.contact_to = Some(to);
         self
     }
 

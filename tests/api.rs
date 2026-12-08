@@ -6478,3 +6478,68 @@ async fn manager_reads_what_agents_made_and_where_things_stand(db: PgPool) {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert!(err_text(&e).contains("No agent called"), "{e}");
 }
+
+/// The website's contact form: a visitor's message goes to the team's fixed address with the visitor as
+/// Reply-To, bad input is refused, too many messages wait, and without an address the form is off.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn contact_form_mails_the_team(db: PgPool) {
+    scraptron::routes::manager::ensure_manager(&db).await.unwrap();
+    let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();
+    let security = Arc::new(
+        Security::new(TOKEN.into(), 4780, false)
+            .hosted(public.clone(), None)
+            .with_mail(scraptron::mail::Mailer::memory())
+            .with_contact("info@example.com".into()),
+    );
+    let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
+    let app = scraptron::app(state);
+    let mail = || security.mail.as_ref().unwrap().sent();
+    // The landing page's server calls it: no cookie, no token, no Origin.
+    let call = |body: Value| {
+        let mut c = public_call("POST", "/api/contact").json(body);
+        c.origin = None;
+        c
+    };
+    let good = json!({"name": "Ada", "email": "Ada@Example.com", "organization": "Engines Ltd", "reason": "demo", "message": "We'd like to see the board."});
+
+    let (s, r) = call(good.clone()).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("ada@example.com"));
+    let sent = mail();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, "info@example.com");
+    assert_eq!(sent[0].reply_to.as_deref(), Some("ada@example.com"));
+    assert!(sent[0].subject.contains("A demo") && sent[0].subject.contains("Ada"));
+    assert!(sent[0].text.contains("We'd like to see the board.") && sent[0].text.contains("Engines Ltd"));
+
+    // The recipient is never the caller's to choose, and bad input says what to fix.
+    let (s, _) = call(json!({"name": "Ada", "email": "ada@example.com", "reason": "demo", "message": "hello there friend", "to": "x@y.z"})).send(&app).await;
+    assert!(s.is_client_error());
+    for (field, value) in [("name", json!("")), ("name", json!("Ada\r\nBcc: x@y.z")), ("email", json!("nope")), ("reason", json!("spam")), ("message", json!("short"))] {
+        let mut b = good.clone();
+        b[field] = value;
+        let (s, r) = call(b).send(&app).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{field}: {r}");
+    }
+    assert_eq!(mail().len(), 1);
+
+    // Too many from one sender wait.
+    for _ in 0..9 {
+        call(good.clone()).send(&app).await;
+    }
+    let (s, _) = call(good.clone()).send(&app).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(mail().len(), 10);
+
+    // No contact address: the form is off.
+    let off = scraptron::app(AppState {
+        db,
+        security: Arc::new(Security::new(TOKEN.into(), 4780, false).hosted(public, None).with_mail(scraptron::mail::Mailer::memory())),
+        hub: Default::default(),
+        net: Default::default(),
+        app_net: Default::default(),
+        web_dir: None,
+    });
+    let (s, _) = call(good).send(&off).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+}

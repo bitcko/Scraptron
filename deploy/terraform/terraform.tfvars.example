@@ -33,3 +33,4 @@ snapshots = true
 # contact_email   = "info@example.com"   # the website's contact form goes here
 # mail_inbox      = "info@example.com"   # its MX record replaces any other mail host of example.com
 # mail_forward_to = "you@your-mail.example"
+# recaptcha_site_key = "6L..."          # the contact form's reCAPTCHA v3; its secret goes in the server's .env

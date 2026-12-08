@@ -1,7 +1,7 @@
 //! The admins' Demo requests page: what visitors wrote in the website's contact form (`routes/contact.rs`
 //! keeps it), and on a demo server, a demo account made from one with a click. The account gets a random
-//! password, which is emailed to the visitor and never kept (only its hash), and closes after
-//! `SCRAPTRON_DEMO_DAYS` like every demo account (`crate::demo` reminds, closes and deletes it).
+//! password, shown to the admin once (they send it to the visitor themselves) and never kept (only its hash),
+//! and closes after `SCRAPTRON_DEMO_DAYS` like every demo account (`crate::demo` reminds, closes and deletes it).
 //!
 //! Under `/users/…`, so neither the local token nor an access token can make accounts here; and only
 //! admins see any of it (everyone else gets "not found").
@@ -11,6 +11,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::{json, Value};
 use sqlx::FromRow;
 use uuid::Uuid;
 
@@ -87,15 +88,12 @@ fn new_password() -> String {
 }
 
 /// `POST /api/users/demo-requests/{id}/account`: makes a demo account for the request's email, closing after
-/// the server's demo days, and emails the visitor how to sign in.
-async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<DemoRequest>> {
+/// the server's demo days. The answer carries the password, once, for the admin to send to the visitor.
+async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
     admin_only(&actor)?;
     let req = one(&s, id).await?;
     let Some(days) = s.security.demo_days else {
         return Err(AppError::Conflict("Only a demo server makes demo accounts (SCRAPTRON_DEMO_DAYS). Answer this request by email instead.".into()));
-    };
-    let Some((mailer, site)) = s.security.mailer() else {
-        return Err(AppError::Conflict("This server can't send email, so the password couldn't reach them. Turn on email (SCRAPTRON_MAIL_FROM) first.".into()));
     };
     if req.status == "approved" {
         return Err(AppError::Conflict("An account was already made from this request.".into()));
@@ -136,9 +134,9 @@ async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uu
         return Err(AppError::Conflict("An account was already made from this request.".into()));
     }
     tx.commit().await?;
-    mailer.send(crate::mail::demo_welcome(&req.email.to_lowercase(), &name, &password, &format!("{site}/"), ends, &crate::demo::install_url(), site));
     tracing::info!("demo account made from a contact request");
-    Ok(Json(one(&s, id).await?))
+    let sign_in = s.security.public.as_ref().map(|p| format!("{}/", p.url)).unwrap_or_default();
+    Ok(Json(json!({ "request": one(&s, id).await?, "email": req.email.to_lowercase(), "password": password, "sign_in": sign_in })))
 }
 
 /// `POST /api/users/demo-requests/{id}/decline`: closes a request without an account.

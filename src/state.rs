@@ -128,7 +128,7 @@ impl Security {
         self
     }
 
-    /// Demo server without public sign-up: admins make the accounts.
+    /// Demo server without public sign-up: admins make the accounts (the sign-in page shows sign-in only).
     pub fn without_signup(mut self) -> Self {
         self.demo_signup = false;
         self

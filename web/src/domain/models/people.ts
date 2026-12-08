@@ -29,8 +29,8 @@ export const AuthStatusSchema = z.object({
   email: z.boolean().default(false),
   /** Demo server: anyone may ask for an account, which lasts this many days. */
   demo_days: z.number().nullish(),
-  /** Demo server without public sign-up: where visitors ask for a demo (the website's contact page). */
-  demo_request_url: z.string().nullish(),
+  /** Demo server: visitors may sign up themselves. False: only sign-in and a forgotten password; admins make accounts. */
+  demo_signup: z.boolean().nullish(),
 })
 export type AuthStatus = z.infer<typeof AuthStatusSchema>
 
@@ -195,6 +195,10 @@ export const DemoRequestSchema = z.object({
   created_at: z.string(),
 })
 export type DemoRequest = z.infer<typeof DemoRequestSchema>
+
+/** A demo account just made from a request: its password is shown once, for the admin to send to the visitor. */
+export const NewDemoAccountSchema = z.object({ request: DemoRequestSchema, email: z.string(), password: z.string(), sign_in: z.string() })
+export type NewDemoAccount = z.infer<typeof NewDemoAccountSchema>
 
 export const ResetLinkSchema = z.object({ path: z.string(), expires_at: z.string() })
 export type ResetLink = z.infer<typeof ResetLinkSchema>

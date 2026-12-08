@@ -5674,6 +5674,7 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
 
     let (_, st) = public_call("GET", "/api/auth/status").send(&app).await;
     assert_eq!(st["demo_days"], 7);
+    assert_eq!(st["demo_signup"], true);
     assert_eq!(st["email"], true);
     let (_, _, owner) = public_call("POST", "/api/auth/setup")
         .json(json!({"email": "ceo@example.com", "name": "Owner", "password": "a long password", "setup_code": "setup-code-123"}))
@@ -6502,12 +6503,12 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
         .await;
     let owner = owner.unwrap();
 
-    // Nobody signs up by themselves: the sign-in page sends them to the website's contact page instead.
+    // Nobody signs up by themselves: the sign-in page offers only signing in and a forgotten password.
     let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "visitor@example.com"})).send(&app).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (_, st) = public_call("GET", "/api/auth/status").send(&app).await;
     assert_eq!(st["demo_days"], 5);
-    assert!(st["demo_request_url"].as_str().unwrap().ends_with("/contact?reason=demo"), "{st}");
+    assert_eq!(st["demo_signup"], false);
 
     // A visitor asks through the contact form: it is kept, and the team's email links to the page.
     let mut c = public_call("POST", "/api/contact").json(json!({"name": "Ada Lovelace", "email": "Ada@Example.com", "organization": "Engines Ltd", "reason": "demo", "message": "We'd like to try the board."}));
@@ -6525,21 +6526,24 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
     let (s, _) = Call::new("POST", &format!("/api/users/demo-requests/{id}/account")).send(&app).await;
     assert!(s.is_client_error(), "{s}");
 
-    // The admin makes the account: it closes in 5 days, and the password comes by email.
-    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&owner).send(&app).await;
-    assert_eq!(s, StatusCode::OK, "{r}");
+    // The admin makes the account: it closes in 5 days, and the admin gets the password once to send it on.
+    let sent_before = mail().len();
+    let (s, made) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{made}");
+    let r = &made["request"];
     assert_eq!(r["status"], "approved");
     assert_eq!(r["handled_by"], "Owner");
     assert_eq!(r["account_open"], true);
+    assert_eq!(made["email"], "ada@example.com");
+    assert_eq!(made["sign_in"], "https://scraptron.example.com/");
+    assert_eq!(mail().len(), sent_before, "the admin sends the details, not the server");
     let ends: chrono::DateTime<chrono::Utc> = r["account_ends"].as_str().unwrap().parse().unwrap();
     let left = ends - chrono::Utc::now();
     assert!(left > chrono::Duration::days(5) - chrono::Duration::minutes(5) && left <= chrono::Duration::days(5), "{left}");
-    let m = mail().last().unwrap().clone();
-    assert_eq!(m.to, "ada@example.com");
-    assert_eq!(m.subject, "Your Scraptron demo account");
-    let password = m.text.split("Password: ").nth(1).unwrap().split_whitespace().next().unwrap().to_string();
+    let password = made["password"].as_str().unwrap().to_string();
     assert_eq!(password.len(), 16);
-    assert!(m.html.contains("https://scraptron.example.com/"));
+    let (_, list) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    assert!(!list.to_string().contains(&password), "the password is shown once, never listed");
     let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE email = 'ada@example.com'").fetch_one(&db).await.unwrap();
     assert!(!stored.contains(&password), "only the hash is kept");
 

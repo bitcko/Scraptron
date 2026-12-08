@@ -4,7 +4,7 @@
 //! tasks, plans, sprints, notes and worktrees), agents, teams, machines, notes, tokens and sign-ins.
 //!
 //! With `SCRAPTRON_DEMO_SIGNUP=off` nobody signs up: an admin makes each account from a contact request
-//! (`routes/demo_requests.rs`), and the password comes by email.
+//! (`routes/demo_requests.rs`) and sends the visitor the sign-in details themselves.
 //!
 //! Sign-up reuses invites: the visitor invites themselves (an `account` invite with no inviter), the link
 //! comes by email, and the invite page makes the account. So an address is proven before an account exists.
@@ -27,11 +27,6 @@ const SIGNUP_DAYS: i32 = 1;
 /// Where a closing demo account is sent to keep working.
 pub fn install_url() -> String {
     format!("{}/install", site_url())
-}
-
-/// Where visitors ask for a demo when sign-up is off: the website's contact page, with "A demo" picked.
-pub fn contact_url() -> String {
-    format!("{}/contact?reason=demo", site_url())
 }
 
 /// The public website (`SCRAPTRON_SITE_URL`), without a trailing slash.

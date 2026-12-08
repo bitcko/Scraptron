@@ -124,8 +124,8 @@ export function LoginScreen({ sub }: { sub?: string }) {
   const t = useTranslations()
   const { login, loginCode } = useAuthActions()
   const status = useAuthStatus().data
-  const demoDays = status?.demo_days
-  const askUrl = status?.demo_request_url
+  // A demo server where admins make the accounts offers only signing in and a forgotten password.
+  const demoDays = status?.demo_signup === false ? null : status?.demo_days
   const [ticket, setTicket] = useState<string | null>(null)
   const [recovery, setRecovery] = useState(false)
   const form = useForm<{ email: string; password: string }>({ mode: 'onTouched', defaultValues: { email: '', password: '' } })
@@ -172,11 +172,7 @@ export function LoginScreen({ sub }: { sub?: string }) {
         <FormError error={login.error} />
         <Button type="submit" variant="primary" loading={login.isRunning}>{t('Auth.signIn')}</Button>
         <Link to={routes.forgot} className="text-center text-[13px] text-accent hover:underline">{t('Auth.forgotLink')}</Link>
-        {askUrl ? (
-          <p className="border-t border-line pt-4 text-center text-[13px] text-muted">
-            {t('Auth.signupPrompt')} <a href={askUrl} className="font-medium text-accent hover:underline">{t('Auth.askForDemo', { days: demoDays ?? 0 })}</a>
-          </p>
-        ) : demoDays ? (
+        {demoDays ? (
           <p className="border-t border-line pt-4 text-center text-[13px] text-muted">
             {t('Auth.signupPrompt')} <Link to={routes.signup} className="font-medium text-accent hover:underline">{t('Auth.signupLink', { days: demoDays })}</Link>
           </p>
@@ -202,15 +198,7 @@ export function SignupScreen() {
     else setError(r.error)
   })
   if (status.isPending) return <div className="grid min-h-full place-items-center"><Spinner label={t('Common.loading')} /></div>
-  const askUrl = status.data?.demo_request_url
-  if (askUrl)
-    return (
-      <AuthCard title={t('Auth.signupAskTitle')} sub={t('Auth.signupAskSub')}>
-        <a href={askUrl} className="text-[13px] font-medium text-accent hover:underline">{t('Auth.askForDemo', { days: days ?? 0 })}</a>
-        <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
-      </AuthCard>
-    )
-  if (!days)
+  if (!days || status.data?.demo_signup === false)
     return (
       <AuthCard title={t('Auth.signupClosedTitle')} sub={t('Auth.signupClosedSub')}>
         <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>

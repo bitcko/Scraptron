@@ -5,7 +5,7 @@ import { useTranslations } from 'use-intl'
 import type { Agent, Project, SessionMessage } from '@/domain/models'
 import { displayName } from '@/domain/services'
 import { AgentAvatar } from '@/features/shared/status'
-import { projectOptions } from '@/features/shared/options'
+import { useProjectOptions } from '@/features/shared/use-project-options'
 import { cn } from '@/lib/utils'
 import { Button, Spinner } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
@@ -31,6 +31,7 @@ const STATUS_DOT: Record<string, string> = { starting: 'bg-warn', running: 'bg-o
 
 /** Chat with one agent: messages stream in live; each new chat is a Claude Code session in its own worktree. */
 export function ChatPanel({ agent, projects, fixedProjectId, className, manager = false, open }: { agent: Agent; projects: readonly Project[]; fixedProjectId?: string; className?: string; manager?: boolean; open?: { projectId?: string; sessionId?: string } }) {
+  const projectOptions = useProjectOptions()
   const t = useTranslations()
   const vm = useChatViewModel(agent, projects, fixedProjectId, manager, open)
   const [text, setText] = useState('')

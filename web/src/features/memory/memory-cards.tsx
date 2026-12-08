@@ -3,13 +3,14 @@ import { Brain } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import type { Agent, Project } from '@/domain/models'
 import { displayName } from '@/domain/services'
-import { projectOptions } from '@/features/shared/options'
+import { useProjectOptions } from '@/features/shared/use-project-options'
 import { Card, CardHeader, Combobox } from '@/ui/molecules'
 import { MemoryPanel } from './memory-panel'
 
 /** On an agent's page: what it remembers about one project (its own notes and the project's shared ones). */
 export function AgentMemoryCard({ agent, projects, preferred }: { agent: Agent; projects: readonly Project[]; preferred?: string }) {
   const t = useTranslations('Memory')
+  const projectOptions = useProjectOptions()
   const [projectId, setProjectId] = useState(preferred ?? projects[0]?.id ?? '')
   const project = projects.find((p) => p.id === projectId)
   const name = displayName(agent)

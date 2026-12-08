@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
-import type { ProjectInput } from '@/domain/models'
+import type { Project, ProjectInput } from '@/domain/models'
 import { unwrap } from '@/domain/result'
+import { projectOwnerLabel } from '@/domain/services'
+import { useMe } from '@/features/auth/use-auth'
 import { useAction, useCatalog } from '@/features/shared/use-action'
 
 export function useProjectsViewModel() {
@@ -10,7 +12,10 @@ export function useProjectsViewModel() {
   const t = useTranslations('Projects')
   const catalog = useCatalog()
   const create = useAction(async (i: ProjectInput) => unwrap(await projects.create(i)), () => t('created'))
-  return { ...catalog, create } as const
+  const me = useMe()
+  /** The owner's name for a project someone else owns, null for your own. */
+  const ownerOf = (p: Project) => projectOwnerLabel(p, me?.id)
+  return { ...catalog, create, ownerOf } as const
 }
 
 export function useProjectViewModel(id: string) {

@@ -242,7 +242,7 @@ A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to kee
 - **People** page (admins): accounts, admin/member roles, removing someone (what they owned passes to you), account invites.
 
   Admins manage accounts, not what is in them: they don't see other people's projects, chats, agents or teams unless they are invited, like anyone else.
-- **Account → People in my workspace:** invite someone into your whole workspace with one role (viewer, editor or manager). It counts on every project you have, now and later, and they see your agents and teams (not your CEO Manager). To run agents on your machines they still need a worker share. You change their role or remove them there; they see "Workspaces you're in" on their own Account page and can leave. Removing or leaving stops their running chats on projects they no longer see.
+- **Account → People in my workspace:** invite someone into your whole workspace with one role (viewer, editor or manager). It counts on every project you have, now and later, and they see your agents and teams (not your CEO Manager). To run agents on your machines they still need a worker share. You change their role or remove them there; they see "Workspaces you're in" on their own Account page and can leave. On their Projects page, your projects sit among theirs with a "<your name>'s project" badge. Removing or leaving stops their running chats on projects they no longer see.
 - **Project → People:** invite with a role:
   - **viewer:** sees the office, tasks and chats;
   - **editor:** also chats with agents and adds or assigns tasks;

@@ -230,6 +230,12 @@ export const ownsAgent = (a: { owner_id?: string | null }, me: { id: string } | 
 /** May I run agents on this worker without a share? (Older servers only say `mine`.) */
 export const isOwnWorker = (w: { own?: boolean; mine?: boolean }) => w.own ?? w.mine !== false
 
+/** Whose project this is, when it isn't yours (a workspace or project you were let into); null for your own. */
+export function projectOwnerLabel(p: { owner_id?: string | null; owner_name?: string | null }, meId: string | null | undefined): string | null {
+  if (!p.owner_id || !meId || p.owner_id === meId) return null
+  return p.owner_name?.trim() || '?'
+}
+
 /** Tools a worker can run for me: installed there, and (on someone else's worker) allowed by the share. */
 export function workerTools(w: Worker): Provider[] {
   return PROVIDERS.filter((t) => !!w.tools[t] && (isOwnWorker(w) || (w.share?.access === 'run' && w.share.providers.includes(t))))

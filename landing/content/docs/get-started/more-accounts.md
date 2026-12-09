@@ -28,4 +28,4 @@ With an account picked, the project's agents run only on that account's machine,
 - The worker checks every account each minute; an expired one shows **Signed out** with **Sign in again**.
 - An account a project uses can't be removed until the project picks another one.
 - A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
-- On macOS, agents can't read the folders of other accounts.
+- On macOS, agents (Claude Code, Codex and Gemini CLI) can't read the folders of other accounts.

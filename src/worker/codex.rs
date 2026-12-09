@@ -149,9 +149,12 @@ impl Codex {
         let assistant = agent.kind != "agent";
         // An assistant never writes, whatever its permission mode says.
         let sandbox = if assistant { "read-only" } else { sandbox_for(&agent.permission_mode) };
+        let profiles = profiles_work(bin).await;
         let mut cmd = Command::new(bin);
         cmd.arg("app-server")
             .args(if assistant { assistant_args(&read_config()) } else { Vec::new() })
+            // Its commands' sandbox, kept from Scraptron's secrets and other accounts like the guard keeps Claude Code.
+            .args(if profiles { super::guard::codex_for_worker(sandbox) } else { Vec::new() })
             .args(super::local::codex_args(&agent.local, &agent.model))
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -201,7 +204,7 @@ impl Codex {
         let result = match resume_thread {
             Some(thread) => {
                 let id = c
-                    .send("thread/resume", json!({ "threadId": thread, "cwd": cwd, "approvalPolicy": "never", "sandbox": sandbox, "config": config }))
+                    .send("thread/resume", with_sandbox(json!({ "threadId": thread, "cwd": cwd, "approvalPolicy": "never", "config": config }), profiles, sandbox))
                     .await
                     .map_err(io)?;
                 c.response(id).await?
@@ -210,13 +213,13 @@ impl Codex {
                 let mut params = json!({
                     "cwd": cwd,
                     "approvalPolicy": "never",
-                    "sandbox": sandbox,
                     // An assistant's instructions say what it is; a team agent's add how its team works on Codex.
                     "developerInstructions": if assistant { super::claude::system_prompt(agent) } else { instructions(agent) },
                 });
                 if !agent.model.is_empty() {
                     params["model"] = json!(agent.model);
                 }
+                params = with_sandbox(params, profiles, sandbox);
                 if let Some(c) = &config {
                     params["config"] = c.clone();
                 }
@@ -230,6 +233,44 @@ impl Codex {
             .to_string();
         Ok(c)
     }
+}
+
+/// A thread's own `sandbox` wins over the permission profile, so it is named only for a Codex without profiles.
+fn with_sandbox(mut params: Value, profiles: bool, sandbox: &str) -> Value {
+    if !profiles {
+        params["sandbox"] = json!(sandbox);
+    }
+    params
+}
+
+/// Does this Codex keep its commands from a path its permission profile closes? Asked once: an older one
+/// doesn't know profiles, and then threads name their sandbox as before (without Scraptron's rules).
+async fn profiles_work(bin: &Path) -> bool {
+    static WORKS: tokio::sync::OnceCell<bool> = tokio::sync::OnceCell::const_new();
+    *WORKS
+        .get_or_init(|| async {
+            let dir = std::env::temp_dir().join(format!("scraptron-codex-{}", uuid::Uuid::new_v4()));
+            let dir = match std::fs::create_dir_all(&dir).and_then(|_| dir.canonicalize()) {
+                Ok(d) => d,
+                Err(_) => return false,
+            };
+            let ok = std::fs::write(dir.join("token"), "open").is_ok() && {
+                let mut c = Command::new(bin);
+                c.args(super::guard::codex_args(std::slice::from_ref(&dir), "read-only"))
+                    .args(["sandbox", "--", "/bin/cat"])
+                    .arg(dir.join("token"))
+                    .current_dir(&dir)
+                    .stdin(Stdio::null());
+                super::guard::scrub(&mut c);
+                matches!(tokio::time::timeout(std::time::Duration::from_secs(20), c.output()).await, Ok(Ok(o)) if !o.status.success() && !String::from_utf8_lossy(&o.stdout).contains("open"))
+            };
+            let _ = std::fs::remove_dir_all(&dir);
+            if !ok {
+                tracing::warn!("worker: this Codex has no permission profiles; its agents' commands aren't kept from Scraptron's files. Update Codex.");
+            }
+            ok
+        })
+        .await
 }
 
 fn instructions(agent: &AgentSpec) -> String {
@@ -413,6 +454,19 @@ mod tests {
         let off = others_off(config);
         assert_eq!(off.keys().collect::<Vec<_>>(), ["aws-mcp", "node_repl", "odd name"], "sorted map, scraptron kept");
         assert_eq!(off["node_repl"], json!({ "enabled": false }));
+    }
+
+    #[test]
+    fn a_thread_names_its_sandbox_only_without_profiles() {
+        assert!(with_sandbox(json!({}), true, "workspace-write").get("sandbox").is_none());
+        assert_eq!(with_sandbox(json!({}), false, "workspace-write")["sandbox"], "workspace-write");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn this_codex_has_profiles() {
+        let Some(bin) = find_codex() else { return };
+        assert!(profiles_work(&bin).await, "Codex {} on this Mac keeps a closed path closed", bin.display());
     }
 
     #[test]

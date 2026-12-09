@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { DemoBanner } from '@/features/auth/demo-banner'
 import { Bot, ChartColumn, CheckSquare, ChevronsLeft, ChevronsRight, Contact, Crown, FolderKanban, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, Orbit, Plug, Server, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
@@ -17,6 +17,9 @@ import { Mark, Wordmark } from '@/ui/logo'
 import { personInitials } from '@/domain/services'
 import { useTheme, type ThemeChoice } from '@/ui/theme'
 import { LiveTree } from './live-tree'
+
+/** The floating agent: its own chunk, so the first page doesn't wait for it (it loads three.js later still). */
+const AgentCompanion = lazy(() => import('@/features/office/components/agent-companion').then((m) => ({ default: m.AgentCompanion })))
 
 /** `demoServer`: only on a demo server (`SCRAPTRON_DEMO_DAYS`). */
 type Item = { to: string; key: string; icon: ReactNode; admin?: boolean; demo?: boolean; demoServer?: boolean; count?: 'running' | 'plans' }
@@ -200,8 +203,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NotificationBell />
         </header>
         <main className={cn('min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto')}>
-          {fullBleed ? <div className="h-full">{children}</div> : <div className={cn('mx-auto px-4 py-6 sm:px-6 lg:px-8', wide ? 'max-w-[120rem]' : 'max-w-7xl')}>{children}</div>}
+          {fullBleed ? <div className="h-full">{children}</div> : <div className={cn('mx-auto px-4 py-6 pb-28 sm:px-6 sm:pb-32 lg:px-8', wide ? 'max-w-[120rem]' : 'max-w-7xl')}>{children}</div>}
         </main>
+        {/* Everywhere but the office, which shows every robot already. The page ends with room for it (pb-28). */}
+        {!fullBleed && (
+          <Suspense fallback={null}>
+            <AgentCompanion />
+          </Suspense>
+        )}
       </div>
     </div>
   )

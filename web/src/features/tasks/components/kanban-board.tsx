@@ -13,7 +13,7 @@ import {
   type KeyboardCoordinateGetter,
 } from '@dnd-kit/core'
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from '@dnd-kit/sortable'
-import { ChevronsLeftRight, Columns3, List, Plus, Search, Trash2, X } from 'lucide-react'
+import { ChevronsLeftRight, Columns3, List, Plus, Trash2, X } from 'lucide-react'
 import { useMemo, useRef, useState } from 'react'
 import { useTranslations } from 'use-intl'
 import { PRIORITIES, TASK_KINDS, TASK_STATUSES, type Agent, type Project, type Task, type TaskStatus } from '@/domain/models'
@@ -23,7 +23,8 @@ import { TaskStatusBadge } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
 import { PHONE, useMedia } from '@/lib/use-media'
 import { Button, Input, Textarea } from '@/ui/atoms'
-import { Combobox, Select } from '@/ui/molecules'
+import { Combobox, LoadMore, SearchInput, Select } from '@/ui/molecules'
+import { usePaged } from '@/features/shared/use-paged'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { boardCollision, dropTarget, placedAt, useBoard, lanesOf, type Lane } from '../use-board'
@@ -86,6 +87,12 @@ export function KanbanBoard({ tasks, agents, projects, projectId, actions, onOpe
   return (
     <div className="flex flex-col gap-3">
       <Toolbar b={b} agents={agents} />
+      {b.filtered && tasks.length > 0 && (
+        <p role="status" className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+          {b.shown.length === 0 ? t('Board.noneMatch') : t('Board.matching', { shown: b.shown.length, total: tasks.length })}
+          {b.shown.length === 0 && <Button size="sm" onClick={b.clearFilter}><X size={13} /> {t('Board.clear')}</Button>}
+        </p>
+      )}
       {b.selected.length > 0 && <BulkBar b={b} tasks={tasks} agents={agents} actions={actions} move={move} />}
       {b.view === 'list' ? (
         <TaskList tasks={b.shown} onOpen={onOpen} />
@@ -132,10 +139,7 @@ function Toolbar({ b, agents }: { b: ReturnType<typeof useBoard>; agents: readon
   const t = useTranslations()
   return (
     <div role="search" aria-label={t('Board.filters')} className="flex flex-wrap items-center gap-2">
-      <label className="relative">
-        <Search size={14} aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
-        <Input aria-label={t('Board.search')} placeholder={t('Board.search')} className="h-8 w-48 pl-8 text-[13px]" value={b.filter.q} onChange={(e) => b.setFilter('q', e.target.value)} />
-      </label>
+      <SearchInput className="w-full sm:w-56" inputClassName="text-[13px]" label={t('Board.search')} placeholder={t('Board.searchPlaceholder')} value={b.filter.q} onChange={(v) => b.setFilter('q', v)} />
       <Combobox aria-label={t('Board.agent')} size="sm" className="w-40" value={b.filter.agent} onChange={(v) => b.setFilter('agent', v)}
         options={[{ value: '', label: t('Board.anyAgent') }, { value: 'none', label: t('Common.unassigned') }, ...agents.map((a) => agentOption(a))]} />
       <Select aria-label={t('Tasks.kind')} className="h-8 w-28 text-[13px]" value={b.filter.kind} onChange={(e) => b.setFilter('kind', e.target.value)}>
@@ -455,6 +459,8 @@ function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task)
         : key === 'due' ? (a.due_at ?? '9999').localeCompare(b.due_at ?? '9999')
           : TASK_STATUSES.indexOf(a.status) - TASK_STATUSES.indexOf(b.status) || a.position - b.position,
   )
+  // A long list grows a page at a time; a new sort starts at the top again.
+  const page = usePaged(sorted, key, 50)
   const head = (k: SortKey, label: string) => (
     <th scope="col" aria-sort={key === k ? 'ascending' : 'none'} className="px-2 py-2 text-left font-semibold">
       <button type="button" onClick={() => setKey(k)} className={cn('hover:text-fg', key === k ? 'text-fg' : 'text-muted')}>{label}</button>
@@ -465,7 +471,7 @@ function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task)
     // A phone gets the rows as a list: the title, then what the table's columns would say.
     return (
       <ul className="divide-y divide-line rounded-xl border border-line" aria-label={t('Board.list')}>
-        {sorted.map((x) => (
+        {page.items.map((x) => (
           <li key={x.id}>
             <button type="button" className="flex w-full flex-col gap-1 px-3 py-2.5 text-left" onClick={() => onOpen(x)}>
               <span className="font-medium">{x.title}</span>
@@ -478,6 +484,7 @@ function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task)
           </li>
         ))}
         {sorted.length === 0 && <li className="p-4 text-center text-[13px] text-muted">{t('Board.nothing')}</li>}
+        {page.more && <li><LoadMore shown={page.shown} total={page.total} more={page.more} onMore={page.showMore} /></li>}
       </ul>
     )
   }
@@ -495,7 +502,7 @@ function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task)
           </tr>
         </thead>
         <tbody>
-          {sorted.map((x) => (
+          {page.items.map((x) => (
             <tr key={x.id} className="border-b border-line/60 last:border-0">
               <td className="px-2 py-1.5"><button type="button" className="text-left font-medium hover:text-accent" onClick={() => onOpen(x)}>{x.title}</button></td>
               <td className="px-2 py-1.5 text-muted">{t(`Kinds.${x.kind}`)}</td>
@@ -508,6 +515,7 @@ function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task)
         </tbody>
       </table>
       {sorted.length === 0 && <p className="p-4 text-center text-[13px] text-muted">{t('Board.nothing')}</p>}
+      <LoadMore className="border-t border-line" shown={page.shown} total={page.total} more={page.more} onMore={page.showMore} />
     </div>
   )
 }

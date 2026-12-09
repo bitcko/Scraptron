@@ -9,7 +9,7 @@ import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar } from '@/features/shared/status'
 import { Button, Input, Textarea } from '@/ui/atoms'
-import { Card, CheckList, Empty, Field, PageHeader } from '@/ui/molecules'
+import { Card, CheckList, Empty, Field, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useTeamsViewModel } from '../use-teams-view-model'
@@ -44,8 +44,11 @@ export function TeamsScreen() {
             </Empty>
           </Card>
         ) : (
+          <>
+          {vm.teams.length > 1 && <SearchInput className="mb-5 w-full max-w-sm" label={t('Teams.search')} placeholder={t('Teams.searchPlaceholder')} value={vm.list.query} onChange={vm.list.setQuery} />}
+          {vm.list.found.length === 0 && <NoResults query={vm.list.query} onClear={() => vm.list.setQuery('')} />}
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {vm.teams.map((team) => {
+            {vm.list.page.items.map((team) => {
               const members = vm.agents.filter((a) => team.member_ids.includes(a.id))
               return (
                 <Card key={team.id} className="overflow-hidden">
@@ -83,6 +86,8 @@ export function TeamsScreen() {
               )
             })}
           </div>
+          <LoadMore shown={vm.list.page.shown} total={vm.list.page.total} more={vm.list.page.more} onMore={vm.list.page.showMore} />
+          </>
         )}
       </QueryState>
       {rolesTeam && <TeamRolesDialog team={rolesTeam} agents={vm.agents} onClose={() => setRoles(null)} />}

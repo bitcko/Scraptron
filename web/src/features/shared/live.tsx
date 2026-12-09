@@ -20,6 +20,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
             // A chat's end moves its task (and says what it left in git).
             qc.invalidateQueries({ queryKey: ['tasks'] })
             qc.invalidateQueries({ queryKey: ['dashboard'] })
+            qc.invalidateQueries({ queryKey: ['activity'] })
           }
           if (e.type === 'plan' || e.type === 'session') qc.invalidateQueries({ queryKey: ['plans'] })
           // A sprint proposed or decided, its items' progress, its retrospective.

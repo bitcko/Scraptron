@@ -534,6 +534,8 @@ export class OfficeScene {
       const b = ease(d.beam)
       d.robot.root.scale.set(1.12 * Math.max(0.02, b), 1.12 * Math.max(0.02, 2 * b - b * b), 1.12 * Math.max(0.02, b))
       d.tag.style.opacity = b < 0.6 ? '0' : ''
+      // A hidden tag (its robot beaming in or out) can't be clicked.
+      d.tag.classList.toggle('gone', b < 0.6)
       const place = this.places[d.place]
       poseRobot(d.robot, d.place < 0 ? d.k : 0, at, place?.kind === 'pong' ? place.side : d.phase)
     }
@@ -918,6 +920,20 @@ export class OfficeScene {
       name.append(role)
     }
     tag.append(bubble, name)
+    // The name pill picks its agent too: a mouse click or the keyboard (the label layer itself lets clicks through).
+    name.tabIndex = 0
+    name.setAttribute('role', 'button')
+    name.setAttribute('aria-label', a.label)
+    name.addEventListener('pointerdown', (e) => e.stopPropagation())
+    name.addEventListener('click', (e) => {
+      e.stopPropagation()
+      this.onPick(a.id)
+    })
+    name.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      e.preventDefault()
+      this.onPick(a.id)
+    })
     const obj = new CSS2DObject(tag)
     // Over the head (it goes with the robot to the lounge); the manager's hangs below the front of the
     // console, so it doesn't cover the board.

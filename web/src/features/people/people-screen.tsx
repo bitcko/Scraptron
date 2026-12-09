@@ -9,7 +9,8 @@ import type { NewInvite, ResetLink, User } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
 import { Badge, Button, Input } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
-import { Card, CardHeader, Field, PageHeader, Select } from '@/ui/molecules'
+import { Card, CardHeader, Field, LoadMore, NoResults, PageHeader, SearchInput, Select } from '@/ui/molecules'
+import { useSearchList } from '@/features/shared/use-paged'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { InviteLink } from './invite-link'
@@ -19,6 +20,7 @@ import { inviteLink, usePeopleViewModel } from './use-people'
 export function PeopleScreen() {
   const t = useTranslations()
   const vm = usePeopleViewModel()
+  const users = useSearchList(vm.users, (u) => [u.name, u.email, u.role])
   const confirm = useConfirm()
   const [inviting, setInviting] = useState(false)
   const [link, setLink] = useState<{ user: User | { name: string; email: string }; link: ResetLink } | null>(null)
@@ -65,9 +67,13 @@ export function PeopleScreen() {
       )}
       <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         <Card>
-          <CardHeader title={t('People.usersTitle')} />
+          <CardHeader
+            title={t('People.usersTitle')}
+            action={vm.users.length > 5 && <SearchInput className="w-full sm:w-64" label={t('People.search')} placeholder={t('People.searchPlaceholder')} value={users.query} onChange={users.setQuery} />}
+          />
+          {users.found.length === 0 && <NoResults className="m-4" query={users.query} onClear={() => users.setQuery('')} />}
           <ul className="divide-y divide-line">
-            {vm.users.map((u) => (
+            {users.page.items.map((u) => (
               <li key={u.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 font-medium">
@@ -92,6 +98,7 @@ export function PeopleScreen() {
               </li>
             ))}
           </ul>
+          <LoadMore className="border-t border-line" shown={users.page.shown} total={users.page.total} more={users.page.more} onMore={users.page.showMore} />
           {vm.invites.length > 0 && (
             <>
               <h3 className="border-t border-line px-4 pt-3 text-[12px] font-semibold tracking-wide text-muted uppercase">{t('People.pending')}</h3>

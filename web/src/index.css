@@ -142,6 +142,11 @@ h1, h2, h3 {
   background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--fg); border: 1px solid var(--line);
   font: 600 11.5px/1.4 var(--font-sans); box-shadow: 0 4px 14px rgb(0 0 0 / 0.12);
 }
+.office-name { pointer-events: auto; cursor: pointer; transition: border-color 120ms ease, transform 120ms ease; }
+.office-name:hover { border-color: var(--accent); }
+.office-tag.gone .office-name { pointer-events: none; }
+.office-name:active { transform: scale(0.97); }
+.office-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .office-name > div { display: flex; align-items: center; gap: 5px; }
 .office-name i { width: 7px; height: 7px; border-radius: 50%; background: #8d86a8; }
 .office-name small { display: block; font-weight: 500; font-size: 10px; line-height: 1.25; color: var(--muted); max-width: 140px; overflow: hidden; text-overflow: ellipsis; }

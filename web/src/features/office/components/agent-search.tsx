@@ -2,7 +2,7 @@ import { Search } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
-import { displayName } from '@/domain/services'
+import { displayName, matchesSearch, normalizeSearch } from '@/domain/services'
 import { AgentAvatar } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
 
@@ -14,13 +14,13 @@ export function AgentSearch({ agents, working, onPick }: { agents: Agent[]; work
   const [open, setOpen] = useState(false)
   const [at, setAt] = useState(0)
   const found = useMemo(() => {
-    const s = q.trim().toLowerCase()
+    const s = normalizeSearch(q)
     if (!s) return []
     const score = (a: Agent) => {
-      const name = displayName(a).toLowerCase()
+      const name = normalizeSearch(displayName(a))
       if (name.startsWith(s)) return 0
-      if (name.includes(s) || a.name.toLowerCase().includes(s)) return 1
-      return a.role.toLowerCase().includes(s) ? 2 : 9
+      if (matchesSearch(s, displayName(a), a.name)) return 1
+      return matchesSearch(s, a.role, a.description) ? 2 : 9
     }
     return agents.map((a) => [a, score(a)] as const).filter(([, n]) => n < 9).sort((x, y) => x[1] - y[1]).slice(0, 8).map(([a]) => a)
   }, [agents, q])

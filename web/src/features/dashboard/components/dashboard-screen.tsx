@@ -7,7 +7,7 @@ import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
 import { ActivityList, TaskRow } from '@/features/shared/status'
 import { Button } from '@/ui/atoms'
-import { Card, CardHeader, PageHeader, StatCard } from '@/ui/molecules'
+import { Card, CardHeader, LoadMore, PageHeader, StatCard } from '@/ui/molecules'
 import { useDashboardViewModel } from '../use-dashboard-view-model'
 import { ImportAgentsDialog } from '@/features/agents/components/import-dialog'
 
@@ -62,7 +62,8 @@ export function DashboardScreen() {
               </div>
               <Card className="self-start">
                 <CardHeader title={t('activity')} />
-                <ActivityList items={vm.activity} empty={tc('noActivity')} />
+                <ActivityList items={vm.activity.items} empty={tc('noActivity')} />
+                <LoadMore className="border-t border-line" shown={vm.activity.items.length} more={vm.activity.more} loading={vm.activity.loadingMore} onMore={vm.activity.showMore} />
               </Card>
             </div>
           </>

@@ -6,7 +6,7 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import { PRIORITIES, PROVIDERS, type Agent, type Provider, type Priority, type Project, type Task } from '@/domain/models'
 import { unwrap } from '@/domain/result'
-import { displayName, isOwnWorker, usableWorkers, workerTools } from '@/domain/services'
+import { displayName, isOwnWorker, matchesSearch, usableWorkers, workerTools } from '@/domain/services'
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
 import { useAction, useCatalog } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
@@ -64,7 +64,7 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
   // Open tasks of the project that aren't running: unassigned first, then this agent's, then others' (reassign).
   const pickable = (openTasks.data ?? [])
     .filter((x) => ['proposed', 'approved', 'queued', 'failed', 'review'].includes(x.status))
-    .filter((x) => !search.trim() || x.title.toLowerCase().includes(search.trim().toLowerCase()))
+    .filter((x) => matchesSearch(search, x.title, x.description, x.assignee_name))
     .sort((a, b) => rankOf(a, agentId) - rankOf(b, agentId))
   const chosen = (openTasks.data ?? []).find((x) => x.id === existing) ?? (fixedTask?.id === existing ? fixedTask : undefined)
 

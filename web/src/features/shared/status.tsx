@@ -2,7 +2,7 @@ import { Bot, Gem, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import type { Activity, Agent, Priority, ProjectStatus, Provider, Task, TaskStatus } from '@/domain/models'
-import { initials } from '@/domain/services'
+import { initials, type AgentState, type AgentStatus } from '@/domain/services'
 import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { Avatar, Badge, type Tone } from '@/ui/atoms'
@@ -94,4 +94,33 @@ export function TaskRow({ task, onClick }: { task: Task; onClick?: () => void })
       <TaskStatusBadge status={task.status} />
     </button>
   )
+}
+
+const STATE_TONE: Record<AgentState, Tone> = { working: 'green', active: 'blue', inactive: 'slate' }
+const STATE_DOT: Record<AgentState, string> = { working: 'scraptron-live bg-ok', active: 'bg-accent', inactive: 'border border-muted/70 bg-surface' }
+
+/** What the agent does now: working (on what), active (a chat waits for a message) or inactive. */
+export function AgentStateBadge({ status, showTitle = false }: { status: AgentStatus; showTitle?: boolean }) {
+  const t = useTranslations('AgentState')
+  const hint = status.state === 'working' && status.title ? t('workingOn', { title: status.title }) : t(`${status.state}Hint`)
+  return (
+    <span title={hint} className="inline-flex min-w-0 items-center gap-1.5">
+      <Badge tone={STATE_TONE[status.state]} className="gap-1.5">
+        <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', STATE_DOT[status.state])} />
+        {t(status.state)}
+        {status.count > 1 && <span className="tabular-nums opacity-80">×{status.count}</span>}
+      </Badge>
+      {showTitle && status.state === 'working' && status.title && <span className="min-w-0 truncate text-[12px] text-muted">{status.title}</span>}
+    </span>
+  )
+}
+
+/**
+ * A small round mark for the agent's state (on an avatar's corner); its name is read out, unless `decorative`
+ * (a label next to it says the state already).
+ */
+export function AgentStateDot({ state, className, decorative = false }: { state: AgentState; className?: string; decorative?: boolean }) {
+  const t = useTranslations('AgentState')
+  const cls = cn('inline-block h-3 w-3 shrink-0 rounded-full ring-2 ring-surface', STATE_DOT[state], className)
+  return decorative ? <span aria-hidden className={cls} /> : <span role="img" aria-label={t(state)} title={t(state)} className={cls} />
 }

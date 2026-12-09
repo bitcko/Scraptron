@@ -5,7 +5,8 @@ import type { DemoRequest, NewDemoAccount } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
 import { Badge, Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
-import { Card, Empty, PageHeader } from '@/ui/molecules'
+import { Card, Empty, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/molecules'
+import { useSearchList } from '@/features/shared/use-paged'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useDemoRequestsViewModel } from './use-demo-requests'
@@ -16,6 +17,7 @@ const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year:
 export function DemoRequestsScreen() {
   const t = useTranslations()
   const vm = useDemoRequestsViewModel()
+  const list = useSearchList(vm.requests, (r) => [r.name, r.email, r.organization, r.reason_label], 20)
   const confirm = useConfirm()
   const [made, setMade] = useState<NewDemoAccount | null>(null)
 
@@ -53,9 +55,13 @@ export function DemoRequestsScreen() {
             <Empty icon={<Inbox />} title={t('DemoRequests.emptyTitle')}>{t('DemoRequests.emptyBody')}</Empty>
           ) : (
             <>
-              <p className="border-b border-line px-4 py-2.5 text-[12.5px] text-muted">{t('DemoRequests.waiting', { n: waiting })}</p>
+              <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2.5">
+                <p className="min-w-0 flex-1 text-[12.5px] text-muted">{t('DemoRequests.waiting', { n: waiting })}</p>
+                {vm.requests.length > 5 && <SearchInput className="w-full sm:w-64" label={t('DemoRequests.search')} placeholder={t('DemoRequests.searchPlaceholder')} value={list.query} onChange={list.setQuery} />}
+              </div>
+              {list.found.length === 0 && <NoResults className="m-4" query={list.query} onClear={() => list.setQuery('')} />}
               <ul className="divide-y divide-line">
-                {vm.requests.map((r) => (
+                {list.page.items.map((r) => (
                   <li key={r.id} className="flex flex-col gap-2 px-4 py-3.5" aria-label={t('DemoRequests.rowLabel', { name: r.name })}>
                     <div className="flex flex-wrap items-start gap-3">
                       <div className="min-w-0 flex-1">
@@ -89,6 +95,7 @@ export function DemoRequestsScreen() {
                   </li>
                 ))}
               </ul>
+              <LoadMore className="border-t border-line" shown={list.page.shown} total={list.page.total} more={list.page.more} onMore={list.page.showMore} />
             </>
           )}
         </Card>

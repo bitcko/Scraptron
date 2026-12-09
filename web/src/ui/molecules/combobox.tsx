@@ -1,6 +1,7 @@
 import { Check, ChevronDown, Search } from 'lucide-react'
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslations } from 'use-intl'
+import { matchesSearch } from '@/domain/services/search'
 import { cn } from '@/lib/utils'
 import { Floating } from './floating'
 import { useFloating } from './use-floating'
@@ -60,9 +61,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   const withSearch = searchable ?? true
   const selected = options.find((o) => o.value === value)
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (!q) return options
-    return options.filter((o) => `${o.label} ${o.hint ?? ''} ${o.keywords ?? ''} ${o.group ?? ''}`.toLowerCase().includes(q))
+    return options.filter((o) => matchesSearch(query, o.label, o.hint, o.keywords, o.group))
   }, [options, query])
 
   const optionId = (i: number) => `${base}-o${i}`

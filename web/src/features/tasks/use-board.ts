@@ -2,7 +2,7 @@ import { closestCorners, pointerWithin, type CollisionDetection } from '@dnd-kit
 import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Priority, Task, TaskKind, TaskStatus } from '@/domain/models'
-import { groupTasksByStatus, neighbours, sortTasks } from '@/domain/services'
+import { groupTasksByStatus, matchesSearch, neighbours, sortTasks } from '@/domain/services'
 
 export type Lane = 'none' | 'story' | 'agent' | 'priority'
 export type BoardView = 'board' | 'list'
@@ -81,7 +81,7 @@ export function placedAt(tasks: readonly Task[], place: { before?: string; after
 }
 
 export function matches(t: Task, f: BoardFilter): boolean {
-  if (f.q && !t.title.toLowerCase().includes(f.q.toLowerCase())) return false
+  if (f.q && !matchesSearch(f.q, t.title, t.description, t.assignee_name, t.project_name, t.labels.join(' '))) return false
   if (f.agent && (f.agent === 'none' ? t.assignee_id : t.assignee_id !== f.agent)) return false
   if (f.kind && t.kind !== f.kind) return false
   if (f.priority && t.priority !== f.priority) return false
@@ -164,7 +164,8 @@ export function useBoard(tasks: readonly Task[]) {
       for (const k of ['lane', 'view']) if (p.get(k)) n.set(k, p.get(k)!)
       return n
     }, { replace: true }),
-    filtered: Object.entries(filter).some(([, v]) => !!v),
+    // Spaces alone in the search box filter nothing.
+    filtered: Object.entries(filter).some(([k, v]) => (k === 'q' ? !!String(v).trim() : !!v)),
     lane,
     setLane: (l: Lane) => set('lane', l === 'none' ? '' : l),
     view,

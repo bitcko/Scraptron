@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): deploy every worker binary at once
+
+Branch `feat/deploy-all-workers`.
+- **Why:** after the worker accounts release, `scripts/deploy.sh workers` put only this Mac's build (Darwin-arm64) on the server; Intel Macs, Linux and Windows workers would self-update to the old files from Dec 8.
+- **Change:** `scripts/deploy.sh workers-all` runs `make worker-binaries` (Darwin arm64 and x86_64, Linux aarch64 and x86_64 in Docker, Windows with mingw-w64) and uploads all of `dist/workers` in one image; on the instance each file replaces its old one whole, in both servers' `worker-binaries`. `workers` shares the same upload (`upload_workers`). Docs: `docs/HOSTING.md`.
+- **Checked:** `bash -n`, the usage text. Used live on 2026-12-09: `scripts/deploy.sh workers-all` from the main checkout (it has the Terraform state) put all five platforms, built at `869a547`, in both servers' `worker-binaries`.
+
 ## Latest (2026-12-09): more tool accounts per worker, picked per project
 
 Branch `feat/worker-accounts`. Design `docs/superpowers/specs/2026-12-09-worker-accounts-design.md`, plan `docs/superpowers/plans/2026-12-09-worker-accounts.md`.

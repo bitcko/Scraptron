@@ -9,7 +9,7 @@ export interface DocSection {
 }
 
 export const DOC_SECTIONS: readonly DocSection[] = [
-  { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine'] },
+  { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine', 'get-started/more-accounts'] },
   { title: 'Planning and review', pages: ['guides/ceo-manager', 'guides/sprints', 'guides/board', 'guides/review'] },
   { title: 'Running it for a team', pages: ['running/hosting'] },
   { title: 'Security', pages: ['security/overview'] },
@@ -40,6 +40,11 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
     name: 'Add a second machine',
     title: 'Add a second machine to run agents · Scraptron docs',
     description: 'Let any Mac, Linux machine or Windows PC run agents for you. It connects out to your server after a one-line install, and nothing else is opened on it.',
+  },
+  'get-started/more-accounts': {
+    name: 'Work and personal accounts',
+    title: 'Use a work and a personal tool account · Scraptron docs',
+    description: 'Sign a worker in to more Claude Code, Codex or Gemini CLI accounts from the app, a work one and a personal one, and pick per project which one its agents use.',
   },
   'guides/ceo-manager': {
     name: 'The CEO Manager and plans',

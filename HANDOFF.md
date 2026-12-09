@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): more tool accounts per worker, picked per project
+
+Branch `feat/worker-accounts`. Design `docs/superpowers/specs/2026-12-09-worker-accounts-design.md`, plan `docs/superpowers/plans/2026-12-09-worker-accounts.md`.
+- **Why:** one machine, two logins (a work and a personal Claude Code account, say), and each project billing the right one. Before, the only way was a second worker process with its own `CLAUDE_CONFIG_DIR`, set up by hand.
+- **Server:** migration `0053_worker_accounts.sql`; `routes/accounts.rs` (owner-only CRUD, sign-in, code, sign-out, prompt, project accounts, `for_chat`); protocol `AccountLogin` / `AccountCode` / `AccountLogout` and `AccountPrompt` / `AccountStatus`, secrets as `protocol::Secret`; `sessions::pick_worker` pins a project's chats to its account's worker and refuses (offline 409, signed out or not the owner 400) instead of falling back; `token_may` keeps the local token out.
+- **Worker:** `worker/accounts.rs` (folders under `<home>/accounts/<id>`, the tools' own sign-in, status at each tool check); `Sessions::account` sets `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME`; `guard.rs` denies other accounts' folders.
+- **Web:** Workers card **Accounts** list and **Sign in with another account** dialog (`features/workers/worker-accounts.tsx`, `account-sign-in-dialog.tsx`, `use-accounts.ts`); project **Accounts** dialog (`features/projects/components/project-accounts.tsx`); `AccountRepository` (impl and in-memory).
+- **Docs:** README (More machines → More accounts for a tool; Known limits), landing page and new docs page `get-started/more-accounts`.
+- **Checked:** API tests (accounts_*, account_*, project_account_*, a_chat_keeps_to_its_projects_account), worker tests (`an_account_signs_in_through_the_app`, `a_project_on_an_account_runs_its_agents_there`), guard unit test, web `worker-accounts.test.tsx`; full `cargo test`, clippy, web `tsc`, oxlint, vitest, `vite build`, landing tests and build. `a_review_waits_for_room_on_a_full_machine` is flaky on `main` too (2 of 8 runs there).
+- **Not built:** the chat header doesn't show the account (sessions don't record it); the Product Owner and Scrum Master use the default login; Codex resuming a thread after its project moved to another `CODEX_HOME` is not handled.
+
 ## Latest (2026-12-09): the office says Working, Active and Inactive like the Agents page
 
 Branch `fix/office-status-match`.

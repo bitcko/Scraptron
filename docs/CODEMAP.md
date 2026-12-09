@@ -114,6 +114,10 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
 - **Sharing:** a worker can be shared with another person (`worker_shares`) to `run` or `view`, with limits on the tools, the most-allowed permission mode, git access, projects and the number of sessions. They are applied at every turn (`sessions::limits`).
 - **Other machines on your network:** off by default. The network listener (`src/network.rs`, :4781) serves only the worker socket, `install.sh`, `install.ps1`, `/download/scraptron`, and `/api/pm/*` for sessions that run on other machines (`auth::worker_tools`).
 - **Hosted** (`SCRAPTRON_PUBLIC_URL`, `docs/HOSTING.md`): workers connect to the public address, and the server runs no local worker.
+- **More tool accounts** (`routes/accounts.rs`, `worker/accounts.rs`, tables `worker_accounts` and `project_accounts`):
+  - The owner adds one on their worker (`POST /api/workers/{id}/accounts`). The server sends `ServerMsg::AccountLogin`; the worker runs the tool's own sign-in (`claude auth login`, `codex login --device-auth`; Gemini writes its key) with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME` set to `<home>/accounts/<id>/`, and answers `WorkerMsg::AccountPrompt` (the link, Codex's code), kept in `Hub::account_prompts` for `GET /api/accounts/{id}/prompt`. Claude's code goes back as `AccountCode` to the waiting process's stdin. `AccountStatus` (at the end, and at every tool check) sets `ready` with the email, or `signed_out`. Codes and keys travel as `protocol::Secret`, which never prints.
+  - A project picks one per tool (`PUT /api/projects/{id}/accounts`, manager role). `sessions::pick_worker` asks `accounts::for_chat`: the account's worker must be online (409, so queued tasks wait), the account `ready` and the chat's person its machine's owner (400 otherwise); the chat is pinned there and `AgentSpec.account` names it. Later turns check the same in `continue_inner`. The worker starts the tool with the account's variable (`Sessions::account`, `Launch.account`), and `guard::command` denies `<home>/accounts/` except that one.
+  - Removing waits for the worker (`removing` → `AccountLogout { remove }` → `AccountStatus { removed }`); a project's account can't be removed (`ON DELETE RESTRICT`, 409). Only the owner sees accounts; the local token can't touch them (`token_may`).
 
 ## Tables (migrations 0001–0016)
 
@@ -124,7 +128,7 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
 | Work | `tasks`, `plans`, `activity` |
 | Chats | `sessions`, `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories` |
 | People and access | `users`, `auth_sessions`, `invites`, `password_resets`, `project_members`, `team_people`, `workspace_members` |
-| Workers | `workers`, `worker_shares` |
+| Workers | `workers`, `worker_shares`, `worker_accounts`, `project_accounts` |
 | Other | `notifications`, `settings` |
 
 ## Files in `SCRAPTRON_HOME` (`~/.scraptron`)
@@ -137,4 +141,5 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
 | `workspaces/` | Clones and worktrees. |
 | `mcp/` | The MCP config per chat (owner-only). |
 | `codex-threads/` | Codex thread ids per session. |
+| `accounts/<id>/` | A worker's extra tool account: the tool's own config folder (owner-only; agents may use only theirs). |
 | `manager/` | The manager's workspace (its MCP configs are in `mcp/`). |

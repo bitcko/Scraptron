@@ -230,6 +230,12 @@ Every machine that runs agents is a **worker**. This Mac's worker starts with `s
 
 **Idle agents:** each open chat keeps a Claude Code or Codex process alive on its machine. After **Close idle agents after** minutes without a turn (Workers → Edit, default 30, `0` keeps them open) the worker closes it to free the machine. The chat stays and shows *asleep*; your next message picks the same conversation up again (it takes a few seconds longer to start).
 
+**More accounts for a tool (work and personal):** each tool on a worker uses its usual login (`claude`, `codex login`, Gemini's own sign-in). On one of your own workers you can add more:
+- **Workers → your machine → Sign in with another account:** pick the tool and a name (Work, Personal). The tool's own sign-in starts on that machine, in a folder of its own (`~/.scraptron/accounts/<id>`, `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME`). **Open sign-in page** opens the tool's page in a new tab (use a private window if this browser is signed in to the other account). Claude Code then shows a code to paste back; Codex shows a device code to enter on its page; Gemini CLI takes an API key from Google AI Studio, kept on that machine only.
+- The card lists each account as *name · email*, with **Sign out**, **Sign in again** and **Remove**. The worker checks them every minute, so an expired login shows as *Signed out*.
+- **Project → Accounts:** for each tool, **Default** (the usual login, on any worker) or one of your accounts. With one picked, that project's agents run only on its machine and on that account. If the machine is offline or the account signed out, a chat is refused with the reason, never run on another account; queued tasks wait for the machine.
+- Only the machine's owner sees, adds or picks its accounts (admins don't). People you share a worker with, or who are in a project that picked one of your accounts, can't run on it; they pick Default. An account in use by a project can't be removed until the project picks another. Agents can't read other accounts' folders (on macOS the guard denies them).
+
 Each worker keeps its own clones and worktrees under its `SCRAPTRON_WORKSPACES` (`~/.scraptron/workspaces`), so the repository URL must work on that machine (a local folder path only works on this Mac).
 
 A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to keep them all) is removed if nothing in it would be lost: no uncommitted, new or ignored files (a local `.env` keeps it; build output such as `node_modules` doesn't), and every commit merged into the project's branch. Its branch stays, and the worktree comes back when you go on with the chat.
@@ -594,6 +600,7 @@ Nothing lives in a cloud, so keep your own copies:
 
 - **Linux and Windows have no sandbox** for agents: run the worker as a user of its own.
 - **Codex** runs outside the macOS sandbox (it brings its own, without network).
+- **Tool accounts:** a chat doesn't show which account it runs on (the project's Accounts dialog does). A chat keeps its machine: when its project moves to an account on another machine, start a new chat. A sign-in cut short by a worker restart stays *Signing in* until you press **Sign in again**. The Product Owner and Scrum Master use the default login.
 - The macOS sandbox keeps agents from what it names: this server's secrets, program, settings and database, and Docker. It doesn't keep them from your other files and programs.
 - A step too big to send (over 12 MB) is left out of the chat.
 - An agent's child that puts itself into a session of its own can outlive it.

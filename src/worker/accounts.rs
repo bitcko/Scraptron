@@ -43,6 +43,7 @@ pub fn env_for(tool: Tool, folder: &Path) -> Vec<(String, String)> {
 
 /// The sign-in link and a device code (Codex), when a line of the login's output has one.
 pub fn parse_prompt(line: &str) -> (Option<String>, Option<String>) {
+    let line = &plain(line);
     let url = line.split_whitespace().find(|w| w.starts_with("https://")).map(|w| w.trim_end_matches(['.', ',', ')']).to_string());
     let code = line
         .split_whitespace()
@@ -55,6 +56,25 @@ pub fn parse_prompt(line: &str) -> (Option<String>, Option<String>) {
     (url, code)
 }
 
+/// `line` without terminal colour codes (`ESC [ … m`), which Codex puts around its link and code.
+fn plain(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            // Up to and including the sequence's final letter.
+            for c in chars.by_ref() {
+                if c.is_ascii_alphabetic() {
+                    break;
+                }
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 /// Whether the tool says it is signed in, and as whom, from its status command's output.
 pub fn parse_status(tool: Tool, out: &str) -> (bool, String) {
     match tool {
@@ -62,7 +82,10 @@ pub fn parse_status(tool: Tool, out: &str) -> (bool, String) {
             Ok(v) if v["loggedIn"].as_bool() == Some(true) => (true, v["email"].as_str().unwrap_or("").to_string()),
             _ => (false, String::new()),
         },
-        Tool::Codex => (out.to_ascii_lowercase().contains("logged in") && !out.to_ascii_lowercase().contains("not logged in"), String::new()),
+        Tool::Codex => {
+            let out = plain(out).to_ascii_lowercase();
+            (out.contains("logged in") && !out.contains("not logged in"), String::new())
+        }
         Tool::Gemini => (false, String::new()),
     }
 }
@@ -288,6 +311,9 @@ mod tests {
         assert_eq!(parse_prompt("1. Open this link in your browser: https://auth.openai.com/codex/device"), (Some("https://auth.openai.com/codex/device".into()), None));
         assert_eq!(parse_prompt("2. Enter this one-time code: ABCD-12EF"), (None, Some("ABCD-12EF".into())));
         assert_eq!(parse_prompt("Opening browser to sign in…"), (None, None));
+        // Codex colours them.
+        assert_eq!(parse_prompt("   \x1b[94mhttps://auth.openai.com/codex/device\x1b[0m"), (Some("https://auth.openai.com/codex/device".into()), None));
+        assert_eq!(parse_prompt("   \x1b[94mABCD-12EFG\x1b[0m"), (None, Some("ABCD-12EFG".into())));
     }
 
     #[test]

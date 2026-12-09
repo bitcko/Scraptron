@@ -1836,7 +1836,7 @@
     "open": "Open sign-in page",
     "privateHint": "Signed in to another account in this browser? Open the link in a private window instead.",
     "enterCode": "Enter this code on the page:",
-    "waitingDone": "This closes by itself once you've signed in.",
+    "waitingDone": "This changes by itself once you've signed in.",
     "code": "Code from the sign-in page",
     "codeHint": "After you sign in, the page shows a code. Paste it here.",
     "sendCode": "Send code",

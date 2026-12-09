@@ -41,6 +41,39 @@ pub fn env_for(tool: Tool, folder: &Path) -> Vec<(String, String)> {
     }
 }
 
+/// Keys and switches in the machine's own environment that would make the tool use another account than the
+/// chosen one (they win over its folder's login), so a chat on an account goes without them.
+fn hidden(tool: Tool) -> &'static [&'static str] {
+    match tool {
+        Tool::Claude => &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"],
+        Tool::Codex => &["OPENAI_API_KEY", "CODEX_API_KEY"],
+        Tool::Gemini => &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"],
+    }
+}
+
+/// A chat's environment on the account in `folder`: its own variables, and the machine's keys taken away
+/// (an empty value; see `apply`).
+pub fn account_env(tool: Tool, folder: &Path) -> Vec<(String, String)> {
+    let mut env = env_for(tool, folder);
+    for k in hidden(tool) {
+        if !env.iter().any(|(e, _)| e == k) {
+            env.push((k.to_string(), String::new()));
+        }
+    }
+    env
+}
+
+/// Sets `env` on `cmd`; an empty value removes the variable.
+pub fn apply(cmd: &mut Command, env: &[(String, String)]) {
+    for (k, v) in env {
+        if v.is_empty() {
+            cmd.env_remove(k);
+        } else {
+            cmd.env(k, v);
+        }
+    }
+}
+
 /// The sign-in link and a device code (Codex), when a line of the login's output has one.
 pub fn parse_prompt(line: &str) -> (Option<String>, Option<String>) {
     let line = &plain(line);
@@ -93,26 +126,79 @@ pub fn parse_status(tool: Tool, out: &str) -> (bool, String) {
 /// A sign-in's stdin, where Claude Code's waits for its code.
 type CodeIn = Option<Arc<tokio::sync::Mutex<ChildStdin>>>;
 
+/// One sign-in waiting for the person: which one (`run`), its stdin, and how to stop it.
+struct Waiting {
+    run: u64,
+    stdin: CodeIn,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
 /// Sign-ins waiting for the person, by account.
-fn waiting() -> &'static Mutex<HashMap<Uuid, CodeIn>> {
-    static W: OnceLock<Mutex<HashMap<Uuid, CodeIn>>> = OnceLock::new();
+fn waiting() -> &'static Mutex<HashMap<Uuid, Waiting>> {
+    static W: OnceLock<Mutex<HashMap<Uuid, Waiting>>> = OnceLock::new();
     W.get_or_init(Default::default)
 }
 
-fn tool_command(tool: Tool, folder: &Path) -> Option<Command> {
-    let bin = super::find(tool)?;
-    let mut c = Command::new(bin);
-    guard::scrub(&mut c);
-    for (k, v) in env_for(tool, folder) {
-        c.env(k, v);
+/// A new sign-in for `account`: one already waiting is told to stop (it then reports nothing). Returns its
+/// number and what tells it to stop.
+fn begin(account: Uuid) -> (u64, tokio::sync::oneshot::Receiver<()>) {
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let run = RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let old = waiting().lock().unwrap().insert(account, Waiting { run, stdin: None, stop: Some(tx) });
+    if let Some(stop) = old.and_then(|o| o.stop) {
+        let _ = stop.send(());
     }
+    (run, rx)
+}
+
+/// The sign-in `run` ended. True when it was still the one waiting (so its end is news).
+fn end(account: Uuid, run: u64) -> bool {
+    let mut w = waiting().lock().unwrap();
+    if w.get(&account).is_some_and(|x| x.run == run) {
+        w.remove(&account);
+        true
+    } else {
+        false
+    }
+}
+
+/// Stops the sign-in waiting for `account`, if any.
+fn stop(account: Uuid) {
+    if let Some(stop) = waiting().lock().unwrap().remove(&account).and_then(|w| w.stop) {
+        let _ = stop.send(());
+    }
+}
+
+fn tool_command(tool: Tool, folder: &Path) -> Option<Command> {
+    Some(guarded(&super::find(tool)?, tool, folder))
+}
+
+/// The tool's own sign-in commands, under the same guard as an agent on this account: they read the account's
+/// folder, where an agent on it may have written settings that make them run programs.
+fn guarded(bin: &Path, tool: Tool, folder: &Path) -> Command {
+    // `<home>/accounts/<id>`: the guard takes the home from a folder inside it.
+    let home = folder.parent().and_then(Path::parent).unwrap_or(folder);
+    let mut c = guard::command(bin, &home.join("workspaces"), None, Some(folder));
+    apply(&mut c, &account_env(tool, folder));
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    Some(c)
+    c
+}
+
+/// An account's folder is a real folder (or not made yet). Agents may write in their own, so one could have
+/// turned it into a link to somewhere else; then nothing of it is used.
+pub fn real_folder(folder: &Path) -> std::io::Result<()> {
+    match std::fs::symlink_metadata(folder) {
+        Ok(m) if !m.file_type().is_dir() => Err(std::io::Error::other("the account's folder was replaced; remove the account and sign in again")),
+        _ => Ok(()),
+    }
 }
 
 fn made(folder: &Path, tool: Tool) -> std::io::Result<()> {
     crate::os::make_private_dir(folder.parent().unwrap_or(folder))?;
+    real_folder(folder)?;
     crate::os::make_private_dir(folder)?;
+    real_folder(folder)?;
     std::fs::write(folder.join("tool"), tool.id())
 }
 
@@ -175,8 +261,11 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
             return;
         }
     };
+    let (run, stopped) = begin(account);
     let stdin = child.stdin.take().map(|s| Arc::new(tokio::sync::Mutex::new(s)));
-    waiting().lock().unwrap().insert(account, stdin);
+    if let Some(w) = waiting().lock().unwrap().get_mut(&account).filter(|w| w.run == run) {
+        w.stdin = stdin;
+    }
     // Both streams feed one channel: the tools print the link on either.
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
     if let Some(o) = child.stdout.take() {
@@ -217,12 +306,18 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
             }
         }
     };
-    let finished = tokio::time::timeout(LOGIN_WAIT, async {
-        watch.await;
-        child.wait().await
-    })
-    .await;
-    waiting().lock().unwrap().remove(&account);
+    let finished = tokio::select! {
+        f = tokio::time::timeout(LOGIN_WAIT, async {
+            watch.await;
+            child.wait().await
+        }) => f,
+        // Another sign-in took over, or the account was signed out or removed: the process ends with it
+        // (`kill_on_drop`), and that one says how things stand.
+        _ = stopped => return,
+    };
+    if !end(account, run) {
+        return;
+    }
     let error = match finished {
         Err(_) => "The sign-in wasn't finished in 10 minutes. Press Sign in again.",
         Ok(_) => "The sign-in didn't finish. Press Sign in again.",
@@ -232,7 +327,7 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
 
 /// Hands Claude's code to its waiting sign-in. False when no sign-in waits for one.
 pub async fn give_code(account: Uuid, code: &str) -> bool {
-    let stdin = waiting().lock().unwrap().get(&account).cloned().flatten();
+    let stdin = waiting().lock().unwrap().get(&account).and_then(|w| w.stdin.clone());
     let Some(stdin) = stdin else { return false };
     let mut s = stdin.lock().await;
     let line = format!("{}\n", code.trim());
@@ -242,7 +337,7 @@ pub async fn give_code(account: Uuid, code: &str) -> bool {
 /// Signs the account out with the tool's own command; with `remove`, also deletes its folder.
 pub async fn logout(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, remove: bool) {
     let dir = folder(&home, account);
-    waiting().lock().unwrap().remove(&account);
+    stop(account);
     match tool {
         Tool::Gemini => {
             let _ = std::fs::remove_file(dir.join("api-key"));
@@ -284,6 +379,64 @@ mod tests {
     fn folders_are_under_home_accounts() {
         let id = Uuid::new_v4();
         assert_eq!(folder(Path::new("/h"), id), PathBuf::from(format!("/h/accounts/{id}")));
+    }
+
+    #[test]
+    fn a_folder_made_a_link_is_refused() {
+        let d = std::env::temp_dir().join(format!("scraptron-acc-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(d.join("real")).unwrap();
+        std::os::unix::fs::symlink(&d, d.join("link")).unwrap();
+        assert!(real_folder(&d.join("real")).is_ok());
+        assert!(real_folder(&d.join("missing")).is_ok(), "not made yet: fine");
+        assert!(real_folder(&d.join("link")).is_err());
+        assert!(made(&d.join("link"), Tool::Claude).is_err());
+        assert!(!d.join("tool").exists(), "nothing written through the link");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn sign_in_commands_run_under_the_guard() {
+        let c = guarded(Path::new("/bin/echo"), Tool::Claude, Path::new("/h/accounts/a"));
+        let c = c.as_std();
+        assert_eq!(c.get_program(), "/usr/bin/sandbox-exec");
+        let profile = c.get_args().nth(1).unwrap().to_string_lossy().into_owned();
+        assert!(profile.contains(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "{profile}");
+        assert!(profile.contains(r#"(deny file-read* file-write* file-link (literal "/h/token"))"#), "{profile}");
+    }
+
+    #[test]
+    fn a_new_sign_in_takes_over_from_the_one_waiting() {
+        let a = Uuid::new_v4();
+        let (first, mut told) = begin(a);
+        let (second, _keep) = begin(a);
+        assert!(told.try_recv().is_ok(), "the first is told to stop");
+        assert!(!end(a, first), "the first, ending, leaves the second's place alone");
+        assert!(waiting().lock().unwrap().contains_key(&a), "the second still waits");
+        assert!(end(a, second));
+        assert!(!waiting().lock().unwrap().contains_key(&a));
+        // Signing out stops one that waits (a Codex device sign-in has no input to close).
+        let (_, mut told) = begin(a);
+        stop(a);
+        assert!(told.try_recv().is_ok());
+        assert!(!waiting().lock().unwrap().contains_key(&a));
+    }
+
+    #[test]
+    fn the_machines_own_keys_never_reach_an_account() {
+        let env = account_env(Tool::Claude, Path::new("/h/accounts/a"));
+        for k in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"] {
+            assert!(env.contains(&(k.to_string(), String::new())), "{k}: {env:?}");
+        }
+        assert!(account_env(Tool::Codex, Path::new("/a")).contains(&("OPENAI_API_KEY".to_string(), String::new())));
+        assert!(account_env(Tool::Codex, Path::new("/a")).contains(&("CODEX_API_KEY".to_string(), String::new())));
+        assert!(account_env(Tool::Gemini, Path::new("/a")).contains(&("GOOGLE_API_KEY".to_string(), String::new())));
+        // An empty value takes the variable away.
+        let mut c = Command::new("x");
+        apply(&mut c, &[("ANTHROPIC_API_KEY".into(), String::new()), ("CLAUDE_CONFIG_DIR".into(), "/a".into())]);
+        let envs: Vec<_> = c.as_std().get_envs().map(|(k, v)| (k.to_owned(), v.map(|v| v.to_owned()))).collect();
+        assert!(envs.contains(&("ANTHROPIC_API_KEY".into(), None)), "{envs:?}");
+        assert!(envs.contains(&("CLAUDE_CONFIG_DIR".into(), Some("/a".into()))), "{envs:?}");
     }
 
     #[test]

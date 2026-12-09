@@ -160,7 +160,7 @@ impl Codex {
             .kill_on_drop(true);
         crate::os::own_group(&mut cmd);
         super::guard::scrub(&mut cmd);
-        cmd.envs(env.iter().map(|(k, v)| (k, v)));
+        super::accounts::apply(&mut cmd, env);
         for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
             cmd.env_remove(k);
         }

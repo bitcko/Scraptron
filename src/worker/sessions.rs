@@ -23,6 +23,9 @@ type Stdin = Arc<tokio::sync::Mutex<ChildStdin>>;
 /// headless run refuses what it would have to ask about. `rtk git` and `rtk gh` only run git and gh.
 const GIT_TOOLS: [&str; 4] = ["Bash(git:*)", "Bash(gh:*)", "Bash(rtk git:*)", "Bash(rtk gh:*)"];
 
+/// The extra account a run uses: its folder, and the environment that points the tool at it.
+type AccountRun = (Option<PathBuf>, Vec<(String, String)>);
+
 /// What a process was started with and can't change while it runs. When the next turn asks for
 /// something else (its limits or the server's token changed), it is started again.
 #[derive(Clone, PartialEq)]
@@ -155,14 +158,16 @@ pub(super) struct Sessions {
 
 impl Sessions {
     /// The folder of the extra account `agent` runs on, and what tells `tool` to use it. None: the usual login.
-    fn account(&self, tool: Tool, agent: &AgentSpec) -> (Option<PathBuf>, Vec<(String, String)>) {
+    /// Refused when the folder isn't a real folder any more (an agent may write in it).
+    fn account(&self, tool: Tool, agent: &AgentSpec) -> Result<AccountRun, String> {
         match agent.account {
             Some(a) => {
                 let dir = super::accounts::folder(self.root.parent().unwrap_or(&self.root), a);
-                let env = super::accounts::env_for(tool, &dir);
-                (Some(dir), env)
+                super::accounts::real_folder(&dir).map_err(|e| format!("Could not use the {} account: {e}.", tool.name()))?;
+                let env = super::accounts::account_env(tool, &dir);
+                Ok((Some(dir), env))
             }
-            None => (None, Vec::new()),
+            None => Ok((None, Vec::new())),
         }
     }
 
@@ -583,9 +588,9 @@ impl Sessions {
             }
         }
         loop {
-            let (account, env) = self.account(Tool::Claude, agent);
+            let (account, env) = self.account(Tool::Claude, agent)?;
             let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref());
-            cmd.envs(env);
+            super::accounts::apply(&mut cmd, &env);
             let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
             if !self.born(id, &child) {
                 return Err(String::new());
@@ -723,7 +728,7 @@ impl Sessions {
         });
         let skills = super::skills::session_dir(self.root.parent().unwrap_or(&self.root), id, &agent.skills).map_err(|e| format!("Could not set up the agent's skills: {e}"))?;
         let skills_root = skills.map(|d| d.join("skills"));
-        let (_, env) = self.account(Tool::Codex, agent);
+        let (_, env) = self.account(Tool::Codex, agent)?;
         let c = codex::Codex::start(bin, cwd, agent, resume.as_deref(), mcp, skills_root.as_deref(), &env, |child| self.born(id, child)).await?;
         let _ = tokio::fs::write(&thread_file, &c.thread_id).await;
         let codex::Codex { mut child, stdin, mut lines, thread_id, .. } = c;
@@ -786,9 +791,9 @@ impl Sessions {
         let policy = if agent.kind == "agent" { None } else { Some(write_gemini_policy(&self.root).map_err(|e| format!("Could not set up the {} tools: {e}", Tool::Gemini))?) };
         loop {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
-            let (account, account_env) = self.account(Tool::Gemini, agent);
+            let (account, account_env) = self.account(Tool::Gemini, agent)?;
             let mut cmd = guard::command(bin, &self.root, None, account.as_deref());
-            cmd.envs(account_env);
+            super::accounts::apply(&mut cmd, &account_env);
             let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
             if !self.born(id, &child) {
                 return Err(String::new());

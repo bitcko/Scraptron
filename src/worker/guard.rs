@@ -186,8 +186,15 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>) -> Str
         p.push_str(&format!("(allow file-read* (literal {}))\n", quote(&own)));
     }
     if let Some(a) = account {
-        let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
+        // The folder's own path, never where it points: the agent may write in it, so it could make it a link
+        // to anything. Only the folders above it (which the agent can't change) are resolved.
+        let a = match (a.parent(), a.file_name()) {
+            (Some(up), Some(leaf)) => up.canonicalize().unwrap_or_else(|_| up.to_path_buf()).join(leaf),
+            _ => a.to_path_buf(),
+        };
         p.push_str(&format!("(allow file-read* file-write* (subpath {}))\n", quote(&a)));
+        // And the folder itself stays: removed, a link could take its name.
+        p.push_str(&format!("(deny file-write-unlink (literal {}))\n", quote(&a)));
     }
     p
 }
@@ -208,9 +215,24 @@ mod tests {
     fn profile_denies_other_accounts() {
         let p = profile(&[PathBuf::from("/h")], None, Some(Path::new("/h/accounts/a")));
         assert!(p.contains(r#"(deny file-read* file-write* file-link (subpath "/h/accounts"))"#), "{p}");
-        assert!(p.trim_end().ends_with(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "its own account comes last: {p}");
+        assert!(p.contains(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "{p}");
+        assert!(p.trim_end().ends_with(r#"(deny file-write-unlink (literal "/h/accounts/a"))"#), "its own folder stays put, last: {p}");
         let p = profile(&[PathBuf::from("/h")], None, None);
         assert!(p.contains(r#"(subpath "/h/accounts")"#) && !p.contains("(allow file-read* file-write*"), "{p}");
+    }
+
+    #[test]
+    fn an_account_folder_made_a_link_opens_nothing_more() {
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(h.join("accounts")).unwrap();
+        let h = h.canonicalize().unwrap();
+        // An agent swapped its account folder for a link to the home folder.
+        std::os::unix::fs::symlink(&h, h.join("accounts/a")).unwrap();
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let allow = format!("(allow file-read* file-write* (subpath {}))", quote(&h.join("accounts/a")));
+        assert!(p.contains(&allow), "the link's own path, not where it points: {p}");
+        assert!(!p.contains(&format!("(allow file-read* file-write* (subpath {}))", quote(&h))), "{p}");
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]

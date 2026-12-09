@@ -876,6 +876,17 @@ pub async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid
     if w.is_local {
         return Err(AppError::bad("This machine's worker can't be removed."));
     }
+    // A project that runs on one of its accounts would lose it: before anything is cut off, say which.
+    let used: Option<(String, String)> = sqlx::query_as(
+        "SELECT a.label, string_agg(DISTINCT p.name, ', ' ORDER BY p.name) FROM project_accounts pa JOIN worker_accounts a ON a.id = pa.account_id
+         JOIN projects p ON p.id = pa.project_id WHERE a.worker_id = $1 GROUP BY a.label ORDER BY a.label LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
+    if let Some((label, projects)) = used {
+        return Err(AppError::Conflict(format!("{label} on {} is used by {projects}. Pick another account there first.", w.name)));
+    }
     cut_off(&s, id).await;
     sqlx::query("DELETE FROM workers WHERE id = $1").bind(id).execute(&s.db).await?;
     crate::activity::log(&s.db, crate::activity::Entry { kind: "worker.removed", message: format!("Worker {} removed", w.name), user_id: Some(actor.id), ..Default::default() }).await?;

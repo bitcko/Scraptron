@@ -139,6 +139,8 @@ pub async fn purge(s: &AppState, id: Uuid) -> Result<(), sqlx::Error> {
     let mut tx = s.db.begin().await?;
     for q in [
         "DELETE FROM sessions WHERE user_id = $1",
+        // Others' projects that picked one of their accounts go back to the default login.
+        "DELETE FROM project_accounts WHERE account_id IN (SELECT a.id FROM worker_accounts a JOIN workers w ON w.id = a.worker_id WHERE w.owner_id = $1 AND NOT w.is_local)",
         "DELETE FROM workers WHERE owner_id = $1 AND NOT is_local",
         "DELETE FROM teams WHERE owner_id = $1",
         "DELETE FROM plans WHERE user_id = $1",

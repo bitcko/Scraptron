@@ -5759,6 +5759,14 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
     assert_eq!(s, StatusCode::CREATED, "{p}");
     let (s, _) = public_call("POST", "/api/teams").as_user(&visitor).json(json!({"name": "Web"})).send(&app).await;
     assert_eq!(s, StatusCode::CREATED);
+    // Their machine, signed in to a second account that their project runs on.
+    let vid: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = 'visitor@example.com'").fetch_one(&db).await.unwrap();
+    let vw: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id) VALUES ('Visitor Mac', 'vh', $1) RETURNING id").bind(vid).fetch_one(&db).await.unwrap();
+    let va: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(vw).fetch_one(&db).await.unwrap();
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1::uuid, 'claude', $2)").bind(p["id"].as_str().unwrap()).bind(va).execute(&db).await.unwrap();
+    // And a project of someone else's that picked it (a workspace manager may).
+    let (_, op) = public_call("POST", "/api/projects").as_user(&owner).json(json!({"name": "Owner app"})).send(&app).await;
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1::uuid, 'codex', $2)").bind(op["id"].as_str().unwrap()).bind(va).execute(&db).await.unwrap();
 
     // Invites and reset links go by email.
     public_call("POST", "/api/users/invites").as_user(&owner).json(json!({"email": "bob@example.com"})).send(&app).await;
@@ -5791,6 +5799,8 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
     assert_eq!(projects, 0);
     let teams: i64 = sqlx::query_scalar("SELECT count(*) FROM teams WHERE name = 'Web'").fetch_one(&db).await.unwrap();
     assert_eq!(teams, 0);
+    let machines: i64 = sqlx::query_scalar("SELECT count(*) FROM workers WHERE name = 'Visitor Mac'").fetch_one(&db).await.unwrap();
+    assert_eq!(machines, 0, "their machine and its accounts go too; the other project is back on Default");
     assert!(mail().iter().any(|m| m.to == "visitor@example.com" && m.subject.contains("has ended")));
     assert_eq!(public_call("GET", "/api/projects").as_user(&owner).send(&app).await.0, StatusCode::OK, "the owner is untouched");
 }
@@ -7159,4 +7169,22 @@ async fn a_chat_keeps_to_its_projects_account(db: PgPool) {
     let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
     assert!(st.is_success(), "{st} {e}");
     assert_eq!(next_run(&mut rx).account, Some(acc));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_worker_whose_account_a_project_uses_is_kept(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let acc = w.ready_account(wid, "claude", "Work").await;
+    use_account(&w, w.project, "claude", acc).await;
+    let project: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1").bind(w.project).fetch_one(&w.db).await.unwrap();
+    let (st, e) = Call::new("DELETE", &format!("/api/workers/{wid}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], format!("Work on Mac is used by {project}. Pick another account there first."));
+    assert!(w.state.hub.is_online(wid), "nothing was cut off");
+    // Once the project picks Default, it goes.
+    sqlx::query("DELETE FROM project_accounts").execute(&w.db).await.unwrap();
+    assert_eq!(Call::new("DELETE", &format!("/api/workers/{wid}")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::NO_CONTENT);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM worker_accounts").fetch_one(&w.db).await.unwrap();
+    assert_eq!(left, 0);
 }

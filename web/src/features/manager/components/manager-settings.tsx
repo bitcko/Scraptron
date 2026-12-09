@@ -16,7 +16,7 @@ import { Dialog, DialogFooter } from '@/ui/organisms'
 
 const RUNS_ON: Record<LocalServer, string> = { '': 'runsOnAccount', ollama: 'runsOnOllama', lmstudio: 'runsOnLmstudio' }
 
-type Values = { display_name: string; model: string; custom_instructions: string; tool: ManagerTool; local: LocalServer }
+type Values = { display_name: string; model: string; custom_instructions: string; tool: ManagerTool; local: LocalServer; worker: string }
 
 type DialogProps = { open: boolean; onOpenChange: (o: boolean) => void }
 
@@ -41,13 +41,13 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
   const ws = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workers.list()), enabled: open })
   const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<Values>({
     mode: 'onTouched',
-    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '' },
+    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto' },
   })
   // Until the saved settings are in the form, a change of tool is theirs arriving, not the person's.
   const loaded = useRef(false)
   useEffect(() => {
     if (q.data && open) {
-      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local })
+      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local, worker: q.data.worker })
       loaded.current = true
     }
     if (!open) loaded.current = false
@@ -65,6 +65,9 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
     if (v.local && (!tool || !TOOL_INFO[tool].localModels)) setValue('local', '')
   }, [v.tool, v.local, tool, setValue])
   const all = ws.data ?? []
+  // Its tools act as you, so only your own machines; a picked one that is gone still shows until you change it.
+  const own = all.filter((w) => w.own ?? w.mine ?? true)
+  const picked = v.worker && v.worker !== 'auto' && !own.some((w) => w.id === v.worker) ? v.worker : null
   const found = v.local ? localModels(all, v.local) : []
   const offered = !tool ? [] : v.local ? found.map((m) => m.name) : toolModels(all, tool)
   // The model comes from the picker, so it is registered here, with the check of where it runs.
@@ -75,7 +78,8 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
     },
   })
   const save = useAction(
-    async (vals: Values) => unwrap(await manager.updateSettings({ ...vals, display_name: vals.display_name.trim(), model: vals.model.trim() }, who)),
+    async ({ worker, ...vals }: Values) =>
+      unwrap(await manager.updateSettings({ ...vals, display_name: vals.display_name.trim(), model: vals.model.trim(), ...(who === 'manager' ? { worker } : {}) }, who)),
     () => t(`${who}.saved`),
   )
   const runsOn = q.data?.runs_on ?? ''
@@ -108,6 +112,17 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
               <Field label={t('name')} className="sm:col-span-2">
                 <Input placeholder={name.charAt(0).toUpperCase() + name.slice(1)} {...register('display_name')} />
               </Field>
+              {who === 'manager' ? (
+                <Field label={t('worker')} hint={t('workerHint')} className="sm:col-span-2">
+                  <Select {...register('worker')}>
+                    <option value="auto">{t('workerAuto')}</option>
+                    {own.map((w) => (<option key={w.id} value={w.id}>{w.online ? w.name : t('workerOffline', { name: w.name })}</option>))}
+                    {picked && <option value={picked}>{t('workerGone')}</option>}
+                  </Select>
+                </Field>
+              ) : (
+                <p className="text-[13px] text-muted sm:col-span-2">{t('projectWorker', { who: name })}</p>
+              )}
               <Field label={t('tool')} hint={t('toolHint', { who: name })} className="sm:col-span-2">
                 <Select {...register('tool')}>
                   {MANAGER_TOOLS.map((m) => (<option key={m} value={m}>{m === 'auto' ? t('toolAuto') : ts(m)}</option>))}

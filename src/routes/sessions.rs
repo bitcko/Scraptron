@@ -643,7 +643,7 @@ fn assistant_name(kind: &str) -> &'static str {
 /// Prefers the project's preferred worker, then this machine, then the least busy. The manager always
 /// runs on this machine (its tools talk to the local API), on its chosen tool, or (`provider` empty) the first
 /// one there of Claude Code, Codex and Gemini CLI.
-async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
+async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
     // A project that picked an account for this tool runs its agents' chats there, on that account, or not at all.
     let mut account = None;
     if let (Some(p), "agent") = (project_id, agent.kind.as_str()) {
@@ -655,7 +655,13 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
             account = Some(a.id);
         }
     }
-    let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted).await?;
+    // The worker the person picked for their manager (Automatic: none).
+    let prefer: Option<Uuid> = if agent.kind == "manager" {
+        sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten()
+    } else {
+        None
+    };
+    let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted, prefer).await?;
     picked.account = account;
     // The Product Owner and the Scrum Master work in a project too: once their tool is chosen, its account (if
     // the project picked one) decides where they run.
@@ -670,7 +676,17 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
     Ok(picked)
 }
 
-async fn choose_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
+/// `prefer` is the worker the person picked for their manager; for everyone else the project's worker is preferred.
+#[allow(clippy::too_many_arguments)]
+async fn choose_worker(
+    s: &AppState,
+    actor: &Actor,
+    agent: &AgentSpec,
+    provider: &str,
+    project_id: Option<Uuid>,
+    mut wanted: Option<Uuid>,
+    prefer: Option<Uuid>,
+) -> ApiResult<Picked> {
     let manager = agent.kind != "agent";
     let mut local_repo: Option<Vec<Uuid>> = None;
     // A project without git has its folder on one machine: it runs there or not at all.
@@ -722,7 +738,7 @@ async fn choose_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider:
                 (SELECT count(*) FROM sessions se WHERE se.worker_id = w.id AND se.user_id = $4 AND se.status IN ('starting', 'running')) AS mine,
                 (w.tools ->> $1) IS NOT NULL AS has_tool, w.tools,
                 ($6 = '' OR COALESCE(w.tools -> 'local', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('provider', $6::text, 'name', $7::text))) AS has_model,
-                COALESCE(w.id = (SELECT preferred_worker_id FROM projects WHERE id = $2), false) AS preferred,
+                COALESCE(w.id = COALESCE($8::uuid, (SELECT preferred_worker_id FROM projects WHERE id = $2)), false) AS preferred,
                 COALESCE(w.owner_id = $4, $5) AS owned,
                 sh.access, sh.providers, sh.project_ids, sh.max_sessions AS share_max, sh.max_permission_mode, sh.allow_git, sh.allow_mcp, sh.cap_turns, sh.cap_hours
          FROM workers w LEFT JOIN worker_shares sh ON sh.worker_id = w.id AND sh.user_id = $4
@@ -735,6 +751,7 @@ async fn choose_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider:
     .bind(actor.admin)
     .bind(&agent.local)
     .bind(&agent.model)
+    .bind(prefer)
     .fetch_all(&s.db)
     .await?;
     let cands: Vec<WorkerCandidate> = match &local_repo {
@@ -752,6 +769,12 @@ async fn choose_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider:
             Some(t) => format!("{} isn't installed {place}, so the {who} can't start. Install it, or pick another tool in the {who}'s settings.", t.name()),
             None => format!("The {who} needs Claude Code, Codex or Gemini CLI {place}. Install one of them (Claude Code is used first)."),
         };
+        // The worker picked for it (the manager's own choice; the Product Owner's and the Scrum Master's is their
+        // project's), when it is one of the person's own, online, and has the tool and model: preferred, not
+        // required, so otherwise it starts where it would anyway.
+        if let Some((c, t)) = cands.iter().filter(|c| c.preferred && c.owned && c.has_model).find_map(|c| fits(c).map(|t| (c, t))) {
+            return Ok(Picked { worker_id: c.id, limits: None, tool: Some(t), account: None });
+        }
         // On this Mac it runs on the local worker. A hosted server has none: it runs on one of the person's
         // own workers (never a shared one: its tools act as them), least busy first.
         if s.security.public.is_none() {
@@ -1265,7 +1288,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     if matches!(agent.kind.as_str(), "product_owner" | "scrum_master") && project_id.is_none() {
         return Err(AppError::bad("Start it from a project's page."));
     }
-    let picked = pick_worker(s, actor, &agent, &provider, project_id, c.worker).await?;
+    let picked = pick_worker(s, actor, agent_id, &agent, &provider, project_id, c.worker).await?;
     let worker_id = picked.worker_id;
     let provider = picked.tool.map(|t| t.id().to_string()).unwrap_or(provider);
     agent.provider = provider.clone();

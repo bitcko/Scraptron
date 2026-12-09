@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): the CEO Manager's worker; assistants prefer the project's
+
+Branch `feat/manager-worker`.
+- **Why:** the CEO wants to say which machine the manager runs on, and to keep a project's Product Owner and Scrum Master on that project's machine. Before, the manager took this Mac (or on a hosted server the least busy of the person's workers), and the PO and SM ignored the project's preferred worker.
+- **Preferred, not required** (the owner's choice): a picked worker is used when it is the person's own, online, and has the tool (and local model); otherwise the chat starts where it would have before. Nothing is refused because the picked machine is away.
+- **Server:** `migrations/0055_manager_worker.sql` (`agents.worker_id`, ON DELETE SET NULL). `routes/manager.rs`: settings carry `worker` (`auto` or an id); only the manager takes one (`own_worker`: the person's own machine, or on this Mac the owner-less local worker for an admin; anything else 404, a non-id 400); the PO and SM answer 400 with where to pick it instead. `runs_on` also looks at the picked worker. `routes/sessions.rs`: `pick_worker` reads the manager's `worker_id`, `choose_worker` takes it as `prefer` (else the project's `preferred_worker_id`, as before), and in the assistants' branch the preferred candidate goes first when it is owned, has the model and fits the tool. Project agents are unchanged (they already preferred the project's worker); project accounts stay strict.
+- **Web:** Manager settings has **Worker** (Automatic, your own machines, "(offline)", and a line for a picked machine that is no longer yours). PO and SM settings say they use the project's preferred worker. The project's worker hint names the PO and SM. Strings in `en.json` (`ManagerSettings.worker*`, `projectWorker`, `Projects.workerHint`).
+- **Docs:** README (Settings, Which worker runs a session), landing `guides/ceo-manager.md`, `get-started/second-machine.md`.
+- **Tests:** API `assistants_prefer_their_worker_and_fall_back` (Automatic, picked, fall back when the tool is missing or the worker is offline, the choice kept, someone else's 404, nonsense 400, PO/SM refuse a worker, PO on the project's worker); a quick mutation (preference off) makes it fail. Web: two tests in `assistant-settings.test.tsx`.
+- **Checked:** clippy, cargo build, `cargo test` (lib 149, api 143, worker 43; `messages_between_agents_survive_a_restart` fails now and then, here and on `main`), tsc, lint, vitest 253, vite build. Live on a throwaway server with two real extra workers (`scraptron worker`, token through the environment): a manager chat on the picked worker (Claude Code answered "ok" there); that worker stopped, the next chat ran on this Mac and the setting stayed; the PO ran on this Mac with no project worker, then on the project's worker once picked; the PO's settings refused a worker. Screenshot of the dialog (dark theme). Not checked: light theme, a hosted server, Codex or Gemini as the manager's tool on a picked worker.
+
 ## Latest (2026-12-09): deploy every worker binary at once
 
 Branch `feat/deploy-all-workers`.

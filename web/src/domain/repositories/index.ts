@@ -259,7 +259,7 @@ export interface ManagerRepository {
   productOwner(): Promise<Result<{ agent_id: string }>>
   /** Your own assistant's settings: the manager's unless another is named. */
   settings(who?: AssistantKind): Promise<Result<ManagerSettings>>
-  updateSettings(s: Partial<Pick<ManagerSettings, 'display_name' | 'model' | 'custom_instructions' | 'tool' | 'local'>>, who?: AssistantKind): Promise<Result<ManagerSettings>>
+  updateSettings(s: Partial<Pick<ManagerSettings, 'display_name' | 'model' | 'custom_instructions' | 'tool' | 'local' | 'worker'>>, who?: AssistantKind): Promise<Result<ManagerSettings>>
 }
 
 /** What agents remember between chats. */

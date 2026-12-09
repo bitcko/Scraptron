@@ -167,6 +167,9 @@ struct Settings {
     local: String,
     /// The tool its next chat starts on, from what is installed where it runs; empty when none is.
     runs_on: String,
+    /// The manager's: `auto`, or the id of the person's own worker its chats start on when it is online and has
+    /// the tool. The Product Owner and the Scrum Master prefer their project's worker instead: always `auto`.
+    worker: String,
 }
 
 #[derive(FromRow)]
@@ -177,13 +180,14 @@ struct SettingsRow {
     provider: String,
     auto_tool: bool,
     local_server: String,
+    worker_id: Option<Uuid>,
 }
 
 async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     let chosen = (!r.auto_tool).then(|| crate::tools::Tool::of(&r.provider));
-    let runs_on = runs_on(&s, &actor, chosen).await?.map(|t| t.id().to_string()).unwrap_or_default();
+    let runs_on = runs_on(&s, &actor, chosen, r.worker_id).await?.map(|t| t.id().to_string()).unwrap_or_default();
     Ok(Json(Settings {
         display_name: r.display_name,
         model: r.model,
@@ -191,15 +195,16 @@ async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Js
         tool: if r.auto_tool { "auto".into() } else { r.provider },
         local: r.local_server,
         runs_on,
+        worker: r.worker_id.map(|w| w.to_string()).unwrap_or_else(|| "auto".into()),
     }))
 }
 
 /// The tool the manager would start on now: `chosen` when a machine it runs on has it, or for `None` (Scraptron
 /// picks) the first of Claude Code, Codex and Gemini CLI there. This machine's worker, or on a hosted server the
-/// person's own workers.
-async fn runs_on(s: &AppState, actor: &Actor, chosen: Option<crate::tools::Tool>) -> Result<Option<crate::tools::Tool>, sqlx::Error> {
+/// person's own workers; and the worker picked for it.
+async fn runs_on(s: &AppState, actor: &Actor, chosen: Option<crate::tools::Tool>, worker: Option<Uuid>) -> Result<Option<crate::tools::Tool>, sqlx::Error> {
     let tools: Vec<Value> = if s.security.public.is_none() {
-        sqlx::query_scalar("SELECT tools FROM workers WHERE is_local").fetch_all(&s.db).await?
+        sqlx::query_scalar("SELECT tools FROM workers WHERE is_local OR id = $1").bind(worker).fetch_all(&s.db).await?
     } else {
         sqlx::query_scalar("SELECT tools FROM workers WHERE owner_id = $1").bind(actor.id).fetch_all(&s.db).await?
     };
@@ -220,11 +225,13 @@ struct SettingsBody {
     tool: Option<String>,
     /// `ollama`, `lmstudio`, or empty for the tool's own account.
     local: Option<String>,
+    /// The manager's: `auto`, or one of the person's own workers.
+    worker: Option<String>,
 }
 
 async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     let display_name = match &b.display_name {
         Some(n) => crate::validate::text("Name", n, 40)?.trim().to_string(),
         None => r.display_name,
@@ -268,8 +275,16 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
             return Err(AppError::bad(format!("Pick the local model the {} runs on.", who.name())));
         }
     }
+    let worker = match b.worker.as_deref() {
+        None => r.worker_id,
+        Some("auto") => None,
+        Some(_) if !matches!(who, Assistant::Manager) => {
+            return Err(AppError::bad(format!("The {} prefers its project's worker. Pick it on the project (Edit → Preferred worker).", who.name())));
+        }
+        Some(w) => Some(own_worker(&s, &actor, w).await?),
+    };
     sqlx::query(
-        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, updated_at = now() WHERE id = $1",
+        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, worker_id = $8, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(display_name)
@@ -278,9 +293,27 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
     .bind(&provider)
     .bind(&model)
     .bind(&local)
+    .bind(worker)
     .execute(&s.db)
     .await?;
     get_settings(s, actor, who).await
+}
+
+/// One of the person's own workers, by id: the manager's tools act as them, so never someone else's (not even an
+/// admin's pick of another person's machine, nor a shared one).
+async fn own_worker(s: &AppState, actor: &Actor, id: &str) -> ApiResult<Uuid> {
+    let id = Uuid::parse_str(id).map_err(|_| AppError::bad("Pick one of your workers, or Automatic."))?;
+    let owner: Option<Option<Uuid>> = sqlx::query_scalar("SELECT owner_id FROM workers WHERE id = $1").bind(id).fetch_optional(&s.db).await?;
+    // On this Mac the local worker has no owner: it is the owner's, like everything here.
+    let yours = match owner {
+        Some(Some(o)) => o == actor.id,
+        Some(None) => s.security.public.is_none() && actor.admin,
+        None => false,
+    };
+    if !yours {
+        return Err(AppError::not_found("Worker"));
+    }
+    Ok(id)
 }
 
 /// Your own manager conversations.

@@ -5363,6 +5363,73 @@ async fn the_product_owner_and_scrum_master_have_settings_of_their_own(db: PgPoo
     assert_eq!((st["tool"].as_str(), st["model"].as_str()), (Some("auto"), Some("")));
 }
 
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn assistants_prefer_their_worker_and_fall_back(db: PgPool) {
+    let w = world(db).await;
+    let (mac, _mac_rx) = w.worker("Mac", w.owner, 4).await;
+    sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(mac).execute(&w.db).await.unwrap();
+    let (studio, studio_rx) = w.worker("Studio", w.owner, 4).await;
+    let worker_of = |v: &Value| Uuid::parse_str(v["worker_id"].as_str().unwrap()).unwrap();
+
+    // Automatic: on this Mac, the local worker.
+    let (_, st) = Call::new("GET", "/api/manager/settings").send(&w.app).await;
+    assert_eq!(st["worker"], "auto", "{st}");
+    let (s, chat) = Call::new("POST", "/api/manager/chat").json(json!({"prompt": "Plan"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{chat}");
+    assert_eq!(worker_of(&chat), mac);
+
+    // The CEO picks Studio: new manager chats start there.
+    let (s, st) = Call::new("PUT", "/api/manager/settings").json(json!({"worker": studio.to_string()})).send(&w.app).await;
+    assert_eq!((s, st["worker"].as_str()), (StatusCode::OK, Some(studio.to_string().as_str())), "{st}");
+    let (_, chat) = Call::new("POST", "/api/manager/chat").json(json!({"prompt": "Plan"})).send(&w.app).await;
+    assert_eq!(worker_of(&chat), studio, "{chat}");
+
+    // Preferred, not required: Studio without the manager's tool, then offline, and it starts on the Mac.
+    Call::new("PUT", "/api/manager/settings").json(json!({"tool": "codex"})).send(&w.app).await;
+    sqlx::query("UPDATE workers SET tools = '{\"claude\":\"2\",\"git\":\"2\"}' WHERE id = $1").bind(studio).execute(&w.db).await.unwrap();
+    let (_, chat) = Call::new("POST", "/api/manager/chat").json(json!({"prompt": "Plan"})).send(&w.app).await;
+    assert_eq!(worker_of(&chat), mac, "{chat}");
+    Call::new("PUT", "/api/manager/settings").json(json!({"tool": "auto"})).send(&w.app).await;
+    sqlx::query("UPDATE workers SET tools = '{\"claude\":\"2\",\"codex\":\"1\",\"git\":\"2\"}' WHERE id = $1").bind(studio).execute(&w.db).await.unwrap();
+    drop(studio_rx);
+    let (tx, _gone) = tokio::sync::mpsc::unbounded_channel();
+    let conn = w.state.hub.connect(studio, tx);
+    w.state.hub.disconnect(studio, conn);
+    assert!(!w.state.hub.is_online(studio));
+    let (s, chat) = Call::new("POST", "/api/manager/chat").json(json!({"prompt": "Plan"})).send(&w.app).await;
+    assert_eq!((s, worker_of(&chat)), (StatusCode::OK, mac), "{chat}");
+    let (_, st) = Call::new("GET", "/api/manager/settings").send(&w.app).await;
+    assert_eq!(st["worker"], studio.to_string(), "the choice stays while Studio is away");
+
+    // Only the person's own workers: someone else's is not found, nonsense is refused; Automatic clears it.
+    let (fran, _) = w.person("fran@example.com", "member").await;
+    let (theirs, _theirs_rx) = w.worker("Theirs", fran, 4).await;
+    let (s, e) = Call::new("PUT", "/api/manager/settings").json(json!({"worker": theirs.to_string()})).send(&w.app).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{e}");
+    let (s, e) = Call::new("PUT", "/api/manager/settings").json(json!({"worker": "studio"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, st) = Call::new("PUT", "/api/manager/settings").json(json!({"worker": "auto"})).send(&w.app).await;
+    assert_eq!((s, st["worker"].as_str()), (StatusCode::OK, Some("auto")), "{st}");
+
+    // The Product Owner and the Scrum Master prefer their project's worker, which the project picks.
+    let mut studio_rx = w.online(studio);
+    for path in ["/api/product-owner/settings", "/api/scrum-master/settings"] {
+        let (s, e) = Call::new("PUT", path).json(json!({"worker": studio.to_string()})).send(&w.app).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert!(e["error"].as_str().unwrap().contains("project's worker"), "{e}");
+    }
+    let (_, v) = by(&w.cookie, "GET", "/api/product-owner").send(&w.app).await;
+    let po = Uuid::parse_str(v["agent_id"].as_str().unwrap()).unwrap();
+    let (s, chat) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "Stories"})).send(&w.app).await;
+    assert!(s.is_success(), "{chat}");
+    assert_eq!(worker_of(&chat), mac, "no worker picked for the project: as before");
+    let (s, p) = Call::new("PATCH", &format!("/api/projects/{}", w.project)).json(json!({"preferred_worker_id": studio})).send(&w.app).await;
+    assert!(s.is_success(), "{p}");
+    let (_, chat) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "More stories"})).send(&w.app).await;
+    assert_eq!(worker_of(&chat), studio, "{chat}");
+    while studio_rx.try_recv().is_ok() {}
+}
+
 /// A WAV header and a little silence: what the browser records, as far as the server looks.
 fn wav() -> Vec<u8> {
     let mut v = b"RIFF\0\0\0\0WAVEfmt ".to_vec();

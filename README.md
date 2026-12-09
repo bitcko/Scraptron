@@ -88,10 +88,11 @@ What changed for people on the way: those you share a worker with have no git th
 
 **What it runs on:** always Claude Code (Scraptron serves its planning tools to Claude Code). The agents it directs can run on Claude Code or Codex.
 
-**Settings** (button on the CEO Manager page): its name, the **Tool** it runs on, its **Model**, and your own instructions, added to its built-in ones in every new chat.
+**Settings** (button on the CEO Manager page): its name, the **Worker** and **Tool** it runs on, its **Model**, and your own instructions, added to its built-in ones in every new chat.
+- **Worker:** *Automatic* (the default) is this Mac, or on a hosted server the least busy of your own workers. Or pick one of your own machines: new manager chats start there when it is online and has the tool, and otherwise where Automatic would start them. Someone else's or a shared machine can't be picked, since the manager acts as you.
 - **Tool:** *Automatic* (the default) uses Claude Code when the machine has it, then Codex, then Gemini CLI. Or pick one; the dialog says which tool new chats start on, or that the chosen one isn't installed. On every tool the manager has Scraptron's tools only: no files, no shell, none of your own MCP servers or the tool's own extras. A chat keeps the tool it started on.
 - **Model:** a list of the models the tool offers on your machines (Codex and Gemini CLI are asked; Claude Code's are `fable`, `opus`, `sonnet`, `haiku`), **Other model…** to type one, or empty for the tool's default. On Claude Code or Codex, **Model runs on** can be Ollama or LM Studio on the worker, with the local models it has.
-- The Product Owner and Scrum Master have the same settings of their own: **Settings** on their cards on a project's page.
+- The Product Owner and Scrum Master have the same settings of their own (no worker): **Settings** on their cards on a project's page. On each project they start on the project's **preferred worker** when it is yours, online and has the tool, and otherwise where they did before.
 
 The model fields of agents work the same way: a list for the agent's tool (or its local model server), plus **Other model…**. Everyone has their own manager: its settings, chats and notes are yours alone, and nobody else (admins included) sees or changes them. The same dialog shows what the manager remembers about you.
 
@@ -223,7 +224,7 @@ Every machine that runs agents is a **worker**. This Mac's worker starts with `s
 - It must be online and have the agent's tool (Claude Code or Codex).
 - It must have room: fewer running sessions than its **sessions at once**.
 - Among those, the project's **preferred worker** (Projects → Edit) comes first, then this Mac, then the least busy.
-- The CEO Manager always runs on this Mac, since its tools talk to the local API.
+- The CEO Manager runs on this Mac, or on the worker picked in its settings when that one is online and has the tool. The Product Owner and the Scrum Master prefer the project's preferred worker (one of your own).
 - The chat footer shows where a session runs.
 
 **Tokens:**

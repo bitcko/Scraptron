@@ -31,4 +31,6 @@ When a task's agent finishes, the task moves to **Review** and the manager is to
 
 ## Settings
 
-**Settings** on the CEO Manager page: its name, the tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI), its model, and your own instructions, added to its built-in ones in every new chat.
+**Settings** on the CEO Manager page: its name, the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI), its model, and your own instructions, added to its built-in ones in every new chat.
+
+**Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would (your least busy machine), so the manager is never stuck. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.

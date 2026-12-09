@@ -649,6 +649,8 @@ export const ManagerSettingsSchema = z.object({
   local: z.enum(['', 'ollama', 'lmstudio']).catch(''),
   /** The tool new chats start on; empty when none is installed where it runs. */
   runs_on: z.union([z.enum(PROVIDERS), z.literal('')]).catch(''),
+  /** The manager's: `auto`, or the id of your own worker its new chats start on when it can. */
+  worker: z.string().default('auto'),
 })
 export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
 

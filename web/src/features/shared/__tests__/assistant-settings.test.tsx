@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createContainer } from '@/composition/container'
 import { LocalDb, type LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
 import type { Project } from '@/domain/models'
+import { ManagerSettingsDialog } from '@/features/manager/components/manager-settings'
 import { ProductOwnerCard } from '@/features/product-owner/product-owner-card'
 import { ScrumCard } from '@/features/scrum/scrum-card'
 import { renderApp } from '@/test/render-app'
@@ -56,5 +57,38 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
       const sm = await r.container.manager.settings('scrum_master')
       expect(sm.ok && sm.value).toMatchObject({ tool: 'gemini', runs_on: 'gemini' })
     })
+  })
+
+  it("picks the manager's worker from your own machines, and leaves the Product Owner on the project's", async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<ManagerSettingsDialog open onOpenChange={() => {}} />)
+    const ws = r.container.workers as unknown as LocalWorkerRepository
+    const mac = ws.workers[0]!
+    const worker = await screen.findByLabelText('Worker')
+    expect(worker).toHaveTextContent('Automatic')
+    await choose(user, worker, mac.online ? mac.name : `${mac.name} (offline)`)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () => {
+      const m = await r.container.manager.settings()
+      expect(m.ok && m.value.worker).toBe(mac.id)
+    })
+    await choose(user, screen.getByLabelText('Worker'), 'Automatic')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () => {
+      const m = await r.container.manager.settings()
+      expect(m.ok && m.value.worker).toBe('auto')
+    })
+    // Another assistant can't be given one: it follows its project.
+    const po = await r.container.manager.updateSettings({ worker: mac.id }, 'product_owner')
+    expect(po.ok).toBe(false)
+  })
+
+  it("tells the Product Owner's settings where it runs instead of offering a worker", async () => {
+    const { db, project: p } = await project()
+    const user = userEvent.setup()
+    renderApp(<ProductOwnerCard project={p} canEdit />, { db })
+    await user.click(await screen.findByRole('button', { name: 'Product Owner settings' }))
+    expect(await screen.findByText(/starts on the project's preferred worker/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Worker')).not.toBeInTheDocument()
   })
 })

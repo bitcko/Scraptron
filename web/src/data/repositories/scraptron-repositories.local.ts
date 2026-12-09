@@ -1051,9 +1051,9 @@ export class LocalManagerRepository implements ManagerRepository {
   }
   /** Each assistant's settings, as the server keeps them. */
   settings_: Record<AssistantKind, ManagerSettings> = {
-    manager: { display_name: 'Manager', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude' },
-    product_owner: { display_name: 'Product Owner', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude' },
-    scrum_master: { display_name: 'Scrum Master', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude' },
+    manager: { display_name: 'Manager', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto' },
+    product_owner: { display_name: 'Product Owner', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto' },
+    scrum_master: { display_name: 'Scrum Master', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto' },
   }
   settings = async (who: AssistantKind = 'manager'): Promise<Result<ManagerSettings>> => ok(this.settings_[who])
   /** The server's rules: a model belongs to one tool, and only Claude Code and Codex run on local models. */
@@ -1066,6 +1066,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (next.tool === 'auto' && (next.model || next.local)) return invalid(`Pick the ${name}'s tool first: a model belongs to one tool.`)
     if (next.local && next.tool !== 'auto' && !TOOL_INFO[next.tool].localModels) return invalid("Gemini CLI can't run on a local model. Pick Claude Code or Codex for that.")
     if (next.local && !next.model) return invalid(`Pick the local model the ${name} runs on.`)
+    if (who !== 'manager' && next.worker !== 'auto') return invalid(`The ${name} prefers its project's worker. Pick it on the project (Edit → Preferred worker).`)
     this.settings_[who] = { ...next, runs_on: next.tool === 'auto' ? 'claude' : next.tool }
     return ok(this.settings_[who])
   }

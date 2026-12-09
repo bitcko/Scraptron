@@ -33,7 +33,8 @@ In a few seconds the machine shows **Online**. If it lacks a tool, its card show
 ## Which machine runs a chat
 
 - It must be online, have the agent's tool, and have room (fewer running chats than its limit).
-- The project's **preferred worker** comes first, then the server's own machine, then the least busy.
+- The project's **preferred worker** comes first, then the server's own machine, then the least busy. The project's Product Owner and Scrum Master prefer it too, when it is one of your own machines.
+- The CEO Manager starts on the worker picked in its settings (**Worker**) when that one is online and has the tool; on **Automatic**, or when it can't, on your least busy machine.
 - The chat's footer says where it runs.
 
 ## Sharing a machine

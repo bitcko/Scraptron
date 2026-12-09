@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useRepositories } from '@/composition/repositories'
 import type { Agent } from '@/domain/models'
@@ -43,14 +43,21 @@ export function useCompanion() {
   const live = useAgentStatuses()
   const boss = useQuery({ queryKey: ['manager'], queryFn: async () => unwrap(await manager.info()) })
   const bossId = boss.data?.agent_id ?? null
-  // The manager isn't in the agents list: it comes on its own (the office asks for the same).
-  const bossAgent = useQuery({ queryKey: ['agents', bossId], queryFn: async () => unwrap(await agents.get(bossId!)), enabled: !!bossId })
   const [pinned, setPinned] = useState<string | null>(() => read(PIN_KEY))
   const [hidden, setHidden] = useState(() => read(HIDE_KEY) === '1')
 
-  const known = (id: string): Agent | undefined => catalog.agents.find((a) => a.id === id) ?? (id === bossId ? bossAgent.data : undefined)
+  // The CEO Manager, the Product Owner and the Scrum Master aren't in the agents list, yet they work and chat
+  // like the others: each one that shows up here is asked for on its own (the office asks for the manager the same way).
+  const listed = (id: string) => catalog.agents.find((a) => a.id === id)
+  const extraIds = catalog.loading ? [] : [...new Set([bossId, pinned, ...live.statuses.keys()])].filter((id): id is string => !!id && !listed(id))
+  const extras = useQueries({
+    queries: extraIds.map((id) => ({ queryKey: ['agents', id], queryFn: async () => unwrap(await agents.get(id)), retry: false })),
+  })
+  const extra = (id: string) => extras[extraIds.indexOf(id)]
+  const known = (id: string): Agent | undefined => listed(id) ?? extra(id)?.data
+
   // A picked agent that is gone (removed, or no longer shared) is let go.
-  const pin = pinned && (catalog.loading || known(pinned)) ? pinned : null
+  const pin = pinned && (catalog.loading || known(pinned) || extra(pinned)?.isPending) ? pinned : null
   const followed = pin ?? liveAgentId(live.statuses, bossId)
   const agent = followed ? (known(followed) ?? null) : null
   const status = agentStatusOf(live.statuses, followed ?? '')

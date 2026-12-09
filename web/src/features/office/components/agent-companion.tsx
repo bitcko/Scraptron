@@ -56,6 +56,8 @@ export function AgentCompanion() {
       gone = true
       scene.current?.dispose()
       scene.current = null
+      // A new scene comes next time: it gets its look and mood once it says it is on.
+      setThree('loading')
     }
   }, [shown])
   /* oxlint-enable react/set-state-in-effect */

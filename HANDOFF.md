@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): the office says Working, Active and Inactive like the Agents page
+
+Branch `fix/office-status-match`.
+- **Why:** in the live run the office's **Find an agent** said Sami was "Resting" while the Agents page said he was Active (a chat open and waiting). The office only knew running chats (`sessions?active=true`), the Agents page uses every chat (`domain/services/agent-status.ts`).
+- **Change:** `features/office/components/agent-search.tsx` takes `stateOf` and shows the shared state with its dot and the `AgentState` words; `office-screen.tsx` gives it `useAgentStatuses()` (the manager's sentinel id maps to its real agent). `Office.atWork` / `Office.resting` are gone. Robots still go to the lounge when they aren't working: the scene is unchanged.
+- **Checked:** `office-screen.test.tsx` (an idle chat shows Active, a running one Working, none Inactive); web `tsc`, oxlint, vitest 54 files / 241 tests, `vite build`.
+
 ## Latest (2026-12-09): the floating agent follows the Product Owner and Scrum Master too
 
 Branch `fix/companion-special-agents`. Found in a live end-to-end run on app.scraptron.com (project Scraptron E2E Demo, folder `~/Documents/projects/scraptron-e2e-demo`).

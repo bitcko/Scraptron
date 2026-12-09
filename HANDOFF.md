@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): crawl and index audit of scraptron.com; README links the site
+
+Branch `docs/readme-site-link`.
+- **Why:** the owner asked for an audit of anything that could keep Google from crawling or indexing scraptron.com, and for the GitHub README to tie the repository to the domain.
+- **Found (live, 2026-12-09):** `robots.txt` (`landing/app/robots.ts`) allows `/`, disallows only `/api/`, and names `https://scraptron.com/sitemap.xml`. `sitemap.xml` (`landing/app/sitemap.ts`, from `PUBLIC_PAGES` in `landing/lib/seo.ts`) lists all 18 public pages (home, how it works, security, install, self-hosted, enterprise, docs and its 10 pages, contact), each 200. Every page has its own `<title>`, description, absolute canonical and Open Graph/Twitter card (`metadataFor`, `landing/lib/meta.ts`); no `noindex` or `X-Robots-Tag` anywhere but the 404 (`landing/app/not-found.tsx`, on purpose). Pages are server-rendered per request, so the first HTML has the `h1` and the copy. `http://`, `www.` and trailing-slash addresses redirect to the canonical one. The repository's GitHub homepage is already `https://scraptron.com`.
+- **Change:** the top of `README.md` links scraptron.com and its main pages, with a line saying what Scraptron is ("open-source, self-hosted … AI coding agents").
+- **Left as is:** `http://www.scraptron.com` takes two hops (Caddy's HTTPS redirect, then `www.` → apex); fixing it means editing the Caddyfile on the landing server, since `deploy/terraform/landing.tf` ignores changes to its user data (`landing-data.sh.tftpl`). Google follows both hops. The home page's canonical is `https://scraptron.com` and the sitemap's `https://scraptron.com/`, which are the same URL. The repository has no GitHub topics.
+
 ## Latest (2026-12-09): the office laid out like a studio app
 
 Branch `feat/office-studio-toolbar`.

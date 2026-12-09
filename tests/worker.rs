@@ -17,6 +17,14 @@ use uuid::Uuid;
 /// start (its process id and arguments) in `starts`.
 const FAKE: &str = r#"#!/bin/sh
 [ "$1" = "--version" ] && { echo "asked $DATABASE_URL" >> "$SCRAPTRON_FAKE_DIR/versions"; echo "fake 1.0"; exit 0; }
+# Accounts: a login in $CLAUDE_CONFIG_DIR that waits for a code, like the real one.
+if [ "$1" = "auth" ]; then
+  case "$2" in
+    login) echo "If the browser didn't open, visit: https://claude.com/cai/oauth/authorize?state=fake"; printf 'Paste code here if prompted > '; read code; [ -n "$code" ] && echo "$code" > "$CLAUDE_CONFIG_DIR/signed-in"; exit 0 ;;
+    status) if [ -f "$CLAUDE_CONFIG_DIR/signed-in" ]; then echo '{"loggedIn": true, "email": "work@example.com"}'; else echo '{"loggedIn": false}'; fi; exit 0 ;;
+    logout) rm -f "$CLAUDE_CONFIG_DIR/signed-in"; exit 0 ;;
+  esac
+fi
 printf '%s %s\n' "$$" "$(printf '%s ' "$@" | tr '\n' ' ')" >> "$SCRAPTRON_FAKE_DIR/starts"
 id=""; resume=""; prev=""
 for a in "$@"; do case "$prev" in --session-id) id="$a" ;; --resume) id="$a"; resume=1 ;; esac; prev="$a"; done
@@ -87,6 +95,7 @@ PY
     *SKETCH*) echo sketch > sketch.txt; say sketching; sleep 2; say sketched; done_ ;;
     *DRAW*) echo '<svg/>' > drawing.svg; rm -f brief.md; say drew; done_ ;;
     *FOREVER*) say started; sleep 600 & wait ;;
+    *WHICHACCOUNT*) say "account=${CLAUDE_CONFIG_DIR:-default}"; done_ ;;
     *LOCALENV*) say "base=${ANTHROPIC_BASE_URL%%:*} model=$ANTHROPIC_SMALL_FAST_MODEL key=$ANTHROPIC_AUTH_TOKEN"; done_ ;;
     *) say ok; done_ ;;
   esac
@@ -1152,4 +1161,44 @@ async fn attached_files_reach_the_chats_folder_out_of_git(db: PgPool) {
     assert_eq!(starts(chat).len(), 1, "the same process");
     // Nothing for git to commit, merge or show as a change.
     assert_eq!(git(&wt, &["status", "--porcelain"]), "");
+}
+
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn an_account_signs_in_through_the_app(db: PgPool) {
+    let o = Office::new(db).await;
+    let acc: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label) VALUES ($1, 'claude', 'Work') RETURNING id").bind(o.worker).fetch_one(&o.db).await.unwrap();
+    o.state.hub.account_prompts.lock().unwrap().insert(acc, Default::default());
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountLogin { account: acc, tool: "claude".into(), api_key: None });
+    o.until("link", 10, || async { o.state.hub.account_prompts.lock().unwrap().get(&acc).is_some_and(|p| p.url.starts_with("https://claude.com/")) }).await;
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountCode { account: acc, code: scraptron::protocol::Secret("the-code".into()) });
+    o.until("ready", 10, || async {
+        let r: (String, String) = sqlx::query_as("SELECT status, email FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&o.db).await.unwrap();
+        r == ("ready".into(), "work@example.com".into())
+    })
+    .await;
+    let home = o.root.parent().unwrap().to_path_buf();
+    let dir = scraptron::worker::accounts::folder(&home, acc);
+    assert_eq!(std::fs::read_to_string(dir.join("signed-in")).unwrap().trim(), "the-code");
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountLogout { account: acc, tool: "claude".into(), remove: true });
+    sqlx::query("UPDATE worker_accounts SET status = 'removing' WHERE id = $1").bind(acc).execute(&o.db).await.unwrap();
+    o.until("removed", 10, || async { !dir.exists() }).await;
+}
+
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_project_on_an_account_runs_its_agents_there(db: PgPool) {
+    let o = Office::new(db).await;
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    let acc: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(o.worker).fetch_one(&o.db).await.unwrap();
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1, 'claude', $2)").bind(o.project).bind(acc).execute(&o.db).await.unwrap();
+    // The old chat's history is in the default login: it is told to start anew, and a new chat runs on Work.
+    let refused = scraptron::routes::sessions::send_or_queue(&o.state, chat, "again", Some(o.owner)).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let chat = o.chat("WHICHACCOUNT").await;
+    o.becomes(chat, "idle").await;
+    let home = o.root.parent().unwrap().to_path_buf();
+    let dir = scraptron::worker::accounts::folder(&home, acc);
+    o.has_said(chat, &format!("account={}", dir.display())).await;
 }

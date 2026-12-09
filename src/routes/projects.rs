@@ -28,6 +28,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}/members/{user_id}", patch(set_member).delete(remove_member))
         .route("/{id}/invites", post(invite))
         .route("/{id}/link-repo", post(link_repo))
+        .merge(super::accounts::project_router())
 }
 
 /// The project as `actor` sees it (with their role), if they may see it at all.

@@ -325,13 +325,14 @@ async fn check(state: &AppState, req: &mut Request<Body>) -> Result<(), AppError
 /// What the local token may do. It lies in a file any program of this user can read, so it is for everyday
 /// work: not for who gets in (accounts, sign-in, invites, roles), on which machines, or the network.
 fn token_may(method: &Method, path: &str) -> bool {
-    if matches!(*method, Method::GET | Method::HEAD) {
-        return true;
-    }
     let parts: Vec<&str> = path.trim_start_matches("/api/").trim_end_matches('/').split('/').collect();
+    if matches!(*method, Method::GET | Method::HEAD) {
+        // A sign-in's link and device code would let whoever holds them sign the machine in to their own account.
+        return !matches!(parts[..], ["accounts", _, "prompt"]);
+    }
     !matches!(
         parts[..],
-        ["users" | "auth" | "invite" | "invites" | "network" | "workers" | "workspace" | "backups" | "access-tokens", ..] | ["projects", _, "invites" | "members" | "link-repo", ..] | ["teams", _, "people", ..]
+        ["users" | "auth" | "invite" | "invites" | "network" | "workers" | "workspace" | "backups" | "access-tokens" | "accounts", ..] | ["projects", _, "invites" | "members" | "link-repo" | "accounts", ..] | ["teams", _, "people", ..]
     )
 }
 

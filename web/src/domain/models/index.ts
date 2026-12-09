@@ -345,6 +345,8 @@ export const SessionSchema = z.object({
   task_title: z.string().nullish(),
   worker_id: z.string().nullable().default(null),
   worker_name: z.string().nullable().default(null),
+  /** The worker's extra account it runs on, by name (null: the tool's default login). */
+  account_label: z.string().nullish(),
   user_id: z.string().nullish(),
   user_name: z.string().nullish(),
   provider: z.string(),
@@ -835,3 +837,27 @@ export interface SkillInput {
 }
 
 export * from './people'
+
+/** Another login for a tool on one of your workers (a work and a personal Claude Code account, say). */
+export const WorkerAccountSchema = z.object({
+  id: z.string(),
+  worker_id: z.string(),
+  worker_name: z.string().default(''),
+  tool: z.enum(PROVIDERS).catch('claude'),
+  label: z.string(),
+  email: z.string().default(''),
+  status: z.enum(['signing_in', 'ready', 'signed_out', 'removing']).catch('signed_out'),
+})
+export type WorkerAccount = z.infer<typeof WorkerAccountSchema>
+
+/** What the person needs to finish a sign-in: the tool's page, and Codex's device code. */
+export const AccountPromptSchema = z.object({ url: z.string().default(''), code: z.string().default(''), error: z.string().default('') })
+export type AccountPrompt = z.infer<typeof AccountPromptSchema>
+
+/** The account a project's agents run on, per tool (null: the tool's usual login on any worker). */
+export const ProjectAccountsSchema = z.object({
+  claude: WorkerAccountSchema.nullable().default(null),
+  codex: WorkerAccountSchema.nullable().default(null),
+  gemini: WorkerAccountSchema.nullable().default(null),
+})
+export type ProjectAccounts = z.infer<typeof ProjectAccountsSchema>

@@ -463,6 +463,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
                 online: true,
             });
             tell_missing(s, worker_id, &missing).await?;
+            super::accounts::on_connect(s, worker_id).await?;
             // A different scraptron for its platform: tell it to update when idle (this Mac's own worker
             // always runs the server's binary, so it never needs to).
             if !binary_sha256.is_empty() {
@@ -626,6 +627,8 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
         }
         WorkerMsg::RepoInfo { request_id, info } => s.hub.deliver_repo(request_id, info),
         WorkerMsg::Dir { request_id, listing } => s.hub.deliver_dir(request_id, listing),
+        WorkerMsg::AccountPrompt { account, url, code } => super::accounts::on_prompt(s, worker_id, account, url, code).await?,
+        WorkerMsg::AccountStatus { account, ok, email, error, removed } => super::accounts::on_status(s, worker_id, account, ok, email, error, removed).await?,
         WorkerMsg::AgentFiles { request_id, found } => s.hub.deliver_agent_files(request_id, found),
         WorkerMsg::BranchDone { request_id, outcome } => s.hub.deliver_branch(request_id, outcome),
         WorkerMsg::Tools { tools } => {
@@ -872,6 +875,17 @@ pub async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid
     let w = owned_worker(&s, &actor, id).await?;
     if w.is_local {
         return Err(AppError::bad("This machine's worker can't be removed."));
+    }
+    // A project that runs on one of its accounts would lose it: before anything is cut off, say which.
+    let used: Option<(String, String)> = sqlx::query_as(
+        "SELECT a.label, string_agg(DISTINCT p.name, ', ' ORDER BY p.name) FROM project_accounts pa JOIN worker_accounts a ON a.id = pa.account_id
+         JOIN projects p ON p.id = pa.project_id WHERE a.worker_id = $1 GROUP BY a.label ORDER BY a.label LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&s.db)
+    .await?;
+    if let Some((label, projects)) = used {
+        return Err(AppError::Conflict(format!("{label} on {} is used by {projects}. Pick another account there first.", w.name)));
     }
     cut_off(&s, id).await;
     sqlx::query("DELETE FROM workers WHERE id = $1").bind(id).execute(&s.db).await?;

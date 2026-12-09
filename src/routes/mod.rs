@@ -5,6 +5,7 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 pub mod access_tokens;
+pub mod accounts;
 pub mod account;
 pub mod contact;
 mod demo_requests;
@@ -64,6 +65,7 @@ pub fn router() -> Router<AppState> {
         .merge(contact::router())
         .merge(demo_requests::router())
         .merge(access_tokens::router())
+        .merge(accounts::router())
         .merge(mcp_servers::router())
         .merge(mcp_http::router())
         .merge(skills::router())

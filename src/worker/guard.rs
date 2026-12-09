@@ -3,7 +3,7 @@
 //! Agents run as the same user as the worker, so file permissions can't; the system's sandbox can (macOS).
 //!
 //! Claude Code runs inside it. Codex can't: it puts its commands in a sandbox of its own, which doesn't
-//! work inside another one. Those commands have no network, so a token they read opens nothing.
+//! work inside another one. That sandbox is told the same secrets instead (`codex_args`).
 //! On Linux there is no such guard yet: run the worker as a user of its own.
 
 use std::path::{Path, PathBuf};
@@ -23,12 +23,12 @@ pub fn scrub(cmd: &mut Command) {
 }
 
 /// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
-/// its tools' configuration.
-pub fn command(bin: &Path, root: &Path, own: Option<&Path>) -> Command {
+/// its tools' configuration. `account`: the folder of the extra account it runs on, the only one it may use.
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>) -> Command {
     let mut cmd = match wanted() {
         Ok(()) => {
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&homes(root), own)).arg(bin);
+            c.arg("-p").arg(profile(&homes(root), own, account)).arg(bin);
             c
         }
         Err(why) => {
@@ -65,7 +65,7 @@ pub fn git() -> Command {
             all.sort();
             all.dedup();
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&all, None)).arg("/usr/bin/env").arg("git");
+            c.arg("-p").arg(profile(&all, None, None)).arg("/usr/bin/env").arg("git");
             c
         }
         _ => Command::new("git"),
@@ -102,18 +102,50 @@ fn homes(root: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// The secrets in a Scraptron folder that no agent reads: the server's files, other chats' tokens and
+/// configurations, and the tools' extra accounts.
+const SECRET_FILES: [&str; 5] = ["token", "secret.key", "setup-code", "worker.env", "access-token"];
+const SECRET_DIRS: [&str; 5] = ["mcp", "codex-threads", "agents", "postgres", "accounts"];
+
+/// Codex's sandbox, for the commands it runs (`sandbox`: `read-only` or `workspace-write`), with the same
+/// secrets closed: a permission profile on its command line. A thread started with its own `sandbox` would
+/// leave them out, so threads are started without one.
+pub fn codex_args(homes: &[PathBuf], sandbox: &str) -> Vec<String> {
+    let base = if sandbox == "workspace-write" { ":workspace" } else { ":read-only" };
+    let mut closed: Vec<PathBuf> = homes.iter().flat_map(|h| SECRET_FILES.iter().chain(SECRET_DIRS.iter()).map(move |f| h.join(f))).collect();
+    closed.extend(std::env::var_os("SCRAPTRON_GUARD_FILES").iter().flat_map(std::env::split_paths).filter(|f| f.is_absolute()));
+    let table = closed.iter().map(|p| format!("{}=\"none\"", serde_json::Value::from(p.to_string_lossy().into_owned()))).collect::<Vec<_>>().join(",");
+    vec![
+        "-c".into(),
+        "default_permissions=\"scraptron\"".into(),
+        "-c".into(),
+        format!("permissions.scraptron.extends=\"{base}\""),
+        "-c".into(),
+        format!("permissions.scraptron.filesystem={{{table}}}"),
+    ]
+}
+
+/// `codex_args` for this worker's own folders.
+pub fn codex_for_worker(sandbox: &str) -> Vec<String> {
+    let roots = ROOTS.lock().unwrap().clone();
+    let mut homes: Vec<PathBuf> = roots.iter().flat_map(|r| homes(r)).collect();
+    homes.sort();
+    homes.dedup();
+    codex_args(&homes, sandbox)
+}
+
 fn quote(p: &Path) -> String {
     format!("\"{}\"", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// The sandbox profile: everything is allowed but the secrets.
-fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
+fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>) -> String {
     let mut p = String::from("(version 1)\n(allow default)\n");
     // What is guarded goes by its path: the folders it lies in must keep their names.
     let mut pinned: Vec<PathBuf> = homes.to_vec();
     for h in homes {
         // `access-token`: the person's own token for their apps (`scraptron connect`), never an agent's.
-        for f in ["token", "secret.key", "setup-code", "worker.env", "access-token"] {
+        for f in SECRET_FILES {
             p.push_str(&format!("(deny file-read* file-write* file-link (literal {}))\n", quote(&h.join(f))));
         }
         // The worker's own program: changed, it would run outside, with the worker's token.
@@ -122,7 +154,8 @@ fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
         p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("skills"))));
         // The policy that holds an assistant on Gemini CLI to Scraptron's tools: Gemini reads it, no agent changes it.
         p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("policies"))));
-        for d in ["mcp", "codex-threads", "agents", "postgres"] {
+        // Extra tool accounts: each agent only its own (allowed last, below).
+        for d in SECRET_DIRS {
             p.push_str(&format!("(deny file-read* file-write* file-link (subpath {}))\n", quote(&h.join(d))));
         }
         // Where the manager's configurations were kept before.
@@ -184,6 +217,17 @@ fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
         let own = own.canonicalize().unwrap_or_else(|_| own.to_path_buf());
         p.push_str(&format!("(allow file-read* (literal {}))\n", quote(&own)));
     }
+    if let Some(a) = account {
+        // The folder's own path, never where it points: the agent may write in it, so it could make it a link
+        // to anything. Only the folders above it (which the agent can't change) are resolved.
+        let a = match (a.parent(), a.file_name()) {
+            (Some(up), Some(leaf)) => up.canonicalize().unwrap_or_else(|_| up.to_path_buf()).join(leaf),
+            _ => a.to_path_buf(),
+        };
+        p.push_str(&format!("(allow file-read* file-write* (subpath {}))\n", quote(&a)));
+        // And the folder itself stays: removed, a link could take its name.
+        p.push_str(&format!("(deny file-write-unlink (literal {}))\n", quote(&a)));
+    }
     p
 }
 
@@ -193,10 +237,93 @@ mod tests {
 
     #[test]
     fn profile_names_the_secrets_and_escapes_paths() {
-        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")));
+        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")), None);
         assert!(p.contains(r#"(literal "/h/a \"b\" \\c/token")"#), "{p}");
         assert!(p.contains(r#"(subpath "/h/a \"b\" \\c/mcp")"#), "{p}");
         assert!(p.trim_end().ends_with(r#"(allow file-read* (literal "/h/x/mcp/agent-1.json"))"#), "its own comes last, so it counts: {p}");
+    }
+
+    #[test]
+    fn profile_denies_other_accounts() {
+        let p = profile(&[PathBuf::from("/h")], None, Some(Path::new("/h/accounts/a")));
+        assert!(p.contains(r#"(deny file-read* file-write* file-link (subpath "/h/accounts"))"#), "{p}");
+        assert!(p.contains(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "{p}");
+        assert!(p.trim_end().ends_with(r#"(deny file-write-unlink (literal "/h/accounts/a"))"#), "its own folder stays put, last: {p}");
+        let p = profile(&[PathBuf::from("/h")], None, None);
+        assert!(p.contains(r#"(subpath "/h/accounts")"#) && !p.contains("(allow file-read* file-write*"), "{p}");
+    }
+
+    #[test]
+    fn an_account_folder_made_a_link_opens_nothing_more() {
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(h.join("accounts")).unwrap();
+        let h = h.canonicalize().unwrap();
+        // An agent swapped its account folder for a link to the home folder.
+        std::os::unix::fs::symlink(&h, h.join("accounts/a")).unwrap();
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let allow = format!("(allow file-read* file-write* (subpath {}))", quote(&h.join("accounts/a")));
+        assert!(p.contains(&allow), "the link's own path, not where it points: {p}");
+        assert!(!p.contains(&format!("(allow file-read* file-write* (subpath {}))", quote(&h))), "{p}");
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The profile, run for real: an agent on one account reads its own folder, not another's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_agent_reads_its_own_account_only() {
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        for a in ["a", "b"] {
+            std::fs::create_dir_all(h.join("accounts").join(a)).unwrap();
+            std::fs::write(h.join("accounts").join(a).join("creds"), a).unwrap();
+        }
+        let h = h.canonicalize().unwrap();
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let cat = |f: &str| std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join(f)).output().unwrap();
+        let own = cat("accounts/a/creds");
+        assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
+        assert_eq!(own.stdout, b"a");
+        let other = cat("accounts/b/creds");
+        assert!(!other.status.success() && other.stdout.is_empty(), "another account's folder is closed");
+        // With no account of its own, none is open.
+        let p = profile(std::slice::from_ref(&h), None, None);
+        let own = std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join("accounts/a/creds")).output().unwrap();
+        assert!(!own.status.success());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn codex_is_told_the_same_secrets() {
+        let a = codex_args(&[PathBuf::from("/h")], "workspace-write");
+        assert_eq!(a[..4], ["-c", "default_permissions=\"scraptron\"", "-c", "permissions.scraptron.extends=\":workspace\""]);
+        assert!(codex_args(&[PathBuf::from("/h")], "read-only")[3].ends_with("\":read-only\""));
+        let fs = &a[5];
+        assert!(fs.starts_with("permissions.scraptron.filesystem={"), "{fs}");
+        for f in ["/h/token", "/h/secret.key", "/h/accounts", "/h/mcp", "/h/codex-threads", "/h/access-token"] {
+            assert!(fs.contains(&format!("\"{f}\"=\"none\"")), "{f}: {fs}");
+        }
+    }
+
+    /// Codex's own sandbox, run for real with those rules, when Codex is on this machine.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn codex_commands_cant_read_the_secrets() {
+        let Some(codex) = crate::worker::codex::find_codex() else { return };
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(h.join("accounts/a")).unwrap();
+        std::fs::create_dir_all(h.join("workspaces")).unwrap();
+        let h = h.canonicalize().unwrap();
+        std::fs::write(h.join("token"), "t").unwrap();
+        std::fs::write(h.join("accounts/a/auth.json"), "x").unwrap();
+        std::fs::write(h.join("workspaces/readme"), "ok").unwrap();
+        let out = std::process::Command::new(codex)
+            .args(codex_args(std::slice::from_ref(&h), "workspace-write"))
+            .args(["sandbox", "--", "/bin/sh", "-c", "cat token; cat accounts/a/auth.json; cat workspaces/readme"])
+            .current_dir(&h)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(said, "ok", "only the workspace: {said} {}", String::from_utf8_lossy(&out.stderr));
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     #[test]

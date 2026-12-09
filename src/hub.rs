@@ -43,6 +43,17 @@ pub struct DiffReply {
     pub work: Option<crate::protocol::WorkState>,
 }
 
+/// Where an account's sign-in stands, as its owner's browser shows it.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct AccountPrompt {
+    pub url: String,
+    pub code: String,
+    pub error: String,
+    /// The person's code went to the worker: one is enough.
+    #[serde(skip)]
+    pub sent: bool,
+}
+
 /// A worker's answer to ListIssues: `(owner/name, issues)`, or why it couldn't list them.
 pub type IssuesAnswer = Result<(String, Vec<crate::protocol::Issue>), String>;
 
@@ -58,6 +69,9 @@ pub struct Hub {
     diffs: Mutex<HashMap<Uuid, oneshot::Sender<DiffReply>>>,
     repos: Mutex<HashMap<Uuid, oneshot::Sender<crate::protocol::RepoInfo>>>,
     dirs: Mutex<HashMap<Uuid, oneshot::Sender<crate::protocol::DirListing>>>,
+    /// Accounts signing in: the link, Codex's code, and the last problem, for their owner's browser. In memory
+    /// only: a sign-in doesn't outlive the worker's connection anyway.
+    pub account_prompts: Mutex<HashMap<Uuid, AccountPrompt>>,
     /// Answers to Branch (merge or pull request).
     branches: Mutex<HashMap<Uuid, oneshot::Sender<crate::protocol::BranchOutcome>>>,
     /// Answers to ReadAgents.
@@ -101,6 +115,7 @@ impl Default for Hub {
             diffs: Mutex::default(),
             repos: Mutex::default(),
             dirs: Mutex::default(),
+            account_prompts: Mutex::default(),
             agent_files: Mutex::default(),
             branches: Mutex::default(),
             links: Mutex::default(),

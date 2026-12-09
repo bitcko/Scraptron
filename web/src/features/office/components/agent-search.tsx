@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { useId, useMemo, useState, type Ref } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
 import { displayName, matchesSearch, normalizeSearch, type AgentState } from '@/domain/services'
@@ -10,7 +10,7 @@ import { cn } from '@/lib/utils'
  * Finds an agent of the office by name, person name or role, and flies there: type, then Enter or click. Each one
  * shows its state the way the Agents page does (working, active, inactive).
  */
-export function AgentSearch({ agents, stateOf, onPick }: { agents: Agent[]; stateOf: (id: string) => AgentState; onPick: (id: string) => void }) {
+export function AgentSearch({ agents, stateOf, onPick, inputRef }: { agents: Agent[]; stateOf: (id: string) => AgentState; onPick: (id: string) => void; inputRef?: Ref<HTMLInputElement> }) {
   const t = useTranslations('Office')
   const ts = useTranslations('AgentState')
   const list = useId()
@@ -39,6 +39,7 @@ export function AgentSearch({ agents, stateOf, onPick }: { agents: Agent[]; stat
     <div className="relative">
       <Search size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-muted" />
       <input
+        ref={inputRef}
         type="search"
         role="combobox"
         aria-label={t('find')}
@@ -66,7 +67,7 @@ export function AgentSearch({ agents, stateOf, onPick }: { agents: Agent[]; stat
             setOpen(false)
           }
         }}
-        className="h-8 w-48 rounded-lg border border-line bg-surface-2 pr-2 pl-8 text-[13px] text-fg placeholder:text-muted focus:border-accent focus:ring-3 focus:ring-accent/25 focus:outline-none"
+        className="h-8 w-40 rounded-lg sm:w-56 border border-line bg-surface-2 pr-2 pl-8 text-[13px] text-fg placeholder:text-muted focus:border-accent focus:ring-3 focus:ring-accent/25 focus:outline-none"
       />
       {shown && (
         <ul id={list} role="listbox" aria-label={t('find')} className="absolute top-full left-0 z-20 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl">

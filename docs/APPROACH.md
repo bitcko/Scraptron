@@ -1,6 +1,6 @@
 # Scraptron's approach: open core, private installs for organizations
 
-Status: decided by the owner on 2026-12-06. The licences are in the repository ([LICENSING.md](../LICENSING.md)); the CLA, `CONTRIBUTING.md` and the steps to a public repository are prepared ([PUBLIC-RELEASE.md](PUBLIC-RELEASE.md)); publishing and the rest of section 5 are not done yet.
+Status: decided by the owner on 2026-12-06. The licences are in the repository ([LICENSING.md](../LICENSING.md)); the CLA, `CONTRIBUTING.md` and the steps to a public repository are prepared; publishing and the rest of section 5 are not done yet.
 
 ## 1. In one paragraph
 

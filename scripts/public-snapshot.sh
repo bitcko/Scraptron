@@ -4,7 +4,7 @@
 #
 #   scripts/public-snapshot.sh <new-folder> [ref]        (ref: default HEAD)
 #
-# Then look at the folder, and push it yourself to the new public repository (docs/PUBLIC-RELEASE.md).
+# Then look at the folder, and push it yourself to the new public repository.
 set -eu
 
 out=${1:?Usage: scripts/public-snapshot.sh <new-folder> [ref]}
@@ -44,4 +44,4 @@ git -C "$out" commit -q -m "Scraptron: first public release
 
 The code as of $(git -C "$root" rev-parse --short "$ref") of the private repository, without its history."
 echo "Made $out ($(git -C "$out" ls-files | wc -l | tr -d ' ') files, one commit). Nothing was pushed."
-echo "Next: read docs/PUBLIC-RELEASE.md, then add the public repository as a remote and push."
+echo "Next: add the public repository as a remote and push."

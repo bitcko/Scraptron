@@ -1,6 +1,10 @@
 # Scraptron
 
-Run a company of AI coding agents on your own machines. You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
+**Website: [scraptron.com](https://scraptron.com)** · [Docs](https://scraptron.com/docs) · [Install](https://scraptron.com/install) · [How it works](https://scraptron.com/how-it-works) · [Self-hosted](https://scraptron.com/self-hosted)
+
+Scraptron is open-source, self-hosted software for running AI coding agents (Claude Code, Codex, Gemini CLI and local models) on your own machines, with a CEO Manager that plans the work, a Kanban board and a 3D office.
+
+You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
 
 Everything runs on your machines. A hosted server is supported ([docs/HOSTING.md](docs/HOSTING.md)), but none has been deployed yet.
 

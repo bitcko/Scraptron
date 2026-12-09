@@ -38,17 +38,6 @@ async fn fetch_for(db: &sqlx::PgPool, actor: &Actor, id: Uuid, min: Role) -> Api
     Ok(p)
 }
 
-/// A hosted server's workers are other people's machines: a folder path means nothing there as a
-/// repository. Only a git workspace clones its repository, so a Folder or empty workspace is not checked.
-fn hosted_repo(s: &AppState, kind: &str, repo: Option<&str>) -> ApiResult<()> {
-    match repo {
-        Some(r) if kind == "git" && !r.is_empty() && s.security.public.is_some() && validate::is_local_path(r) => {
-            Err(AppError::bad("On a hosted server, use a git URL (git@github.com:you/app.git or https://…) that your workers can clone."))
-        }
-        _ => Ok(()),
-    }
-}
-
 /// Fails unless `actor` may run sessions on the worker (their own, or shared with `run`).
 async fn check_worker(db: &sqlx::PgPool, actor: &Actor, worker: Uuid) -> ApiResult<()> {
     match access::run_access(db, actor, worker).await? {
@@ -216,7 +205,6 @@ async fn create(
 pub async fn create_project(s: &AppState, actor: &Actor, input: ProjectInput) -> ApiResult<Project> {
     let c = clean(input)?;
     let kind = c.workspace_kind.clone().unwrap_or_else(|| "git".into());
-    hosted_repo(s, &kind, c.repo_url.as_deref())?;
     if let Some(Some(w)) = c.preferred_worker_id {
         check_worker(&s.db, actor, w).await?;
     }
@@ -281,7 +269,6 @@ pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: Projec
     let before = fetch(&s.db, id).await?;
     // Where the agents work, after this change.
     let kind = c.workspace_kind.clone().unwrap_or_else(|| before.workspace_kind.clone());
-    hosted_repo(s, &kind, c.repo_url.as_deref())?;
     if let Some(Some(w)) = c.preferred_worker_id {
         check_worker(&s.db, actor, w).await?;
     }

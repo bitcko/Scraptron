@@ -11,6 +11,14 @@ Branch `feat/app-wide-ui-polish`.
 - **Checked:** web `tsc`, oxlint, vitest 54 files / 239 tests (new `domain/services/__tests__/search-status.test.ts`; `features/shared/__tests__/app-wide-ui.test.tsx`: agents search by accentless person name and tool, no results and clear, status counts and filters, projects "Show more" and reset on search, the floating agent following, card, pinning, minimising; the board test uses the new search box), `vite build` (the floating agent is a 10 KB chunk plus 4 KB for its scene; three.js stays in its own chunk). Landing typecheck, 116 tests, build. In the browser on local demo data (`VITE_DATA_MODE=local VITE_DEMO=1`): the robot renders and types, the card opens, Agents search/filters, the board's multi-word search and no-match line, clicking Grace's name tag in the office selects her; phone width (390 px).
 - **Not checked:** against the real server with live agents (status flips come from the same session events the sidebar uses); no Rust changed.
 
+## Latest (2026-12-08): a folder on your own machine as a git repository on a hosted server
+
+Branch `feat/hosted-local-repo`.
+- **Why:** on app.scraptron.com a git project couldn't use a folder on the owner's Mac (`~/Documents/projects/pickypark`): hosted mode refused every folder path ("On a hosted server, use a git URL …"). The owner wants agents' branches back in that local repository and pushed to its GitHub remote, which is what a folder repository gives (`worker/git.rs`: `origin` is the folder, `upstream` its remote).
+- **Change:** the blanket hosted refusal is gone from `routes/projects.rs` (`hosted_repo`) and from starting a chat (`sessions.rs` workspace spec). What made it safe stays: `check_local_repo` lets only the project's owner set a folder path, on their own machine, and `local_repo_machines` / `pick_worker` run its agents only on the owner's machines (from the security review earlier today). AGENTS.md and HOSTING.md say so.
+- **Checked:** `hosted_server_rules` creates a git project with a folder path on the owner's own worker (201) and switches a scratch project with a path to git (200); `a_shared_machine_is_no_window_on_its_owners_disk` still refuses someone else's machine. Full `cargo test`, clippy.
+- **Not checked live:** an agent turn on app.scraptron.com with PickyPark as a folder repository (after deploy).
+
 ## Latest (2026-12-08): a hosted server checks the repository only of git projects
 
 Branch `fix/hosted-folder-project`.

@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): the floating agent follows the Product Owner and Scrum Master too
+
+Branch `fix/companion-special-agents`. Found in a live end-to-end run on app.scraptron.com (project Scraptron E2E Demo, folder `~/Documents/projects/scraptron-e2e-demo`).
+- **Bug:** while the Product Owner or the Scrum Master worked (or was the latest with a chat open), the floating agent disappeared: it followed them, but they aren't in the agents list (like the CEO Manager), so it had no agent to draw. When it came back, the new 3D robot also kept no look, because the scene state was already "on".
+- **Fix:** `features/office/use-companion.ts` asks for each followed, pinned or busy agent missing from the list on its own (`useQueries`, key `['agents', id]`, as the office asks for the manager); `components/agent-companion.tsx` resets the scene state when the robot goes, so a new one gets its look and mood.
+- **Checked:** new test in `app-wide-ui.test.tsx` (a running Product Owner chat shows "Product Owner, working" with its colour); web `tsc`, oxlint, vitest 54 files / 240 tests. Live run before the fix: Product Owner stories → backlog, Scrum Master sprint → start, Sami built `done <n>` on `scraptron/developer/<id>`, the reviewer sent changes back and then approved, Accept, Merge into main (10 tests pass), Nadia ⇄ Sami messages through the inbox, a CEO Manager plan approved and started, sprint closed and retro run; the Agents page, filters, office tags and floating agent showed Working live.
+- **Not checked:** the fix against the live server (needs a deploy).
+
 ## Latest (2026-12-09): search, "Show more", live agent status, the floating agent
 
 Branch `feat/app-wide-ui-polish`.

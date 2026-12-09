@@ -141,6 +141,17 @@ describe('Floating agent', () => {
     expect(await screen.findByRole('button', { name: /^Linus, working/ })).toBeInTheDocument()
   })
 
+  it('follows the Product Owner too, though it is not in the agents list', async () => {
+    const db = seed()
+    db.agents.push({ id: 'po', name: 'product-owner-1', display_name: 'Product Owner', avatar: '🧩', color: '#0e9f6e', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
+    db.assistants.push('po')
+    const r = renderApp(<AgentCompanion />, { db })
+    await screen.findByRole('button', { name: /^CEO Manager, resting/ })
+    await withChats(r, [chat({ agent_id: 'po', agent_name: 'product-owner-1', status: 'running', title: 'Stories for to-dos' })])
+    expect(await screen.findByRole('button', { name: /^Product Owner, working/ })).toBeInTheDocument()
+    await waitFor(() => expect(scene.looks.at(-1)).toMatchObject({ color: '#0e9f6e' }))
+  })
+
   it('shows the CEO Manager resting when no one works, and can be minimised', async () => {
     const user = userEvent.setup()
     renderApp(<AgentCompanion />, { db: seed() })

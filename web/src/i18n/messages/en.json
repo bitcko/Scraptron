@@ -785,6 +785,7 @@
     },
     "asleepHint": "Closed to free the machine after sitting idle. Your next message wakes it; it takes a few seconds longer.",
     "worker": "Runs on",
+    "account": "Account: {label}",
     "task": "Task:",
     "todos": "To-do",
     "todosProgress": "{done} of {n} done",

@@ -27,12 +27,12 @@ export function useAccountSignIn(worker: string, id: string | null) {
     refetchInterval: (q) => (id && q.state.data?.find((a) => a.id === id)?.status === 'signing_in' ? 1000 : false),
   })
   const account = id ? (list.data?.find((a) => a.id === id) ?? null) : null
-  const waiting = account?.status === 'signing_in'
+  // Read again whenever the account's status moves: a sign-in that ended says why in its prompt.
   const prompt = useQuery({
-    queryKey: ['workers', worker, 'accounts', id, 'prompt'],
-    enabled: !!id && waiting,
+    queryKey: ['workers', worker, 'accounts', id, 'prompt', account?.status],
+    enabled: !!id && !!account && account.status !== 'ready',
     queryFn: async () => unwrap(await accounts.prompt(id!)),
-    refetchInterval: (q) => (q.state.data?.url ? false : 1000),
+    refetchInterval: (q) => (account?.status !== 'signing_in' || q.state.data?.url || q.state.data?.error ? false : 1000),
   })
   return {
     account,

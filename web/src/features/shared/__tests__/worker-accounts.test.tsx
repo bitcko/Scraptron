@@ -7,7 +7,10 @@ import { ProjectAccountsDialog } from '@/features/projects/components/project-ac
 import type { LocalAccountRepository } from '@/data/repositories/accounts-repository.local'
 import { renderApp } from '@/test/render-app'
 import { choose } from '@/test/choose'
-import { LocalDb, type LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
+import { LocalDb, type LocalSessionRepository, type LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
+import type { Agent, Project } from '@/domain/models'
+import { ChatPanel } from '@/features/chat/components/chat-panel'
+import { createContainer } from '@/composition/container'
 
 /** The project's Accounts dialog, open until Done. */
 function ClosableAccounts({ id }: { id: string }) {
@@ -92,5 +95,37 @@ describe('Worker accounts', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove Work' }))
     await user.click(within(await screen.findByRole('dialog', { name: 'Remove Work?' })).getByRole('button', { name: 'Remove' }))
     expect(await screen.findByText(`Work is used by ${project.name}. Pick another account there first.`)).toBeInTheDocument()
+  })
+
+  it('shows which account a chat runs on', async () => {
+    const user = userEvent.setup()
+    const db = new LocalDb()
+    const c = createContainer({ mode: 'local', db })
+    const p = await c.projects.create({ name: 'MyApp', repo_url: '~/code/myapp' })
+    const a = await c.agents.create({ name: 'backend-dev', display_name: 'Sara' })
+    if (!p.ok || !a.ok) throw new Error('setup')
+    const project = { ...(p.value as Project), my_role: 'manager' as const }
+    const r = renderApp(<ChatPanel agent={a.value as Agent} projects={[project]} fixedProjectId={project.id} />, { db })
+    await user.type(await screen.findByRole('textbox', { name: 'Message' }), 'Hi{Enter}')
+    await screen.findByText('Hi, I am Sara.')
+    expect(screen.queryByTitle('Account: Work')).not.toBeInTheDocument()
+    const chats = (r.container.sessions as LocalSessionRepository).sessions
+    chats[0] = { ...chats[0]!, account_label: 'Work' }
+    await r.queryClient.invalidateQueries()
+    expect(await screen.findByTitle('Account: Work')).toHaveTextContent('Work')
+  })
+
+  it('says why a sign-in failed, in the worker\'s words', async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<WorkersScreen />)
+    Object.assign((r.container.workers as LocalWorkerRepository).workers[0]!.tools, { codex: '0.40' })
+    await user.click(await screen.findByRole('button', { name: 'Sign in with another account on This Mac' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in with another account' })
+    await choose(user, within(dialog).getByLabelText('Tool'), 'codex')
+    await user.type(within(dialog).getByLabelText('Name'), 'Work')
+    await user.click(within(dialog).getByRole('button', { name: 'Start sign-in' }))
+    expect(await within(dialog).findByText('ABCD-1234')).toBeInTheDocument()
+    accountsOf(r.container).fail(accountsOf(r.container).accounts[0]!.id, 'The device code expired.')
+    expect(await within(dialog).findByText('The device code expired.', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 })

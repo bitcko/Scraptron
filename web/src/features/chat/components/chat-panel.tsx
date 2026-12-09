@@ -1,4 +1,4 @@
-import { ArrowDown, Clock, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, Mic, Paperclip, Plus, Send, Server, Square, Undo2, Volume2, VolumeX, X, ListChecks } from 'lucide-react'
+import { ArrowDown, Clock, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, KeyRound, Mic, Paperclip, Plus, Send, Server, Square, Undo2, Volume2, VolumeX, X, ListChecks } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useTranslations } from 'use-intl'
@@ -194,6 +194,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
           )}
           {s.task_title && <span className="flex min-w-0 shrink items-center gap-1" title={`${t('Chat.task')} ${s.task_title}`}><ListChecks size={12} aria-hidden className="shrink-0" /> <span className="truncate">{s.task_title}</span></span>}
           {s.worker_name && <span className="meta flex min-w-0 shrink items-center gap-1" title={`${t('Chat.worker')} ${s.worker_name}`}><Server size={12} aria-hidden className="shrink-0" /> <span className="truncate">{s.worker_name}</span></span>}
+          {s.account_label && <span className="meta flex max-w-[9rem] shrink-0 items-center gap-1" title={t('Chat.account', { label: s.account_label })}><KeyRound size={12} aria-hidden className="shrink-0" /> <span className="truncate">{s.account_label}</span></span>}
           {s.branch && <span className="meta flex min-w-[4.5rem] shrink items-center gap-1" title={s.branch}><GitBranch size={12} aria-hidden className="shrink-0" /> <span className="truncate">{s.branch}</span></span>}
           {s.cost_usd > 0 && <span className="meta shrink-0">${s.cost_usd.toFixed(2)}</span>}
           {s.merged_at && <span className="flex shrink-0 items-center gap-1 text-ok"><GitMerge size={12} aria-hidden /> {t('Chat.merged', { base })}</span>}

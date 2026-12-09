@@ -49,6 +49,9 @@ pub struct AccountPrompt {
     pub url: String,
     pub code: String,
     pub error: String,
+    /// The person's code went to the worker: one is enough.
+    #[serde(skip)]
+    pub sent: bool,
 }
 
 /// A worker's answer to ListIssues: `(owner/name, issues)`, or why it couldn't list them.

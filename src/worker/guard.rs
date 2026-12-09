@@ -235,6 +235,30 @@ mod tests {
         std::fs::remove_dir_all(&h).unwrap();
     }
 
+    /// The profile, run for real: an agent on one account reads its own folder, not another's.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_agent_reads_its_own_account_only() {
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        for a in ["a", "b"] {
+            std::fs::create_dir_all(h.join("accounts").join(a)).unwrap();
+            std::fs::write(h.join("accounts").join(a).join("creds"), a).unwrap();
+        }
+        let h = h.canonicalize().unwrap();
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let cat = |f: &str| std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join(f)).output().unwrap();
+        let own = cat("accounts/a/creds");
+        assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
+        assert_eq!(own.stdout, b"a");
+        let other = cat("accounts/b/creds");
+        assert!(!other.status.success() && other.stdout.is_empty(), "another account's folder is closed");
+        // With no account of its own, none is open.
+        let p = profile(std::slice::from_ref(&h), None, None);
+        let own = std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join("accounts/a/creds")).output().unwrap();
+        assert!(!own.status.success());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
     #[test]
     fn the_servers_settings_are_not_passed_on() {
         let mut c = Command::new("x");

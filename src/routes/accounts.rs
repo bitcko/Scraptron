@@ -56,7 +56,7 @@ pub struct NewAccount {
     label: String,
     /// Gemini CLI only: an API key, handed to the worker once and not kept here.
     #[serde(default)]
-    api_key: Option<String>,
+    api_key: Option<Secret>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -106,7 +106,7 @@ async fn create(State(s): State<AppState>, actor: Actor, Path(worker): Path<Uuid
     own(&s.db, &actor, worker).await?;
     let tool = tool_of(&i.tool)?;
     let label = validate::account_label(&i.label)?;
-    let key = i.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
+    let key = i.api_key.as_ref().map(|k| k.0.trim()).filter(|k| !k.is_empty()).map(str::to_string);
     if tool == Tool::Gemini && key.is_none() {
         return Err(AppError::bad("Give the Gemini API key for this account (from Google AI Studio)."));
     }
@@ -158,17 +158,25 @@ pub async fn project_account(db: &PgPool, project: Uuid, tool: &str) -> sqlx::Re
         .await
 }
 
-async fn accounts_of(db: &PgPool, project: Uuid) -> ApiResult<serde_json::Value> {
+async fn accounts_of(db: &PgPool, actor: &Actor, project: Uuid) -> ApiResult<serde_json::Value> {
     let mut out = serde_json::Map::new();
     for t in Tool::ALL {
-        out.insert(t.id().into(), serde_json::to_value(project_account(db, project, t.id()).await?).unwrap_or_default());
+        let mut a = project_account(db, project, t.id()).await?;
+        // Which account is the project's to see; whose email it is, only its owner's.
+        if let Some(a) = a.as_mut() {
+            let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner_id FROM workers WHERE id = $1").bind(a.worker_id).fetch_one(db).await?;
+            if owner != Some(actor.id) {
+                a.email.clear();
+            }
+        }
+        out.insert(t.id().into(), serde_json::to_value(a).unwrap_or_default());
     }
     Ok(serde_json::Value::Object(out))
 }
 
 async fn project_accounts(State(s): State<AppState>, actor: Actor, Path(project): Path<Uuid>) -> ApiResult<Json<serde_json::Value>> {
     access::require_project(&s.db, &actor, project, Role::Viewer).await?;
-    Ok(Json(accounts_of(&s.db, project).await?))
+    Ok(Json(accounts_of(&s.db, &actor, project).await?))
 }
 
 /// Picks the account a project's chats use for a tool (`account_id: null`: the machine's default login). Only
@@ -197,7 +205,7 @@ async fn set_project_account(State(s): State<AppState>, actor: Actor, Path(proje
                 .await?;
         }
     }
-    Ok(Json(accounts_of(&s.db, project).await?))
+    Ok(Json(accounts_of(&s.db, &actor, project).await?))
 }
 
 /// The worker is online, or a 409 that says so.
@@ -221,7 +229,7 @@ fn start_login(s: &AppState, a: &WorkerAccount, api_key: Option<String>) {
 #[derive(Debug, Default, Deserialize)]
 pub struct SignInInput {
     #[serde(default)]
-    api_key: Option<String>,
+    api_key: Option<Secret>,
 }
 
 /// Signs an account in again (it was signed out, or the sign-in was given up).
@@ -230,7 +238,7 @@ async fn sign_in(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, 
     if a.status == "removing" {
         return Err(AppError::Conflict(format!("{} is being removed.", a.label)));
     }
-    let key = body.and_then(|b| b.0.api_key).map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    let key = body.and_then(|b| b.0.api_key).map(|k| k.0.trim().to_string()).filter(|k| !k.is_empty());
     if a.tool == Tool::Gemini.id() && key.is_none() {
         return Err(AppError::bad("Give the Gemini API key for this account (from Google AI Studio)."));
     }
@@ -243,21 +251,25 @@ async fn sign_in(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, 
 
 #[derive(Debug, Deserialize)]
 pub struct CodeInput {
-    code: String,
+    code: Secret,
 }
 
 /// Claude Code's code, pasted by the person, for the sign-in waiting on the worker.
 async fn send_code(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<CodeInput>) -> ApiResult<StatusCode> {
     let a = own_account(&s.db, &actor, id).await?;
-    let code = i.code.trim();
+    let code = i.code.0.trim();
     if code.is_empty() || code.len() > 512 || code.chars().any(char::is_control) {
         return Err(AppError::bad("Paste the code the sign-in page shows."));
     }
-    let waiting = a.status == "signing_in" && s.hub.account_prompts.lock().unwrap().get(&id).is_some_and(|p| !p.url.is_empty());
-    if !waiting {
-        return Err(AppError::Conflict(format!("No sign-in is waiting for {}. Press Sign in again.", a.label)));
-    }
     online(&s, a.worker_id).await?;
+    {
+        let mut prompts = s.hub.account_prompts.lock().unwrap();
+        match prompts.get_mut(&id).filter(|p| a.status == "signing_in" && !p.url.is_empty()) {
+            None => return Err(AppError::Conflict(format!("No sign-in is waiting for {}. Press Sign in again.", a.label))),
+            Some(p) if p.sent => return Err(AppError::Conflict(format!("The code is on its way to {}. Wait a moment, or press Sign in again.", a.worker_name))),
+            Some(p) => p.sent = true,
+        }
+    }
     s.hub.send(a.worker_id, ServerMsg::AccountCode { account: id, code: Secret(code.to_string()) });
     Ok(StatusCode::NO_CONTENT)
 }
@@ -282,7 +294,7 @@ async fn prompt(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -
 pub async fn on_prompt(s: &AppState, worker_id: Uuid, account: Uuid, url: String, code: String) -> Result<(), sqlx::Error> {
     let mine: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM worker_accounts WHERE id = $1 AND worker_id = $2 AND status = 'signing_in')").bind(account).bind(worker_id).fetch_one(&s.db).await?;
     if mine && url.starts_with("https://") {
-        s.hub.account_prompts.lock().unwrap().insert(account, AccountPrompt { url, code, error: String::new() });
+        s.hub.account_prompts.lock().unwrap().insert(account, AccountPrompt { url, code, ..Default::default() });
         changed(s, worker_id);
     }
     Ok(())
@@ -290,6 +302,10 @@ pub async fn on_prompt(s: &AppState, worker_id: Uuid, account: Uuid, url: String
 
 /// A worker says how an account stands. Only that worker's own accounts are touched.
 pub async fn on_status(s: &AppState, worker_id: Uuid, account: Uuid, ok: bool, email: String, error: String, removed: bool) -> Result<(), sqlx::Error> {
+    let mine: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM worker_accounts WHERE id = $1 AND worker_id = $2)").bind(account).bind(worker_id).fetch_one(&s.db).await?;
+    if !mine {
+        return Ok(());
+    }
     if removed {
         sqlx::query("DELETE FROM worker_accounts WHERE id = $1 AND worker_id = $2 AND status = 'removing'").bind(account).bind(worker_id).execute(&s.db).await?;
         s.hub.account_prompts.lock().unwrap().remove(&account);
@@ -310,8 +326,12 @@ pub async fn on_status(s: &AppState, worker_id: Uuid, account: Uuid, ok: bool, e
         let mut prompts = s.hub.account_prompts.lock().unwrap();
         if ok {
             prompts.remove(&account).is_some()
-        } else if let Some(p) = prompts.get_mut(&account) {
+        } else if let Some(p) = prompts.get_mut(&account).filter(|p| p.error.is_empty()) {
+            // The first reason a sign-in ended is the one to show; the minute's checks only say "signed out".
             p.error = error.chars().take(300).collect();
+            if p.error.is_empty() {
+                p.error = "Signed out.".into();
+            }
             p.url.clear();
             true
         } else {
@@ -363,4 +383,19 @@ pub async fn for_chat(s: &AppState, user: Option<Uuid>, project: Uuid, tool: &st
         return Err(AppError::bad(format!("The {} {tool_name} account on {} is signed out. Sign in again on the Workers page.", a.label, a.worker_name)));
     }
     Ok(Some(a))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_and_codes_never_print() {
+        let n: NewAccount = serde_json::from_str(r#"{"tool":"gemini","label":"Work","api_key":"k-secret"}"#).unwrap();
+        let i: SignInInput = serde_json::from_str(r#"{"api_key":"k-secret"}"#).unwrap();
+        let c: CodeInput = serde_json::from_str(r#"{"code":"c-secret"}"#).unwrap();
+        for shown in [format!("{n:?}"), format!("{i:?}"), format!("{c:?}")] {
+            assert!(!shown.contains("secret"), "{shown}");
+        }
+    }
 }

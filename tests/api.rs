@@ -6925,6 +6925,26 @@ async fn accounts_hidden_from_others_and_admins(db: PgPool) {
     // The local token may not change accounts.
     assert_eq!(Call::new("POST", &format!("/api/workers/{wid}/accounts")).json(json!({"tool": "claude", "label": "X"})).send(&w.app).await.0, StatusCode::FORBIDDEN);
     assert_eq!(Call::new("DELETE", &format!("/api/accounts/{acc}")).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    // Nor read a sign-in's link and code: whoever has those could sign the machine in to their own account.
+    w.state.hub.account_prompts.lock().unwrap().insert(acc, Default::default());
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_projects_account_email_is_its_owners_to_see(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let acc = w.ready_account(wid, "claude", "Work").await;
+    use_account(&w, w.project, "claude", acc).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "viewer").await;
+    let path = format!("/api/projects/{}/accounts", w.project);
+    let (_, mine) = Call::new("GET", &path).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(mine["claude"]["email"], "w@example.com");
+    let (st, theirs) = Call::new("GET", &path).as_user(&bob_cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!((theirs["claude"]["label"].as_str(), theirs["claude"]["email"].as_str()), (Some("Work"), Some("")), "{theirs}");
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -7019,8 +7039,16 @@ async fn account_sign_in_flow(db: PgPool) {
         }
         m => panic!("{m:?}"),
     }
-    // Another worker can't speak for this one's account.
+    // A second press doesn't send it again.
+    let (st, e) = Call::new("POST", &format!("/api/accounts/{acc}/code")).as_user(&w.cookie).json(json!({"code": "abc#def"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "The code is on its way to Mac. Wait a moment, or press Sign in again.");
+    // Another worker can't speak for this one's account, nor touch its sign-in.
     let (other, _orx) = w.worker("Other", w.owner, 4).await;
+    scraptron::routes::workers::handle(&w.state, other, WorkerMsg::AccountStatus { account: acc, ok: false, email: String::new(), error: "Gone.".into(), removed: false }).await.unwrap();
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.1["url"], url);
+    scraptron::routes::workers::handle(&w.state, other, WorkerMsg::AccountStatus { account: acc, ok: false, email: String::new(), error: String::new(), removed: true }).await.unwrap();
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.1["url"], url);
     scraptron::routes::workers::handle(&w.state, other, WorkerMsg::AccountStatus { account: acc, ok: true, email: "x@evil.io".into(), error: String::new(), removed: false }).await.unwrap();
     let st: String = sqlx::query_scalar("SELECT status FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&w.db).await.unwrap();
     assert_eq!(st, "signing_in");
@@ -7028,6 +7056,23 @@ async fn account_sign_in_flow(db: PgPool) {
     let (_, list) = Call::new("GET", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).send(&w.app).await;
     assert_eq!((list[0]["status"].as_str(), list[0]["email"].as_str()), (Some("ready"), Some("w@whitestork.me")));
     assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_failed_sign_in_keeps_its_reason(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let (_, a) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "claude", "label": "Work"})).send(&w.app).await;
+    let acc = id_of(&a);
+    next_account_msg(&mut rx).await;
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountPrompt { account: acc, url: "https://claude.com/x".into(), code: String::new() }).await.unwrap();
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountStatus { account: acc, ok: false, email: String::new(), error: "That code didn't work.".into(), removed: false }).await.unwrap();
+    // The minute's check says only "signed out": the reason stays, and nobody is told of a change.
+    let mut events = w.state.hub.subscribe();
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountStatus { account: acc, ok: false, email: String::new(), error: "Signed out.".into(), removed: false }).await.unwrap();
+    let (_, p) = Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!((p["error"].as_str(), p["url"].as_str()), (Some("That code didn't work."), Some("")));
+    assert!(events.try_recv().is_err(), "no news");
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -7163,12 +7208,32 @@ async fn a_chat_keeps_to_its_projects_account(db: PgPool) {
     let chat = id_of(&v);
     assert_eq!(next_run(&mut rx).account, None);
     w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1 }).await;
-    // The project moves to an account on the same machine: the next turn uses it.
+    // The project moves to an account on the same machine. The chat's history is in the old login's folder, so
+    // it doesn't go on quietly as a new conversation: it says to start a new chat.
     let acc = w.ready_account(wid, "claude", "Work").await;
     use_account(&w, w.project, "claude", acc).await;
     let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["error"], "This project now runs Claude Code on Work on Mac. Start a new chat for it.");
+    assert!(rx.try_recv().is_err());
+    let (_, old) = Call::new("GET", &format!("/api/sessions/{chat}")).as_user(&w.cookie).send(&w.app).await;
+    assert!(old["account_label"].is_null(), "{old}");
+    // A new chat runs on Work, says so, and goes on there.
+    let (_, v) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": agent, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    let chat = id_of(&v);
+    assert_eq!(next_run(&mut rx).account, Some(acc));
+    let (_, new) = Call::new("GET", &format!("/api/sessions/{chat}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(new["account_label"], "Work");
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1 }).await;
+    let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
     assert!(st.is_success(), "{st} {e}");
     assert_eq!(next_run(&mut rx).account, Some(acc));
+    // Back to Default: the Work chat stops too, rather than going on with the default login.
+    sqlx::query("DELETE FROM project_accounts").execute(&w.db).await.unwrap();
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 2 }).await;
+    let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["error"], "This project now runs Claude Code on its default login. Start a new chat for it.");
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -7187,4 +7252,48 @@ async fn a_worker_whose_account_a_project_uses_is_kept(db: PgPool) {
     assert_eq!(Call::new("DELETE", &format!("/api/workers/{wid}")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::NO_CONTENT);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM worker_accounts").fetch_one(&w.db).await.unwrap();
     assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn assistants_in_a_project_run_on_its_account(db: PgPool) {
+    let w = world(db).await;
+    let (local, mut rx_local) = w.worker("Mac", w.owner, 8).await;
+    sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(local).execute(&w.db).await.unwrap();
+    let (studio, mut rx_studio) = w.worker("Studio", w.owner, 8).await;
+    let acc = w.ready_account(studio, "claude", "Work").await;
+    use_account(&w, w.project, "claude", acc).await;
+    for path in ["/api/product-owner", "/api/scrum-master"] {
+        let po = Uuid::parse_str(by(&w.cookie, "GET", path).send(&w.app).await.1["agent_id"].as_str().unwrap()).unwrap();
+        let (s, v) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "Hi"})).send(&w.app).await;
+        assert!(s.is_success(), "{path}: {v}");
+        assert_eq!(next_run(&mut rx_studio).account, Some(acc), "{path}");
+    }
+    assert!(rx_local.try_recv().is_err(), "never on the default login");
+    // Signed out: refused, not run on the default login.
+    sqlx::query("UPDATE worker_accounts SET status = 'signed_out'").execute(&w.db).await.unwrap();
+    let po = Uuid::parse_str(by(&w.cookie, "GET", "/api/product-owner").send(&w.app).await.1["agent_id"].as_str().unwrap()).unwrap();
+    let (s, e) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "Hi"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(rx_local.try_recv().is_err());
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_queued_task_waits_for_its_accounts_machine(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (_mac, mut rx_mac) = w.worker("Mac", w.owner, 8).await;
+    let studio: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id, tools) VALUES ('Studio', 's', $1, '{\"claude\":\"2\"}') RETURNING id").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let acc = w.ready_account(studio, "claude", "Work").await;
+    use_account(&w, w.project, "claude", acc).await;
+    let (p, t) = plan(&w, sara, &["One"]).await;
+    decide(&w, p, &[(t[0], true)]).await;
+    // Its account's machine is offline: it waits rather than running on the default login.
+    assert_eq!(w.task_status(t[0]).await, "queued");
+    assert!(rx_mac.try_recv().is_err());
+    // Once the machine is back, it starts there, on Work.
+    let mut rx_studio = w.online(studio);
+    scraptron::scheduler::run(&w.state).await;
+    assert_eq!(next_run(&mut rx_studio).account, Some(acc));
+    assert_eq!(w.task_status(t[0]).await, "running");
+    assert!(rx_mac.try_recv().is_err());
 }

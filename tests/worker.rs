@@ -1193,8 +1193,11 @@ async fn a_project_on_an_account_runs_its_agents_there(db: PgPool) {
     o.becomes(chat, "idle").await;
     let acc: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(o.worker).fetch_one(&o.db).await.unwrap();
     sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1, 'claude', $2)").bind(o.project).bind(acc).execute(&o.db).await.unwrap();
-    o.say(chat, "WHICHACCOUNT").await;
-    o.until("a new process", 10, || async { starts(chat).len() == 2 }).await;
+    // The old chat's history is in the default login: it is told to start anew, and a new chat runs on Work.
+    let refused = scraptron::routes::sessions::send_or_queue(&o.state, chat, "again", Some(o.owner)).await;
+    assert!(refused.is_err(), "{refused:?}");
+    let chat = o.chat("WHICHACCOUNT").await;
+    o.becomes(chat, "idle").await;
     let home = o.root.parent().unwrap().to_path_buf();
     let dir = scraptron::worker::accounts::folder(&home, acc);
     o.has_said(chat, &format!("account={}", dir.display())).await;

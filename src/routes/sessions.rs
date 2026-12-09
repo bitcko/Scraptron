@@ -47,6 +47,9 @@ pub struct Session {
     pub task_title: Option<String>,
     pub worker_id: Option<Uuid>,
     pub worker_name: Option<String>,
+    /// The extra account it runs on (`None`: the tool's default login), and its name.
+    pub account_id: Option<Uuid>,
+    pub account_label: Option<String>,
     /// Who started it (a manager conversation belongs to them).
     pub user_id: Option<Uuid>,
     pub user_name: Option<String>,
@@ -69,13 +72,14 @@ pub struct Session {
 }
 
 pub const SESSION_SELECT: &str = r#"
-SELECT s.id, s.agent_id, a.name AS agent_name, s.project_id, COALESCE(p.name, '') AS project_name, s.task_id, tk.title AS task_title, s.worker_id, w.name AS worker_name, s.user_id, u.name AS user_name, s.provider,
+SELECT s.id, s.agent_id, a.name AS agent_name, s.project_id, COALESCE(p.name, '') AS project_name, s.task_id, tk.title AS task_title, s.worker_id, w.name AS worker_name, s.account_id, wa.label AS account_label, s.user_id, u.name AS user_name, s.provider,
        s.title, s.status, s.branch, s.worktree, s.base_commit, s.cost_usd, s.error, s.merged_at, s.pr_url, s.asleep, s.created_at, s.updated_at
 FROM sessions s
 JOIN agents a ON a.id = s.agent_id
 LEFT JOIN projects p ON p.id = s.project_id
 LEFT JOIN tasks tk ON tk.id = s.task_id
 LEFT JOIN workers w ON w.id = s.worker_id
+LEFT JOIN worker_accounts wa ON wa.id = s.account_id
 LEFT JOIN users u ON u.id = s.user_id"#;
 
 #[derive(Debug, Serialize, FromRow)]
@@ -653,6 +657,16 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
     }
     let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted).await?;
     picked.account = account;
+    // The Product Owner and the Scrum Master work in a project too: once their tool is chosen, its account (if
+    // the project picked one) decides where they run.
+    if let (Some(p), true) = (project_id, matches!(agent.kind.as_str(), "product_owner" | "scrum_master")) {
+        let tool = picked.tool.unwrap_or_else(|| crate::tools::Tool::of(provider));
+        if let Some(a) = super::accounts::for_chat(s, Some(actor.id), p, tool.id(), None).await? {
+            picked.worker_id = a.worker_id;
+            picked.tool = Some(tool);
+            picked.account = Some(a.id);
+        }
+    }
     Ok(picked)
 }
 
@@ -1291,8 +1305,8 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
         }
     }
     sqlx::query(
-        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest, account_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(agent_id)
@@ -1305,6 +1319,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     .bind(c.from_agent.as_ref().map(|f| f.hops).unwrap_or(0))
     .bind(task_digest)
     .bind(notes_digest)
+    .bind(agent.account)
     .execute(&mut *tx)
     .await?;
     log_turn(&mut tx, id, 1).await?;
@@ -1442,8 +1457,15 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
         to_send = format!("[Scraptron update: your notes changed.{notes}]\n\n{to_send}");
     }
     agent.pm_token = s.security.pm_token_for(id);
-    if let (Some(p), "agent") = (session.project_id, agent.kind.as_str()) {
-        agent.account = super::accounts::for_chat(s, session.user_id, p, &session.provider, Some(worker_id)).await?.map(|a| a.id);
+    if let (Some(p), true) = (session.project_id, matches!(agent.kind.as_str(), "agent" | "product_owner" | "scrum_master")) {
+        let now = super::accounts::for_chat(s, session.user_id, p, &session.provider, Some(worker_id)).await?;
+        // Its history is in the login it started on: a project that moved to another goes on in a new chat.
+        if now.as_ref().map(|a| a.id) != session.account_id {
+            let tool = crate::tools::Tool::of(&session.provider).name();
+            let on = now.map(|a| format!("{} on {}", a.label, a.worker_name)).unwrap_or_else(|| "its default login".into());
+            return Err(AppError::Conflict(format!("This project now runs {tool} on {on}. Start a new chat for it.")));
+        }
+        agent.account = session.account_id;
     }
     let mut share = None;
     if agent.kind == "agent" {

@@ -231,9 +231,15 @@ async fn report(out: &Outbox, account: Uuid, tool: Tool, folder: &Path, error: &
 /// Starts the tool's own sign-in for an account, tells the server the link, and waits for it to finish.
 pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, api_key: Option<String>) {
     let dir = folder(&home, account);
+    // Waiting from the start, so the minute's check doesn't call it signed out before its link is out.
+    let (run, stopped) = begin(account);
+    let fail = |error: String| {
+        if end(account, run) {
+            out.send(WorkerMsg::AccountStatus { account, ok: false, email: String::new(), error, removed: false });
+        }
+    };
     if let Err(e) = made(&dir, tool) {
-        out.send(WorkerMsg::AccountStatus { account, ok: false, email: String::new(), error: format!("Could not make the account's folder: {e}"), removed: false });
-        return;
+        return fail(format!("Could not make the account's folder: {e}"));
     }
     if tool == Tool::Gemini {
         let key = api_key.unwrap_or_default();
@@ -243,12 +249,13 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
             Ok(()) if key.trim().is_empty() => "Give the Gemini API key.".into(),
             Ok(()) => String::new(),
         };
-        report(&out, account, tool, &dir, &error).await;
+        if end(account, run) {
+            report(&out, account, tool, &dir, &error).await;
+        }
         return;
     }
     let Some(mut c) = tool_command(tool, &dir) else {
-        out.send(WorkerMsg::AccountStatus { account, ok: false, email: String::new(), error: format!("{} isn't installed on this machine.", tool.name()), removed: false });
-        return;
+        return fail(format!("{} isn't installed on this machine.", tool.name()));
     };
     match tool {
         Tool::Claude => c.args(["auth", "login"]).stdin(Stdio::piped()),
@@ -256,12 +263,8 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
     };
     let mut child = match c.spawn() {
         Ok(ch) => ch,
-        Err(e) => {
-            out.send(WorkerMsg::AccountStatus { account, ok: false, email: String::new(), error: format!("Could not start the sign-in: {e}"), removed: false });
-            return;
-        }
+        Err(e) => return fail(format!("Could not start the sign-in: {e}")),
     };
-    let (run, stopped) = begin(account);
     let stdin = child.stdin.take().map(|s| Arc::new(tokio::sync::Mutex::new(s)));
     if let Some(w) = waiting().lock().unwrap().get_mut(&account).filter(|w| w.run == run) {
         w.stdin = stdin;

@@ -37,6 +37,12 @@ export class LocalAccountRepository implements AccountRepository {
     if (a) Object.assign(a, { status: 'ready', email })
     this.prompts.delete(id)
   }
+  /** The tool's sign-in ended badly, with the worker's reason. */
+  fail(id: string, error: string) {
+    const a = this.accounts.find((x) => x.id === id)
+    if (a) a.status = 'signed_out'
+    this.prompts.set(id, { url: '', code: '', error })
+  }
 
   list = async (worker: string): Promise<Result<WorkerAccount[]>> => ok(this.accounts.filter((a) => a.worker_id === worker).map((a) => ({ ...a })))
   mine = async (): Promise<Result<WorkerAccount[]>> => ok(this.accounts.map((a) => ({ ...a })))

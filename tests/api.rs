@@ -6974,3 +6974,102 @@ async fn account_in_use_cannot_be_removed(db: PgPool) {
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(e["error"], "Work is used by MyApp. Pick another account there first.");
 }
+
+/// The next message the server sent a fake worker, skipping others.
+async fn next_account_msg(rx: &mut UnboundedReceiver<ServerMsg>) -> ServerMsg {
+    loop {
+        let m = tokio::time::timeout(std::time::Duration::from_secs(2), rx.recv()).await.expect("a message").expect("open");
+        if matches!(m, ServerMsg::AccountLogin { .. } | ServerMsg::AccountCode { .. } | ServerMsg::AccountLogout { .. }) {
+            return m;
+        }
+    }
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn account_sign_in_flow(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let (_, a) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "claude", "label": "Work"})).send(&w.app).await;
+    let acc = id_of(&a);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountLogin { account, tool, api_key } => assert_eq!((account, tool.as_str(), api_key), (acc, "claude", None)),
+        m => panic!("{m:?}"),
+    }
+    let url = "https://claude.com/cai/oauth/authorize?state=x";
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountPrompt { account: acc, url: url.into(), code: String::new() }).await.unwrap();
+    let (st, p) = Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{p}");
+    assert_eq!(p["url"], url);
+    let (st, _) = Call::new("POST", &format!("/api/accounts/{acc}/code")).as_user(&w.cookie).json(json!({"code": " abc#def "})).send(&w.app).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountCode { account, code } => {
+            assert_eq!((account, code.0.as_str()), (acc, "abc#def"));
+            assert!(!format!("{code:?}").contains("abc"), "codes never show in logs");
+        }
+        m => panic!("{m:?}"),
+    }
+    // Another worker can't speak for this one's account.
+    let (other, _orx) = w.worker("Other", w.owner, 4).await;
+    scraptron::routes::workers::handle(&w.state, other, WorkerMsg::AccountStatus { account: acc, ok: true, email: "x@evil.io".into(), error: String::new(), removed: false }).await.unwrap();
+    let st: String = sqlx::query_scalar("SELECT status FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&w.db).await.unwrap();
+    assert_eq!(st, "signing_in");
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountStatus { account: acc, ok: true, email: "w@whitestork.me".into(), error: String::new(), removed: false }).await.unwrap();
+    let (_, list) = Call::new("GET", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!((list[0]["status"].as_str(), list[0]["email"].as_str()), (Some("ready"), Some("w@whitestork.me")));
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn account_code_without_login(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let acc = w.ready_account(wid, "claude", "Work").await;
+    let (st, e) = Call::new("POST", &format!("/api/accounts/{acc}/code")).as_user(&w.cookie).json(json!({"code": "abc"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "No sign-in is waiting for Work. Press Sign in again.");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn account_remove_waits_for_worker(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let acc = w.ready_account(wid, "codex", "Work").await;
+    assert_eq!(Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(&w.cookie).send(&w.app).await.0, StatusCode::ACCEPTED);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountLogout { account, tool, remove } => assert_eq!((account, tool.as_str(), remove), (acc, "codex", true)),
+        m => panic!("{m:?}"),
+    }
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&w.db).await.unwrap();
+    assert_eq!(left, 1, "gone only once the worker confirms");
+    // A late status check doesn't bring it back.
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountStatus { account: acc, ok: true, email: String::new(), error: String::new(), removed: false }).await.unwrap();
+    let st: String = sqlx::query_scalar("SELECT status FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&w.db).await.unwrap();
+    assert_eq!(st, "removing");
+    scraptron::routes::workers::handle(&w.state, wid, WorkerMsg::AccountStatus { account: acc, ok: false, email: String::new(), error: String::new(), removed: true }).await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&w.db).await.unwrap();
+    assert_eq!(left, 0);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn account_needs_its_worker_online_and_gemini_a_key(db: PgPool) {
+    let w = world(db).await;
+    let wid: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id) VALUES ('Mac', 'x', $1) RETURNING id").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let (st, e) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "claude", "label": "Work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "Mac is offline. Start its worker, then sign in.");
+    let mut rx = w.online(wid);
+    let (st, _) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "gemini", "label": "Work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "gemini", "label": "Work", "api_key": "AIza-secret"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountLogin { api_key: Some(k), .. } => {
+            assert_eq!(k.0, "AIza-secret");
+            assert!(!format!("{k:?}").contains("AIza"));
+        }
+        m => panic!("{m:?}"),
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM worker_accounts WHERE email LIKE '%AIza%' OR label LIKE '%AIza%'").fetch_one(&w.db).await.unwrap();
+    assert_eq!(stored, 0, "the key isn't kept on the server");
+}

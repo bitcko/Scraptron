@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `scraptron worker`: connects out to the server, runs agent sessions in git worktrees on this machine.
 
+pub mod accounts;
 pub mod claude;
 pub mod codex;
 pub mod files;
@@ -304,6 +305,24 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                     }
                 });
             }
+            ServerMsg::AccountLogin { account, tool, api_key } => {
+                if let Some(tool) = crate::tools::Tool::parse(&tool) {
+                    tokio::spawn(accounts::login(home_of(&cfg.workspaces), out.clone(), account, tool, api_key.map(|k| k.0)));
+                }
+            }
+            ServerMsg::AccountCode { account, code } => {
+                let out = out.clone();
+                tokio::spawn(async move {
+                    if !accounts::give_code(account, &code.0).await {
+                        out.send(WorkerMsg::AccountStatus { account, ok: false, email: String::new(), error: "No sign-in is waiting for this account. Press Sign in again.".into(), removed: false });
+                    }
+                });
+            }
+            ServerMsg::AccountLogout { account, tool, remove } => {
+                if let Some(tool) = crate::tools::Tool::parse(&tool) {
+                    tokio::spawn(accounts::logout(home_of(&cfg.workspaces), out.clone(), account, tool, remove));
+                }
+            }
             ServerMsg::Transcribe { request_id, audio, language } => {
                 let out = out.clone();
                 let home = home_of(&cfg.workspaces);
@@ -478,6 +497,7 @@ async fn watch_tools(mut last: Tools, out: Arc<Outbox>, home: PathBuf) {
         first = false;
         let mut now = detect_tools(&home).await;
         models::fill(&mut now).await;
+        accounts::report_all(&home, &out).await;
         if now != last {
             out.send(WorkerMsg::Tools { tools: now.clone() });
             last = now;

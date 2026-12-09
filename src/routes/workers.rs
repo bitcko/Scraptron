@@ -463,6 +463,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
                 online: true,
             });
             tell_missing(s, worker_id, &missing).await?;
+            super::accounts::on_connect(s, worker_id).await?;
             // A different scraptron for its platform: tell it to update when idle (this Mac's own worker
             // always runs the server's binary, so it never needs to).
             if !binary_sha256.is_empty() {
@@ -626,6 +627,8 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
         }
         WorkerMsg::RepoInfo { request_id, info } => s.hub.deliver_repo(request_id, info),
         WorkerMsg::Dir { request_id, listing } => s.hub.deliver_dir(request_id, listing),
+        WorkerMsg::AccountPrompt { account, url, code } => super::accounts::on_prompt(s, worker_id, account, url, code).await?,
+        WorkerMsg::AccountStatus { account, ok, email, error, removed } => super::accounts::on_status(s, worker_id, account, ok, email, error, removed).await?,
         WorkerMsg::AgentFiles { request_id, found } => s.hub.deliver_agent_files(request_id, found),
         WorkerMsg::BranchDone { request_id, outcome } => s.hub.deliver_branch(request_id, outcome),
         WorkerMsg::Tools { tools } => {

@@ -358,6 +358,37 @@ pub enum ServerMsg {
     Update {
         sha256: String,
     },
+    /// Start the tool's own sign-in for an extra account in its own folder (`worker/accounts.rs`). Gemini CLI
+    /// takes an API key instead, saved in that folder.
+    AccountLogin {
+        account: Uuid,
+        tool: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        api_key: Option<Secret>,
+    },
+    /// The code the person pasted, for Claude Code's waiting sign-in.
+    AccountCode {
+        account: Uuid,
+        code: Secret,
+    },
+    /// Sign the account out; with `remove`, delete its folder too.
+    AccountLogout {
+        account: Uuid,
+        tool: String,
+        #[serde(default)]
+        remove: bool,
+    },
+}
+
+/// A code or a key on its way to a worker: sent as it is, never shown in logs.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(…)")
+    }
 }
 
 /// A file attached to a message, as the worker fetches and places it.
@@ -557,6 +588,25 @@ pub enum WorkerMsg {
         text: String,
         #[serde(default)]
         error: String,
+    },
+    /// An account's sign-in is waiting for the person: the link to open, and Codex's device code.
+    AccountPrompt {
+        account: Uuid,
+        url: String,
+        #[serde(default)]
+        code: String,
+    },
+    /// How an account stands after a sign-in, a sign-out or a check: signed in (and as whom), or why not.
+    /// `removed`: its folder is gone.
+    AccountStatus {
+        account: Uuid,
+        ok: bool,
+        #[serde(default)]
+        email: String,
+        #[serde(default)]
+        error: String,
+        #[serde(default)]
+        removed: bool,
     },
     /// Answer to `CommentIssue`.
     Commented {

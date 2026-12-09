@@ -7,7 +7,7 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, PgPool};
@@ -15,6 +15,8 @@ use uuid::Uuid;
 
 use crate::access::{self, Actor, Role};
 use crate::error::{ApiResult, AppError};
+use crate::hub::{AccountPrompt, UiEvent};
+use crate::protocol::{Secret, ServerMsg};
 use crate::state::AppState;
 use crate::tools::Tool;
 use crate::validate;
@@ -24,6 +26,10 @@ pub fn router() -> Router<AppState> {
         .route("/workers/{id}/accounts", get(list).post(create))
         .route("/accounts", get(mine))
         .route("/accounts/{id}", delete(remove))
+        .route("/accounts/{id}/sign-in", post(sign_in))
+        .route("/accounts/{id}/code", post(send_code))
+        .route("/accounts/{id}/sign-out", post(sign_out))
+        .route("/accounts/{id}/prompt", get(prompt))
 }
 
 /// The project's routes, nested under `/projects` by `projects::router`.
@@ -50,7 +56,6 @@ pub struct NewAccount {
     label: String,
     /// Gemini CLI only: an API key, handed to the worker once and not kept here.
     #[serde(default)]
-    #[allow(dead_code)] // used by the sign-in on the worker
     api_key: Option<String>,
 }
 
@@ -101,6 +106,11 @@ async fn create(State(s): State<AppState>, actor: Actor, Path(worker): Path<Uuid
     own(&s.db, &actor, worker).await?;
     let tool = tool_of(&i.tool)?;
     let label = validate::account_label(&i.label)?;
+    let key = i.api_key.as_deref().map(str::trim).filter(|k| !k.is_empty()).map(str::to_string);
+    if tool == Tool::Gemini && key.is_none() {
+        return Err(AppError::bad("Give the Gemini API key for this account (from Google AI Studio)."));
+    }
+    online(&s, worker).await?;
     let taken: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM worker_accounts WHERE worker_id = $1 AND tool = $2 AND label = $3)")
         .bind(worker)
         .bind(tool.id())
@@ -116,7 +126,8 @@ async fn create(State(s): State<AppState>, actor: Actor, Path(worker): Path<Uuid
         .bind(&label)
         .fetch_one(&s.db)
         .await?;
-    let a = sqlx::query_as(&format!("{SELECT} WHERE a.id = $1")).bind(id).fetch_one(&s.db).await?;
+    let a: WorkerAccount = sqlx::query_as(&format!("{SELECT} WHERE a.id = $1")).bind(id).fetch_one(&s.db).await?;
+    start_login(&s, &a, key);
     Ok((StatusCode::CREATED, Json(a)))
 }
 
@@ -131,6 +142,10 @@ async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -
         return Err(AppError::Conflict(format!("{} is used by {}. Pick another account there first.", a.label, used.join(", "))));
     }
     sqlx::query("UPDATE worker_accounts SET status = 'removing' WHERE id = $1").bind(id).execute(&s.db).await?;
+    s.hub.account_prompts.lock().unwrap().remove(&id);
+    // An offline worker hears of it when it connects (`on_connect`); the row goes once it confirms.
+    s.hub.send(a.worker_id, ServerMsg::AccountLogout { account: id, tool: a.tool.clone(), remove: true });
+    changed(&s, a.worker_id);
     Ok(StatusCode::ACCEPTED)
 }
 
@@ -183,4 +198,138 @@ async fn set_project_account(State(s): State<AppState>, actor: Actor, Path(proje
         }
     }
     Ok(Json(accounts_of(&s.db, project).await?))
+}
+
+/// The worker is online, or a 409 that says so.
+async fn online(s: &AppState, worker: Uuid) -> ApiResult<()> {
+    if s.hub.is_online(worker) {
+        return Ok(());
+    }
+    let name: String = sqlx::query_scalar("SELECT name FROM workers WHERE id = $1").bind(worker).fetch_one(&s.db).await?;
+    Err(AppError::Conflict(format!("{name} is offline. Start its worker, then sign in.")))
+}
+
+fn changed(s: &AppState, worker_id: Uuid) {
+    s.hub.emit(UiEvent::Worker { worker_id, online: s.hub.is_online(worker_id) });
+}
+
+fn start_login(s: &AppState, a: &WorkerAccount, api_key: Option<String>) {
+    s.hub.account_prompts.lock().unwrap().insert(a.id, AccountPrompt::default());
+    s.hub.send(a.worker_id, ServerMsg::AccountLogin { account: a.id, tool: a.tool.clone(), api_key: api_key.map(Secret) });
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct SignInInput {
+    #[serde(default)]
+    api_key: Option<String>,
+}
+
+/// Signs an account in again (it was signed out, or the sign-in was given up).
+async fn sign_in(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, body: Option<Json<SignInInput>>) -> ApiResult<Json<WorkerAccount>> {
+    let a = own_account(&s.db, &actor, id).await?;
+    if a.status == "removing" {
+        return Err(AppError::Conflict(format!("{} is being removed.", a.label)));
+    }
+    let key = body.and_then(|b| b.0.api_key).map(|k| k.trim().to_string()).filter(|k| !k.is_empty());
+    if a.tool == Tool::Gemini.id() && key.is_none() {
+        return Err(AppError::bad("Give the Gemini API key for this account (from Google AI Studio)."));
+    }
+    online(&s, a.worker_id).await?;
+    sqlx::query("UPDATE worker_accounts SET status = 'signing_in' WHERE id = $1").bind(id).execute(&s.db).await?;
+    start_login(&s, &a, key);
+    changed(&s, a.worker_id);
+    Ok(Json(sqlx::query_as(&format!("{SELECT} WHERE a.id = $1")).bind(id).fetch_one(&s.db).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CodeInput {
+    code: String,
+}
+
+/// Claude Code's code, pasted by the person, for the sign-in waiting on the worker.
+async fn send_code(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<CodeInput>) -> ApiResult<StatusCode> {
+    let a = own_account(&s.db, &actor, id).await?;
+    let code = i.code.trim();
+    if code.is_empty() || code.len() > 512 || code.chars().any(char::is_control) {
+        return Err(AppError::bad("Paste the code the sign-in page shows."));
+    }
+    let waiting = a.status == "signing_in" && s.hub.account_prompts.lock().unwrap().get(&id).is_some_and(|p| !p.url.is_empty());
+    if !waiting {
+        return Err(AppError::Conflict(format!("No sign-in is waiting for {}. Press Sign in again.", a.label)));
+    }
+    online(&s, a.worker_id).await?;
+    s.hub.send(a.worker_id, ServerMsg::AccountCode { account: id, code: Secret(code.to_string()) });
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Signs an account out on its machine (the tool's own sign-out); the account stays, to sign in again.
+async fn sign_out(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+    let a = own_account(&s.db, &actor, id).await?;
+    online(&s, a.worker_id).await?;
+    s.hub.account_prompts.lock().unwrap().remove(&id);
+    s.hub.send(a.worker_id, ServerMsg::AccountLogout { account: id, tool: a.tool.clone(), remove: false });
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Where the account's sign-in stands: the link to open (and Codex's code), or what went wrong.
+async fn prompt(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<AccountPrompt>> {
+    own_account(&s.db, &actor, id).await?;
+    let p = s.hub.account_prompts.lock().unwrap().get(&id).cloned();
+    p.map(Json).ok_or_else(|| AppError::not_found("Sign-in"))
+}
+
+/// A worker says its sign-in for `account` is waiting: keep the link for the owner's browser.
+pub async fn on_prompt(s: &AppState, worker_id: Uuid, account: Uuid, url: String, code: String) -> Result<(), sqlx::Error> {
+    let mine: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM worker_accounts WHERE id = $1 AND worker_id = $2 AND status = 'signing_in')").bind(account).bind(worker_id).fetch_one(&s.db).await?;
+    if mine && url.starts_with("https://") {
+        s.hub.account_prompts.lock().unwrap().insert(account, AccountPrompt { url, code, error: String::new() });
+        changed(s, worker_id);
+    }
+    Ok(())
+}
+
+/// A worker says how an account stands. Only that worker's own accounts are touched.
+pub async fn on_status(s: &AppState, worker_id: Uuid, account: Uuid, ok: bool, email: String, error: String, removed: bool) -> Result<(), sqlx::Error> {
+    if removed {
+        sqlx::query("DELETE FROM worker_accounts WHERE id = $1 AND worker_id = $2 AND status = 'removing'").bind(account).bind(worker_id).execute(&s.db).await?;
+        s.hub.account_prompts.lock().unwrap().remove(&account);
+        changed(s, worker_id);
+        return Ok(());
+    }
+    let email: String = email.chars().take(200).collect();
+    let status = if ok { "ready" } else { "signed_out" };
+    let n = sqlx::query("UPDATE worker_accounts SET status = $3, email = CASE WHEN $4 = '' THEN email ELSE $4 END WHERE id = $1 AND worker_id = $2 AND status <> 'removing' AND (status <> $3 OR ($4 <> '' AND email <> $4))")
+        .bind(account)
+        .bind(worker_id)
+        .bind(status)
+        .bind(&email)
+        .execute(&s.db)
+        .await?
+        .rows_affected();
+    let had_prompt = {
+        let mut prompts = s.hub.account_prompts.lock().unwrap();
+        if ok {
+            prompts.remove(&account).is_some()
+        } else if let Some(p) = prompts.get_mut(&account) {
+            p.error = error.chars().take(300).collect();
+            p.url.clear();
+            true
+        } else {
+            false
+        }
+    };
+    if n > 0 || had_prompt {
+        changed(s, worker_id);
+    }
+    Ok(())
+}
+
+/// A worker connected: it finishes removals it missed while away. Sign-ins keep going: their process outlives a
+/// lost connection, and the worker reports how each ended.
+pub async fn on_connect(s: &AppState, worker_id: Uuid) -> Result<(), sqlx::Error> {
+    let gone: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, tool FROM worker_accounts WHERE worker_id = $1 AND status = 'removing'").bind(worker_id).fetch_all(&s.db).await?;
+    for (account, tool) in gone {
+        s.hub.send(worker_id, ServerMsg::AccountLogout { account, tool, remove: true });
+    }
+    Ok(())
 }

@@ -28,6 +28,8 @@ const GIT_TOOLS: [&str; 4] = ["Bash(git:*)", "Bash(gh:*)", "Bash(rtk git:*)", "B
 #[derive(Clone, PartialEq)]
 struct Launch {
     permission_mode: String,
+    /// The extra account the tool runs on (`worker/accounts.rs`): another login needs another process.
+    account: Option<Uuid>,
     git_access: bool,
     model: String,
     token: String,
@@ -39,7 +41,7 @@ struct Launch {
 
 impl Launch {
     fn of(a: &AgentSpec) -> Launch {
-        Launch { permission_mode: a.permission_mode.clone(), git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone() }
+        Launch { permission_mode: a.permission_mode.clone(), account: a.account, git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone() }
     }
 }
 
@@ -152,6 +154,18 @@ pub(super) struct Sessions {
 }
 
 impl Sessions {
+    /// The folder of the extra account `agent` runs on, and what tells `tool` to use it. None: the usual login.
+    fn account(&self, tool: Tool, agent: &AgentSpec) -> (Option<PathBuf>, Vec<(String, String)>) {
+        match agent.account {
+            Some(a) => {
+                let dir = super::accounts::folder(self.root.parent().unwrap_or(&self.root), a);
+                let env = super::accounts::env_for(tool, &dir);
+                (Some(dir), env)
+            }
+            None => (None, Vec::new()),
+        }
+    }
+
     pub fn new(out: Arc<Outbox>, root: PathBuf, server: String, token: String) -> Self {
         guard::protect(&root);
         left::end_left(&root);
@@ -569,7 +583,10 @@ impl Sessions {
             }
         }
         loop {
-            let mut child = claude::spawn(guard::command(bin, &self.root, own.as_deref()), agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
+            let (account, env) = self.account(Tool::Claude, agent);
+            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref());
+            cmd.envs(env);
+            let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
             if !self.born(id, &child) {
                 return Err(String::new());
             }
@@ -706,7 +723,8 @@ impl Sessions {
         });
         let skills = super::skills::session_dir(self.root.parent().unwrap_or(&self.root), id, &agent.skills).map_err(|e| format!("Could not set up the agent's skills: {e}"))?;
         let skills_root = skills.map(|d| d.join("skills"));
-        let c = codex::Codex::start(bin, cwd, agent, resume.as_deref(), mcp, skills_root.as_deref(), |child| self.born(id, child)).await?;
+        let (_, env) = self.account(Tool::Codex, agent);
+        let c = codex::Codex::start(bin, cwd, agent, resume.as_deref(), mcp, skills_root.as_deref(), &env, |child| self.born(id, child)).await?;
         let _ = tokio::fs::write(&thread_file, &c.thread_id).await;
         let codex::Codex { mut child, stdin, mut lines, thread_id, .. } = c;
         let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
@@ -768,7 +786,10 @@ impl Sessions {
         let policy = if agent.kind == "agent" { None } else { Some(write_gemini_policy(&self.root).map_err(|e| format!("Could not set up the {} tools: {e}", Tool::Gemini))?) };
         loop {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
-            let mut child = gemini::spawn(guard::command(bin, &self.root, None), agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
+            let (account, account_env) = self.account(Tool::Gemini, agent);
+            let mut cmd = guard::command(bin, &self.root, None, account.as_deref());
+            cmd.envs(account_env);
+            let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
             if !self.born(id, &child) {
                 return Err(String::new());
             }

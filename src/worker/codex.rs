@@ -133,6 +133,8 @@ impl Codex {
 
     /// Starts `codex app-server`, initializes, and starts a new thread or resumes `resume_thread`.
     /// `mcp`: extra MCP servers for this thread (Scraptron's tools), as Codex config `mcp_servers`.
+    /// `env`: an extra account's folder (`CODEX_HOME`), when the chat runs on one.
+    #[allow(clippy::too_many_arguments)]
     pub async fn start(
         bin: &Path,
         cwd: &Path,
@@ -140,6 +142,7 @@ impl Codex {
         resume_thread: Option<&str>,
         mcp: Option<Value>,
         skills_root: Option<&Path>,
+        env: &[(String, String)],
         born: impl FnOnce(&Child) -> bool,
     ) -> Result<Codex, String> {
         let config = mcp.map(|m| json!({ "mcp_servers": m }));
@@ -157,6 +160,7 @@ impl Codex {
             .kill_on_drop(true);
         crate::os::own_group(&mut cmd);
         super::guard::scrub(&mut cmd);
+        cmd.envs(env.iter().map(|(k, v)| (k, v)));
         for k in ["CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"] {
             cmd.env_remove(k);
         }

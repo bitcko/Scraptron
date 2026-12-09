@@ -333,3 +333,34 @@ pub async fn on_connect(s: &AppState, worker_id: Uuid) -> Result<(), sqlx::Error
     }
     Ok(())
 }
+
+/// The account a project's chat runs on for `tool`, checked: its worker is online (`must_be_on`: the chat's own
+/// worker, for a later turn), it is signed in, and `user` owns that machine. Never another account instead.
+pub async fn for_chat(s: &AppState, user: Option<Uuid>, project: Uuid, tool: &str, must_be_on: Option<Uuid>) -> ApiResult<Option<WorkerAccount>> {
+    let Some(a) = project_account(&s.db, project, tool).await? else { return Ok(None) };
+    let tool_name = Tool::parse(tool).map(Tool::name).unwrap_or("tool");
+    if let Some(w) = must_be_on.filter(|w| *w != a.worker_id) {
+        let _ = w;
+        return Err(AppError::Conflict(format!("This project now runs {tool_name} on {} on {}. Start a new chat for it.", a.label, a.worker_name)));
+    }
+    if !s.hub.is_online(a.worker_id) {
+        return Err(AppError::Conflict(format!("{} ({tool_name}) is on {}, which is offline. Start its worker, then try again.", a.label, a.worker_name)));
+    }
+    let owner: (Option<Uuid>, Option<String>) = sqlx::query_as("SELECT w.owner_id, u.name FROM workers w LEFT JOIN users u ON u.id = w.owner_id WHERE w.id = $1").bind(a.worker_id).fetch_one(&s.db).await?;
+    let admin: bool = match user {
+        Some(u) => sqlx::query_scalar("SELECT role = 'admin' FROM users WHERE id = $1").bind(u).fetch_optional(&s.db).await?.unwrap_or(false),
+        None => false,
+    };
+    let owns = match owner.0 {
+        Some(o) => Some(o) == user,
+        None => admin,
+    };
+    if !owns {
+        let who = owner.1.unwrap_or_else(|| "its owner".into());
+        return Err(AppError::bad(format!("This project's {} account runs only for {who}. Ask them to start it, or pick Default.", a.label)));
+    }
+    if a.status != "ready" {
+        return Err(AppError::bad(format!("The {} {tool_name} account on {} is signed out. Sign in again on the Workers page.", a.label, a.worker_name)));
+    }
+    Ok(Some(a))
+}

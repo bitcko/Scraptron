@@ -95,6 +95,7 @@ PY
     *SKETCH*) echo sketch > sketch.txt; say sketching; sleep 2; say sketched; done_ ;;
     *DRAW*) echo '<svg/>' > drawing.svg; rm -f brief.md; say drew; done_ ;;
     *FOREVER*) say started; sleep 600 & wait ;;
+    *WHICHACCOUNT*) say "account=${CLAUDE_CONFIG_DIR:-default}"; done_ ;;
     *LOCALENV*) say "base=${ANTHROPIC_BASE_URL%%:*} model=$ANTHROPIC_SMALL_FAST_MODEL key=$ANTHROPIC_AUTH_TOKEN"; done_ ;;
     *) say ok; done_ ;;
   esac
@@ -1182,4 +1183,19 @@ async fn an_account_signs_in_through_the_app(db: PgPool) {
     o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountLogout { account: acc, tool: "claude".into(), remove: true });
     sqlx::query("UPDATE worker_accounts SET status = 'removing' WHERE id = $1").bind(acc).execute(&o.db).await.unwrap();
     o.until("removed", 10, || async { !dir.exists() }).await;
+}
+
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_project_on_an_account_runs_its_agents_there(db: PgPool) {
+    let o = Office::new(db).await;
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    let acc: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(o.worker).fetch_one(&o.db).await.unwrap();
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1, 'claude', $2)").bind(o.project).bind(acc).execute(&o.db).await.unwrap();
+    o.say(chat, "WHICHACCOUNT").await;
+    o.until("a new process", 10, || async { starts(chat).len() == 2 }).await;
+    let home = o.root.parent().unwrap().to_path_buf();
+    let dir = scraptron::worker::accounts::folder(&home, acc);
+    o.has_said(chat, &format!("account={}", dir.display())).await;
 }

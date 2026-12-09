@@ -23,12 +23,12 @@ pub fn scrub(cmd: &mut Command) {
 }
 
 /// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
-/// its tools' configuration.
-pub fn command(bin: &Path, root: &Path, own: Option<&Path>) -> Command {
+/// its tools' configuration. `account`: the folder of the extra account it runs on, the only one it may use.
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>) -> Command {
     let mut cmd = match wanted() {
         Ok(()) => {
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&homes(root), own)).arg(bin);
+            c.arg("-p").arg(profile(&homes(root), own, account)).arg(bin);
             c
         }
         Err(why) => {
@@ -65,7 +65,7 @@ pub fn git() -> Command {
             all.sort();
             all.dedup();
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&all, None)).arg("/usr/bin/env").arg("git");
+            c.arg("-p").arg(profile(&all, None, None)).arg("/usr/bin/env").arg("git");
             c
         }
         _ => Command::new("git"),
@@ -107,7 +107,7 @@ fn quote(p: &Path) -> String {
 }
 
 /// The sandbox profile: everything is allowed but the secrets.
-fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
+fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>) -> String {
     let mut p = String::from("(version 1)\n(allow default)\n");
     // What is guarded goes by its path: the folders it lies in must keep their names.
     let mut pinned: Vec<PathBuf> = homes.to_vec();
@@ -122,7 +122,8 @@ fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
         p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("skills"))));
         // The policy that holds an assistant on Gemini CLI to Scraptron's tools: Gemini reads it, no agent changes it.
         p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&h.join("policies"))));
-        for d in ["mcp", "codex-threads", "agents", "postgres"] {
+        // Extra tool accounts: each agent only its own (allowed last, below).
+        for d in ["mcp", "codex-threads", "agents", "postgres", "accounts"] {
             p.push_str(&format!("(deny file-read* file-write* file-link (subpath {}))\n", quote(&h.join(d))));
         }
         // Where the manager's configurations were kept before.
@@ -184,6 +185,10 @@ fn profile(homes: &[PathBuf], own: Option<&Path>) -> String {
         let own = own.canonicalize().unwrap_or_else(|_| own.to_path_buf());
         p.push_str(&format!("(allow file-read* (literal {}))\n", quote(&own)));
     }
+    if let Some(a) = account {
+        let a = a.canonicalize().unwrap_or_else(|_| a.to_path_buf());
+        p.push_str(&format!("(allow file-read* file-write* (subpath {}))\n", quote(&a)));
+    }
     p
 }
 
@@ -193,10 +198,19 @@ mod tests {
 
     #[test]
     fn profile_names_the_secrets_and_escapes_paths() {
-        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")));
+        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")), None);
         assert!(p.contains(r#"(literal "/h/a \"b\" \\c/token")"#), "{p}");
         assert!(p.contains(r#"(subpath "/h/a \"b\" \\c/mcp")"#), "{p}");
         assert!(p.trim_end().ends_with(r#"(allow file-read* (literal "/h/x/mcp/agent-1.json"))"#), "its own comes last, so it counts: {p}");
+    }
+
+    #[test]
+    fn profile_denies_other_accounts() {
+        let p = profile(&[PathBuf::from("/h")], None, Some(Path::new("/h/accounts/a")));
+        assert!(p.contains(r#"(deny file-read* file-write* file-link (subpath "/h/accounts"))"#), "{p}");
+        assert!(p.trim_end().ends_with(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "its own account comes last: {p}");
+        let p = profile(&[PathBuf::from("/h")], None, None);
+        assert!(p.contains(r#"(subpath "/h/accounts")"#) && !p.contains("(allow file-read* file-write*"), "{p}");
     }
 
     #[test]

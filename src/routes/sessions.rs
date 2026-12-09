@@ -576,7 +576,7 @@ impl WorkerCandidate {
     }
 
     fn picked(&self) -> Picked {
-        Picked { worker_id: self.id, limits: if self.owned { None } else { self.share().map(Limits::of) }, tool: None }
+        Picked { worker_id: self.id, limits: if self.owned { None } else { self.share().map(Limits::of) }, tool: None, account: None }
     }
 }
 
@@ -613,6 +613,8 @@ impl Limits {
 pub struct Picked {
     pub worker_id: Uuid,
     pub limits: Option<Limits>,
+    /// The project's account for the tool, on this worker (`routes::accounts`).
+    pub account: Option<Uuid>,
     /// The tool an assistant runs on there, when Scraptron picked it.
     pub tool: Option<crate::tools::Tool>,
 }
@@ -638,6 +640,23 @@ fn assistant_name(kind: &str) -> &'static str {
 /// runs on this machine (its tools talk to the local API), on its chosen tool, or (`provider` empty) the first
 /// one there of Claude Code, Codex and Gemini CLI.
 async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
+    // A project that picked an account for this tool runs its agents' chats there, on that account, or not at all.
+    let mut account = None;
+    if let (Some(p), "agent") = (project_id, agent.kind.as_str()) {
+        if let Some(a) = super::accounts::for_chat(s, Some(actor.id), p, crate::tools::Tool::of(provider).id(), None).await? {
+            if wanted.is_some_and(|w| w != a.worker_id) {
+                return Err(AppError::Conflict(format!("This project's chats run on {} on {}.", a.label, a.worker_name)));
+            }
+            wanted = Some(a.worker_id);
+            account = Some(a.id);
+        }
+    }
+    let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted).await?;
+    picked.account = account;
+    Ok(picked)
+}
+
+async fn choose_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &str, project_id: Option<Uuid>, mut wanted: Option<Uuid>) -> ApiResult<Picked> {
     let manager = agent.kind != "agent";
     let mut local_repo: Option<Vec<Uuid>> = None;
     // A project without git has its folder on one machine: it runs there or not at all.
@@ -727,7 +746,7 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
             if !c.has_model {
                 return Err(AppError::Conflict(format!("This machine has no {}. {}", local_label(agent), local_hint(agent))));
             }
-            return Ok(Picked { worker_id: c.id, limits: None, tool: Some(tool) });
+            return Ok(Picked { worker_id: c.id, limits: None, tool: Some(tool), account: None });
         }
         let mine: Vec<&WorkerCandidate> = cands.iter().filter(|c| c.owned).collect();
         if mine.is_empty() {
@@ -741,7 +760,7 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent: &AgentSpec, provider: &
             .into_iter()
             .filter(|(c, _)| c.has_model)
             .min_by_key(|(c, _)| c.active)
-            .map(|(c, t)| Picked { worker_id: c.id, limits: None, tool: Some(t) })
+            .map(|(c, t)| Picked { worker_id: c.id, limits: None, tool: Some(t), account: None })
             .ok_or_else(|| AppError::Conflict(format!("None of your online workers has {}. {}", local_label(agent), local_hint(agent))));
     }
     let label = runs_on.name();
@@ -1057,6 +1076,8 @@ async fn specs(
         local,
         // Filled in for the person running the chat (`mcp_servers::for_chat`).
         mcp: Vec::new(), skills: Vec::new(),
+        // The project's account, checked when the chat's worker is chosen (`accounts::for_chat`).
+        account: None,
     };
     Ok((agent, workspace, provider))
 }
@@ -1234,6 +1255,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     let worker_id = picked.worker_id;
     let provider = picked.tool.map(|t| t.id().to_string()).unwrap_or(provider);
     agent.provider = provider.clone();
+    agent.account = picked.account;
     let id = Uuid::new_v4();
     // Every session's Scraptron tools act as that session (the manager's, and teammates' messages).
     agent.pm_token = s.security.pm_token_for(id);
@@ -1420,6 +1442,9 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
         to_send = format!("[Scraptron update: your notes changed.{notes}]\n\n{to_send}");
     }
     agent.pm_token = s.security.pm_token_for(id);
+    if let (Some(p), "agent") = (session.project_id, agent.kind.as_str()) {
+        agent.account = super::accounts::for_chat(s, session.user_id, p, &session.provider, Some(worker_id)).await?.map(|a| a.id);
+    }
     let mut share = None;
     if agent.kind == "agent" {
         agent.mcp = super::mcp_servers::for_chat(s, session.agent_id, session.project_id, session.user_id).await?;

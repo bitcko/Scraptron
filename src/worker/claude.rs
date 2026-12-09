@@ -313,7 +313,7 @@ mod tests {
             kind: "agent".into(),
             pm_token: String::new(),
             git_access: false,
-            local: String::new(), mcp: Vec::new(), skills: Vec::new()
+            local: String::new(), mcp: Vec::new(), skills: Vec::new(), account: None
         }
     }
 

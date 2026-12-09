@@ -28,6 +28,10 @@ pub struct AgentSpec {
     /// own account. Empty: the usual way.
     #[serde(default)]
     pub local: String,
+    /// One of this machine's extra accounts for the tool (`worker/accounts.rs`), the one the chat's project
+    /// picked. `None`: the tool's usual login.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<Uuid>,
     /// The person's own MCP servers for this chat (`routes::mcp_servers`), with their secrets; Scraptron's own
     /// server isn't among them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

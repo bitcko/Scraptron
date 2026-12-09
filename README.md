@@ -6,7 +6,7 @@ Scraptron is open-source, self-hosted software for running AI coding agents (Cla
 
 You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
 
-Everything runs on your machines. A hosted server is supported ([docs/HOSTING.md](docs/HOSTING.md)), but none has been deployed yet.
+Everything runs on your machines. A hosted server is supported too: one server, with workers on any machine connecting over `wss://` ([docs/HOSTING.md](docs/HOSTING.md)).
 
 **Contents:** [Run it](#run-it) · [Updating from an older install](#updating-from-an-older-install) · [CEO Manager](#ceo-manager) · [Codex agents](#codex-agents) · [More machines](#more-machines-workers) · [People and sharing](#people-and-sharing) · [Hosting](#hosting-it-one-server-workers-anywhere) · [Account security](#account-security) · [Repositories](#repositories-git-and-github) · [Memory](#memory-what-agents-keep-between-chats) · [Chat](#chat-with-agents) · [Search and status](#finding-things-long-lists-and-who-is-working) · [Office](#the-office-and-chat) · [Tests](#tests) · [Security](#security) · [Configuration](#configuration) · [Known limits](#known-limits)
 
@@ -21,7 +21,7 @@ Everything runs on your machines. A hosted server is supported ([docs/HOSTING.md
 | 5 | Codex agents (`codex app-server`) | **done** |
 | 6 | Many workers (more machines, joined with a token) | **done** |
 | 7 | Users and sharing: project members with roles, workers shared with permissions | **done** |
-| 8 | Hosted server (e.g. one EC2 instance) with workers connecting over `wss://` | **done** in code; not deployed yet |
+| 8 | Hosted server (e.g. one EC2 instance) with workers connecting over `wss://` | **done** |
 
 How it works now is in [docs/CODEMAP.md](docs/CODEMAP.md), what was built and checked in [HANDOFF.md](HANDOFF.md), and the original design in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

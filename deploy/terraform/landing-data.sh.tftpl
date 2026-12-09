@@ -112,7 +112,8 @@ ${domain} {
 		-Server
 	}
 }
-www.${domain} {
+# http://www. is named too, so it goes straight to the canonical address in one hop, not through https://www. first.
+www.${domain}, http://www.${domain} {
 	redir https://${domain}{uri} permanent
 }
 CADDY

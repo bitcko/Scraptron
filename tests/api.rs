@@ -6867,3 +6867,110 @@ async fn the_manager_reads_chat_files_only_on_machines_its_person_may_use(db: Pg
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
     assert!(rx.try_recv().is_err(), "nothing was asked of Olga's Mac");
 }
+
+// ---- Worker accounts (more than one tool account on a machine) ----
+
+impl World {
+    /// An account row as it is once signed in.
+    async fn ready_account(&self, worker: Uuid, tool: &str, label: &str) -> Uuid {
+        sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, email, status) VALUES ($1, $2, $3, 'w@example.com', 'ready') RETURNING id")
+            .bind(worker).bind(tool).bind(label).fetch_one(&self.db).await.unwrap()
+    }
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn accounts_owner_adds_lists_and_removes(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let (st, a) = Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).json(json!({"tool": "claude", "label": "Work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{a}");
+    assert_eq!(a["status"], "signing_in");
+    assert_eq!(a["label"], "Work");
+    let (st, list) = Call::new("GET", &format!("/api/workers/{wid}/accounts")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{list}");
+    assert_eq!(list.as_array().unwrap().len(), 1);
+    let (st, mine) = Call::new("GET", "/api/accounts").as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{mine}");
+    assert_eq!(mine[0]["worker_name"], "Mac");
+    let (st, e) = Call::new("DELETE", &format!("/api/accounts/{}", id_of(&a))).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{e}");
+    let status: String = sqlx::query_scalar("SELECT status FROM worker_accounts WHERE id = $1").bind(id_of(&a)).fetch_one(&w.db).await.unwrap();
+    assert_eq!(status, "removing");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn accounts_hidden_from_others_and_admins(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let acc = w.ready_account(wid, "claude", "Work").await;
+    let (_, bob) = w.person("bob", "member").await;
+    let (_, admin) = w.person("ada", "admin").await;
+    for who in [&bob, &admin] {
+        assert_eq!(Call::new("GET", &format!("/api/workers/{wid}/accounts")).as_user(who).send(&w.app).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(Call::new("POST", &format!("/api/workers/{wid}/accounts")).as_user(who).json(json!({"tool": "claude", "label": "X"})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(who).send(&w.app).await.0, StatusCode::NOT_FOUND);
+        let (_, mine) = Call::new("GET", "/api/accounts").as_user(who).send(&w.app).await;
+        assert_eq!(mine.as_array().map(Vec::len), Some(0), "{mine}");
+    }
+    // The local token may not change accounts.
+    assert_eq!(Call::new("POST", &format!("/api/workers/{wid}/accounts")).json(json!({"tool": "claude", "label": "X"})).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("DELETE", &format!("/api/accounts/{acc}")).send(&w.app).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn accounts_label_rules(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let url = format!("/api/workers/{wid}/accounts");
+    let add = |tool: &str, label: &str| Call::new("POST", &url).as_user(&w.cookie).json(json!({"tool": tool, "label": label}));
+    for bad in [String::new(), "-x".into(), "x".repeat(41)] {
+        assert_eq!(add("claude", &bad).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(add("vim", "Work").send(&w.app).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(add("claude", "Work").send(&w.app).await.0, StatusCode::CREATED);
+    let (st, e) = add("claude", "Work").send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "There is already a Claude Code account named Work on this machine.");
+    // The same name for another tool is fine.
+    assert_eq!(add("codex", "Work").send(&w.app).await.0, StatusCode::CREATED);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn project_account_rules(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let (bob, _bob_cookie) = w.person("bob", "member").await;
+    let (bwid, _brx) = w.worker("Bob's PC", bob, 4).await;
+    let theirs = w.ready_account(bwid, "claude", "Bob").await;
+    let url = format!("/api/projects/{}/accounts", w.project);
+    let set = |acc: Option<Uuid>| Call::new("PUT", &url).as_user(&w.cookie).json(json!({"tool": "claude", "account_id": acc}));
+    assert_eq!(set(Some(theirs)).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    let out: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'signed_out') RETURNING id").bind(wid).fetch_one(&w.db).await.unwrap();
+    let (st, e) = set(Some(out)).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(e["error"], "Work is signed out. Sign in again on the Workers page.");
+    let codex = w.ready_account(wid, "codex", "Work").await;
+    assert_eq!(set(Some(codex)).send(&w.app).await.0, StatusCode::BAD_REQUEST, "a Codex account isn't a Claude Code one");
+    let ok = w.ready_account(wid, "claude", "Personal").await;
+    let (st, v) = set(Some(ok)).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["claude"]["id"], ok.to_string());
+    assert!(v["codex"].is_null());
+    let (_, v) = Call::new("GET", &url).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(v["claude"]["label"], "Personal");
+    let (st, v) = set(None).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(v["claude"].is_null(), "{v}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn account_in_use_cannot_be_removed(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 4).await;
+    let acc = w.ready_account(wid, "claude", "Work").await;
+    let (st, _) = Call::new("PUT", &format!("/api/projects/{}/accounts", w.project)).as_user(&w.cookie).json(json!({"tool": "claude", "account_id": acc})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK);
+    let (st, e) = Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(e["error"], "Work is used by MyApp. Pick another account there first.");
+}

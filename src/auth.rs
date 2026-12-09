@@ -331,7 +331,7 @@ fn token_may(method: &Method, path: &str) -> bool {
     let parts: Vec<&str> = path.trim_start_matches("/api/").trim_end_matches('/').split('/').collect();
     !matches!(
         parts[..],
-        ["users" | "auth" | "invite" | "invites" | "network" | "workers" | "workspace" | "backups" | "access-tokens", ..] | ["projects", _, "invites" | "members" | "link-repo", ..] | ["teams", _, "people", ..]
+        ["users" | "auth" | "invite" | "invites" | "network" | "workers" | "workspace" | "backups" | "access-tokens" | "accounts", ..] | ["projects", _, "invites" | "members" | "link-repo" | "accounts", ..] | ["teams", _, "people", ..]
     )
 }
 

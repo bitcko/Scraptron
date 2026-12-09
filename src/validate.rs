@@ -92,6 +92,21 @@ pub fn name(field: &str, value: &str) -> Result<String, AppError> {
     Ok(v.to_string())
 }
 
+/// The name of an account on a worker ("Work"): shown in lists and in messages.
+pub fn account_label(value: &str) -> Result<String, AppError> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Err(AppError::bad("Name the account, for example Work."));
+    }
+    if v.chars().count() > 40 {
+        return Err(AppError::bad("The account's name is too long (40 characters at most)."));
+    }
+    if v.starts_with('-') {
+        return Err(AppError::bad("The account's name can't start with -."));
+    }
+    Ok(v.to_string())
+}
+
 /// An email address (just a sanity check; it is only used to match invites and sign in).
 pub fn email(value: &str) -> Result<String, AppError> {
     let v = value.trim().to_lowercase();

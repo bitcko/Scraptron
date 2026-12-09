@@ -43,8 +43,8 @@ vi.mock('../scene/office-scene', () => ({
   },
 }))
 
-const running = (id: string, agent_id: string, title: string) =>
-  SessionDetailSchema.parse({ id, agent_id, agent_name: agent_id, provider: 'claude', title, status: 'running', branch: '', worktree: '', base_commit: '', cost_usd: 0, error: '', created_at: '', updated_at: '' })
+const running = (id: string, agent_id: string, title: string, status = 'running') =>
+  SessionDetailSchema.parse({ id, agent_id, agent_name: agent_id, provider: 'claude', title, status, branch: '', worktree: '', base_commit: '', cost_usd: 0, error: '', created_at: '', updated_at: '' })
 
 /** The office with one agent and the manager both at work (the local manager's agent id is "manager"). */
 async function office(before?: (db: LocalDb) => Promise<void>) {
@@ -53,12 +53,13 @@ async function office(before?: (db: LocalDb) => Promise<void>) {
   const team = unwrap(await new LocalTeamRepository(db).create({ name: 'Development' }))
   const agents = new LocalAgentRepository(db)
   const dev = unwrap(await agents.create({ name: 'backend-dev', team_ids: [team.id] }))
-  unwrap(await agents.create({ name: 'frontend-dev', display_name: 'Omar', role: 'Builds the web app', team_ids: [team.id] }))
+  const omar = unwrap(await agents.create({ name: 'frontend-dev', display_name: 'Omar', role: 'Builds the web app', team_ids: [team.id] }))
+  unwrap(await agents.create({ name: 'designer', display_name: 'Dana', role: 'Draws the screens', team_ids: [team.id] }))
   // The local manager's agent id is "manager".
   const boss = unwrap(await agents.create({ name: 'ceo-manager', display_name: 'Manager' }))
   db.agents.find((a) => a.id === boss.id)!.id = 'manager'
   const container = createContainer({ mode: 'local', db })
-  ;(container.sessions as LocalSessionRepository).sessions.push(running('s1', dev.id, 'Fix the login'), running('s2', 'manager', 'Plan the week'))
+  ;(container.sessions as LocalSessionRepository).sessions.push(running('s1', dev.id, 'Fix the login'), running('s2', 'manager', 'Plan the week'), running('s3', omar.id, 'Polish the header', 'idle'))
   render(
     <AppProviders container={container} queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={['/office']}>
@@ -104,10 +105,21 @@ describe('Office', () => {
     const box = await screen.findByRole('combobox', { name: 'Find an agent' })
     await userEvent.type(box, 'web app')
     const option = await screen.findByRole('option', { name: /Omar/ })
-    expect(option).toHaveTextContent('Resting')
+    await waitFor(() => expect(option).toHaveTextContent('Active'))
     await userEvent.keyboard('{Enter}')
     expect(await screen.findByRole('complementary', { name: 'Chat with Omar' })).toBeInTheDocument()
     expect(scene.focused.at(-1)).toBeTruthy()
+  })
+
+  it('shows working, active and inactive as the Agents page does', async () => {
+    await office()
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Find an agent' }), 'dev')
+    // Omar has a chat open and waiting: active, not resting. The backend dev's chat runs.
+    await waitFor(() => expect(screen.getByRole('option', { name: /Omar/ })).toHaveTextContent('Active'))
+    expect(screen.getByRole('option', { name: /backend-dev/ })).toHaveTextContent('Working')
+    await userEvent.clear(screen.getByRole('combobox', { name: 'Find an agent' }))
+    await userEvent.type(screen.getByRole('combobox', { name: 'Find an agent' }), 'screens')
+    expect(await screen.findByRole('option', { name: /Dana/ })).toHaveTextContent('Inactive')
   })
 
   it('says when no agent matches', async () => {

@@ -6,6 +6,7 @@ import { displayName } from '@/domain/services'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar } from '@/features/shared/status'
+import { useAgentStatuses } from '@/features/shared/use-agent-status'
 import { useProjectOptions } from '@/features/shared/use-project-options'
 import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
@@ -31,6 +32,8 @@ export function OfficeScreen() {
   const agentParam = params.get('agent')
   const withOthers = params.get('others') === '1'
   const vm = useOfficeViewModel(projectId, withOthers)
+  // The same working / active / inactive as the Agents page and the floating agent.
+  const live = useAgentStatuses()
   // The open chat lives in the URL (?agent=), so it survives a reload and can be linked.
   const selectAgent = (id: string | null) =>
     setParams((p) => {
@@ -114,7 +117,7 @@ export function OfficeScreen() {
             </button>
           ))}
         </nav>
-        <AgentSearch agents={vm.manager ? [...vm.agents, { ...vm.manager, id: MANAGER, role: t('managerRole') }] : vm.agents} working={(id) => !!vm.status.get(id)?.working} onPick={find} />
+        <AgentSearch agents={vm.manager ? [...vm.agents, { ...vm.manager, id: MANAGER, role: t('managerRole') }] : vm.agents} stateOf={(id) => live.of(id === MANAGER ? (vm.manager?.id ?? id) : id).state} onPick={find} />
         {projectId && (
           <label className="flex items-center gap-1.5 text-[13px] text-muted">
             <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={withOthers}

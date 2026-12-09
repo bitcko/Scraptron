@@ -2,13 +2,17 @@ import { Search } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
-import { displayName, matchesSearch, normalizeSearch } from '@/domain/services'
-import { AgentAvatar } from '@/features/shared/status'
+import { displayName, matchesSearch, normalizeSearch, type AgentState } from '@/domain/services'
+import { AgentAvatar, AgentStateDot } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
 
-/** Finds an agent of the office by name, person name or role, and flies there: type, then Enter or click. */
-export function AgentSearch({ agents, working, onPick }: { agents: Agent[]; working: (id: string) => boolean; onPick: (id: string) => void }) {
+/**
+ * Finds an agent of the office by name, person name or role, and flies there: type, then Enter or click. Each one
+ * shows its state the way the Agents page does (working, active, inactive).
+ */
+export function AgentSearch({ agents, stateOf, onPick }: { agents: Agent[]; stateOf: (id: string) => AgentState; onPick: (id: string) => void }) {
   const t = useTranslations('Office')
+  const ts = useTranslations('AgentState')
   const list = useId()
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
@@ -81,7 +85,10 @@ export function AgentSearch({ agents, working, onPick }: { agents: Agent[]; work
                 <span className="block truncate text-[13px] font-semibold">{displayName(a)}</span>
                 <span className="block truncate text-[11.5px] text-muted">{a.role || a.name}</span>
               </span>
-              <span className={cn('text-[11px] font-medium', working(a.id) ? 'text-ok' : 'text-muted')}>{working(a.id) ? t('atWork') : t('resting')}</span>
+              <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted">
+                <AgentStateDot state={stateOf(a.id)} decorative className="h-1.5 w-1.5 ring-0" />
+                {ts(stateOf(a.id))}
+              </span>
             </li>
           ))}
         </ul>

@@ -842,8 +842,6 @@
     "find": "Find an agent",
     "findPlaceholder": "Find an agent…",
     "findNone": "No agent matches “{q}”",
-    "atWork": "Working",
-    "resting": "Resting",
     "working": "{n, plural, =0 {Nobody is working} one {# agent working} other {# agents working}}",
     "hint": "Click a robot to chat. Drag to turn; Space and drag, or the arrow keys, to move. Solar system travels to another project.",
     "close": "Close chat",

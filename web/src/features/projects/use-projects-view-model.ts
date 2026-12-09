@@ -3,9 +3,11 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import type { Project, ProjectInput } from '@/domain/models'
 import { unwrap } from '@/domain/result'
+import { useActivityFeed } from '@/features/shared/use-activity-feed'
 import { projectOwnerLabel } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
 import { useAction, useCatalog } from '@/features/shared/use-action'
+import { useSearchList } from '@/features/shared/use-paged'
 
 export function useProjectsViewModel() {
   const { projects } = useRepositories()
@@ -15,16 +17,17 @@ export function useProjectsViewModel() {
   const me = useMe()
   /** The owner's name for a project someone else owns, null for your own. */
   const ownerOf = (p: Project) => projectOwnerLabel(p, me?.id)
-  return { ...catalog, create, ownerOf } as const
+  const list = useSearchList(catalog.projects, (p) => [p.name, p.description, p.repo_url, p.folder, projectOwnerLabel(p, me?.id)])
+  return { ...catalog, create, ownerOf, list } as const
 }
 
 export function useProjectViewModel(id: string) {
-  const { projects, tasks, dashboard } = useRepositories()
+  const { projects, tasks } = useRepositories()
   const t = useTranslations('Projects')
   const catalog = useCatalog()
   const project = useQuery({ queryKey: ['projects', id], queryFn: async () => unwrap(await projects.get(id)) })
   const projectTasks = useQuery({ queryKey: ['tasks', { project_id: id }], queryFn: async () => unwrap(await tasks.list({ project_id: id })) })
-  const activity = useQuery({ queryKey: ['activity', { project_id: id }], queryFn: async () => unwrap(await dashboard.activity({ project_id: id, limit: 30 })) })
+  const activity = useActivityFeed({ project_id: id }, 30)
 
   const p = project.data
   const me = useMe()
@@ -41,7 +44,7 @@ export function useProjectViewModel(id: string) {
     projectTeams: catalog.teams.filter((tm) => p?.team_ids.includes(tm.id)),
     projectAgents: catalog.agents.filter((a) => p?.agent_ids.includes(a.id)),
     tasks: projectTasks.data ?? [],
-    activity: activity.data ?? [],
+    activity,
     update: useAction(async (i: ProjectInput) => unwrap(await projects.update(id, i)), () => t('saved')),
     remove: useAction(async () => unwrap(await projects.remove(id)), () => t('deleted')),
     toggleTeam: useAction(async (teamId: string, on: boolean) => unwrap(await projects.setTeam(id, teamId, on))),

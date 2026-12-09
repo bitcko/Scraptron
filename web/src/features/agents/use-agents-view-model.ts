@@ -4,23 +4,41 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import type { AgentInput, AgentTool, ImportResult } from '@/domain/models'
 import { unwrap } from '@/domain/result'
-import { agentsByTeam } from '@/domain/services'
+import { agentStatusOf, agentsByTeam, countStates, matchesSearch, type AgentState } from '@/domain/services'
+import { useAgentStatuses } from '@/features/shared/use-agent-status'
+import { usePaged } from '@/features/shared/use-paged'
+import { useActivityFeed } from '@/features/shared/use-activity-feed'
 import { useAction, useCatalog } from '@/features/shared/use-action'
 
 export function useAgentsViewModel() {
   const { agents } = useRepositories()
   const t = useTranslations('Agents')
   const catalog = useCatalog()
+  const live = useAgentStatuses()
   const [search, setSearch] = useState('')
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase()
-    return q ? catalog.agents.filter((a) => `${a.name} ${a.role} ${a.description}`.toLowerCase().includes(q)) : catalog.agents
-  }, [catalog.agents, search])
+  const [state, setState] = useState<AgentState | ''>('')
+  // Search by name, person name, role, when to use and tool; then by state.
+  const found = useMemo(
+    () => catalog.agents.filter((a) => matchesSearch(search, a.display_name, a.name, a.role, a.description, a.provider)),
+    [catalog.agents, search],
+  )
+  const filtered = useMemo(() => (state ? found.filter((a) => agentStatusOf(live.statuses, a.id).state === state) : found), [found, state, live.statuses])
+  const page = usePaged(filtered, `${search.trim()}|${state}`)
   return {
     ...catalog,
     search,
     setSearch,
-    groups: agentsByTeam(catalog.teams, filtered),
+    /** Only agents in this state ('' for all). */
+    state,
+    setState,
+    /** How many of the agents the search found are in each state. */
+    counts: countStates(live.statuses, found.map((a) => a.id)),
+    statusOf: live.of,
+    statusReady: live.ready,
+    /** The agents shown, after search and state; `page` holds the ones on screen. */
+    filtered,
+    page,
+    groups: agentsByTeam(catalog.teams, page.items),
     create: useAction(async (i: AgentInput) => unwrap(await agents.create(i)), () => t('created')),
     update: useAction(async (id: string, i: AgentInput) => unwrap(await agents.update(id, i)), () => t('saved')),
     remove: useAction(async (id: string) => unwrap(await agents.remove(id)), () => t('deleted')),
@@ -47,14 +65,18 @@ function importText(t: ReturnType<typeof useTranslations<'Agents'>>, r: ImportRe
 }
 
 export function useAgentViewModel(id: string) {
-  const { agents, tasks, dashboard } = useRepositories()
+  const { agents, tasks } = useRepositories()
   const t = useTranslations('Agents')
   const catalog = useCatalog()
   const agent = useQuery({ queryKey: ['agents', id], queryFn: async () => unwrap(await agents.get(id)) })
   const agentTasks = useQuery({ queryKey: ['tasks', { assignee_id: id }], queryFn: async () => unwrap(await tasks.list({ assignee_id: id })) })
-  const activity = useQuery({ queryKey: ['activity', { agent_id: id }], queryFn: async () => unwrap(await dashboard.activity({ agent_id: id, limit: 20 })) })
+  const activity = useActivityFeed({ agent_id: id })
+  const live = useAgentStatuses()
   const a = agent.data
   return {
+    /** What it does now, from its chats. */
+    status: live.of(id),
+    statusReady: live.ready,
     loading: agent.isPending || catalog.loading,
     error: agent.error ?? catalog.error,
     notFound: (agent.error as { code?: string } | null)?.code === 'not_found',
@@ -66,7 +88,7 @@ export function useAgentViewModel(id: string) {
     projects: catalog.projects,
     usedNames: catalog.agents.map((x) => x.display_name).filter(Boolean),
     tasks: agentTasks.data ?? [],
-    activity: activity.data ?? [],
+    activity,
     update: useAction(async (i: AgentInput) => unwrap(await agents.update(id, i)), () => t('saved')),
     remove: useAction(async () => unwrap(await agents.remove(id)), () => t('deleted')),
   } as const

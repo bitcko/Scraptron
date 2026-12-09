@@ -1,0 +1,88 @@
+import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useRepositories } from '@/composition/repositories'
+import type { Agent } from '@/domain/models'
+import { unwrap } from '@/domain/result'
+import { agentStatusOf, liveAgentId, type AgentStatus } from '@/domain/services'
+import { routes } from '@/lib/routes'
+import { useCatalog } from '@/features/shared/use-action'
+import { useAgentStatuses } from '@/features/shared/use-agent-status'
+
+const PIN_KEY = 'scraptron.companion.agent'
+const HIDE_KEY = 'scraptron.companion.hidden'
+
+const read = (key: string) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+const write = (key: string, value: string | null) => {
+  try {
+    if (value === null) localStorage.removeItem(key)
+    else localStorage.setItem(key, value)
+  } catch {
+    /* private mode: it just isn't remembered */
+  }
+}
+
+/** Another agent at work or with a chat open, to switch to. */
+export interface BusyAgent {
+  agent: Agent
+  status: AgentStatus
+}
+
+/**
+ * The floating agent in the page's corner: which agent it shows (the one you picked, else whoever worked last,
+ * else the CEO Manager), what that agent does now, where its chat is, and the others who are busy.
+ */
+export function useCompanion() {
+  const { agents, manager } = useRepositories()
+  const catalog = useCatalog()
+  const live = useAgentStatuses()
+  const boss = useQuery({ queryKey: ['manager'], queryFn: async () => unwrap(await manager.info()) })
+  const bossId = boss.data?.agent_id ?? null
+  // The manager isn't in the agents list: it comes on its own (the office asks for the same).
+  const bossAgent = useQuery({ queryKey: ['agents', bossId], queryFn: async () => unwrap(await agents.get(bossId!)), enabled: !!bossId })
+  const [pinned, setPinned] = useState<string | null>(() => read(PIN_KEY))
+  const [hidden, setHidden] = useState(() => read(HIDE_KEY) === '1')
+
+  const known = (id: string): Agent | undefined => catalog.agents.find((a) => a.id === id) ?? (id === bossId ? bossAgent.data : undefined)
+  // A picked agent that is gone (removed, or no longer shared) is let go.
+  const pin = pinned && (catalog.loading || known(pinned)) ? pinned : null
+  const followed = pin ?? liveAgentId(live.statuses, bossId)
+  const agent = followed ? (known(followed) ?? null) : null
+  const status = agentStatusOf(live.statuses, followed ?? '')
+
+  const busy: BusyAgent[] = [...live.statuses]
+    .filter(([id]) => id !== followed)
+    .map(([id, s]) => ({ agent: known(id), status: s }))
+    .filter((x): x is BusyAgent => !!x.agent)
+    .sort((a, b) => Number(b.status.state === 'working') - Number(a.status.state === 'working') || b.status.since.localeCompare(a.status.since))
+
+  const isBoss = !!agent && agent.id === bossId
+  /** Its chat: the one it works in, else the CEO page for the manager, else its page. */
+  const chatLink = !agent ? null : status.sessionId && status.projectId ? routes.agentChat(agent.id, status.projectId, status.sessionId) : isBoss ? routes.ceo : routes.agent(agent.id)
+
+  return {
+    ready: live.ready && !catalog.loading,
+    agent,
+    status,
+    isBoss,
+    chatLink,
+    pageLink: !agent ? null : isBoss ? routes.ceo : routes.agent(agent.id),
+    busy,
+    /** It shows the agent you picked rather than following whoever works. */
+    pinned: !!pin,
+    pick: (id: string | null) => {
+      setPinned(id)
+      write(PIN_KEY, id)
+    },
+    hidden,
+    setHidden: (on: boolean) => {
+      setHidden(on)
+      write(HIDE_KEY, on ? '1' : null)
+    },
+  } as const
+}

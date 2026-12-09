@@ -25,7 +25,13 @@
     "comingStep": "Step {n}",
     "search": "Search the list",
     "searchPlaceholder": "Type to filter…",
-    "noMatches": "Nothing matches. Try another word."
+    "noMatches": "Nothing matches. Try another word.",
+    "clearSearch": "Clear search",
+    "showing": "Showing {shown} of {total}",
+    "loadMore": "Show more",
+    "noResults": "Nothing matches “{q}”",
+    "noResultsBody": "Check the spelling, or try fewer or shorter words.",
+    "results": "{n, plural, =0 {No results} one {# result} other {# results}}"
   },
   "Health": {
     "title": "Server health",
@@ -252,7 +258,7 @@
     "columns": "Columns",
     "phoneHint": "Swipe for the next column. Press and hold a card to drag it onto a column above.",
     "filters": "Filter the board",
-    "search": "Search titles",
+    "search": "Search cards",
     "agent": "Agent",
     "anyAgent": "Any agent",
     "anyKind": "Any kind",
@@ -302,7 +308,10 @@
       "nowhere": "{title} is not over a column.",
       "end": "Dropped {title} in {column}.",
       "cancel": "Put {title} back where it was."
-    }
+    },
+    "searchPlaceholder": "Search titles, details, labels",
+    "noneMatch": "No cards match these filters.",
+    "matching": "{shown} of {total, plural, one {# card} other {# cards}} match"
   },
   "Kinds": {
     "task": "Task",
@@ -531,7 +540,9 @@
     "enterOffice": "Enter office",
     "worker": "Preferred worker",
     "workerHint": "New sessions run here when it's online and has room; otherwise on another worker.",
-    "anyWorker": "Any worker"
+    "anyWorker": "Any worker",
+    "search": "Search projects",
+    "searchPlaceholder": "Search by name, description or repository"
   },
   "Teams": {
     "title": "Teams",
@@ -553,7 +564,9 @@
     "deleteTitle": "Delete {name}?",
     "deleteBody": "The agents stay; they just leave this team.",
     "deleted": "Team deleted",
-    "peopleCount": "{n, plural, one {# person} other {# people}}"
+    "peopleCount": "{n, plural, one {# person} other {# people}}",
+    "search": "Search teams",
+    "searchPlaceholder": "Search by team or member name"
   },
   "AvatarPicker": {
     "title": "Choose an avatar",
@@ -645,7 +658,14 @@
     "importCodexHint": "Reads ~/.codex/agents on that machine.",
     "importButton": "Import",
     "importNoMachine": "Import reads the agent files on your own machine, so connect it as a worker first.",
-    "importOpenWorkers": "Connect a worker"
+    "importOpenWorkers": "Connect a worker",
+    "searchPlaceholder": "Search by name, role or tool",
+    "showAll": "Show all agents",
+    "noneIn": {
+      "working": "No agent is working right now.",
+      "active": "No agent has a chat open right now.",
+      "inactive": "Every agent is working or has a chat open."
+    }
   },
   "Tasks": {
     "kind": "Kind",
@@ -1164,7 +1184,9 @@
     "makeResetLink": "Make reset link",
     "resetLinkFor": "Make a password reset link for {name}",
     "resetLinkTitle": "Reset link for {name}",
-    "resetLinkBody": "Send this to {email}. It works once, for one hour, and signs them out everywhere when used."
+    "resetLinkBody": "Send this to {email}. It works once, for one hour, and signs them out everywhere when used.",
+    "search": "Search people",
+    "searchPlaceholder": "Search by name or email"
   },
   "Members": {
     "title": "People",
@@ -1738,6 +1760,44 @@
     "copy": "Copy message",
     "copied": "Copied",
     "message": "Hi {name},\n\nYour Scraptron demo account is ready.\n\nSign in at: {url}\nEmail: {email}\nPassword: {password}\n\nYou can change the password under your account once you're in. The account closes on {date}, and everything in it is deleted then.\n",
-    "done": "Done"
+    "done": "Done",
+    "search": "Search requests",
+    "searchPlaceholder": "Search by name, email or organisation"
+  },
+  "AgentState": {
+    "working": "Working",
+    "active": "Active",
+    "inactive": "Inactive",
+    "workingHint": "Working on a chat now",
+    "workingOn": "Working on {title}",
+    "activeHint": "A chat is open and waiting for a message",
+    "inactiveHint": "No chat is running",
+    "all": "All",
+    "filter": "Show agents by status"
+  },
+  "Companion": {
+    "open": "{name}, {state}. Open what they are doing",
+    "state": {
+      "working": "working",
+      "active": "waiting for a message",
+      "inactive": "resting"
+    },
+    "cardLabel": "What {name} is doing",
+    "close": "Close",
+    "manager": "CEO Manager",
+    "workingOn": "Working on {title}",
+    "waiting": "Waiting for your message in {title}",
+    "aChat": "a chat",
+    "resting": "Resting: no chat is running. Start one from its page or assign a task.",
+    "followHint": "Shows whoever is working now, and changes when someone else starts.",
+    "pinnedHint": "Pinned: it keeps showing this agent.",
+    "openChat": "Open chat",
+    "agentPage": "Agent page",
+    "pin": "Keep showing",
+    "follow": "Follow who works",
+    "others": "Also busy",
+    "switchTo": "Show {name}",
+    "hide": "Hide the floating agent",
+    "show": "Show {name}"
   }
 }

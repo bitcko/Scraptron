@@ -1,19 +1,25 @@
-import { Bot, Download, Plus, Search } from 'lucide-react'
+import { Bot, Download, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
-import { AgentAvatar, ProviderBadge } from '@/features/shared/status'
-import { Button, Input } from '@/ui/atoms'
-import { Card, Empty, PageHeader } from '@/ui/molecules'
+import { AgentAvatar, AgentStateBadge, AgentStateDot, ProviderBadge } from '@/features/shared/status'
+import { Button } from '@/ui/atoms'
+import { Card, Empty, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/molecules'
+import { cn } from '@/lib/utils'
+import type { AgentState } from '@/domain/services'
 import { useAgentsViewModel } from '../use-agents-view-model'
 import { displayName } from '@/domain/services'
 import { AgentFormDialog } from './agent-form'
 import { ImportAgentsDialog } from './import-dialog'
 
+/** The status filter's choices: everyone, then each state. */
+const STATE_FILTERS: readonly (AgentState | '')[] = ['', 'working', 'active', 'inactive']
+
 export function AgentsScreen() {
   const t = useTranslations('Agents')
+  const s = useTranslations('AgentState')
   const vm = useAgentsViewModel()
   const [open, setOpen] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -36,37 +42,66 @@ export function AgentsScreen() {
           </Card>
         ) : (
           <>
-            <label className="relative mb-5 block max-w-sm">
-              <Search size={15} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />
-              <Input className="pl-9" placeholder={t('search')} aria-label={t('search')} value={vm.search} onChange={(e) => vm.setSearch(e.target.value)} />
-            </label>
-            <div className="flex flex-col gap-7">
-              {vm.groups.map((g) => (
-                <section key={g.team?.id ?? 'none'} aria-label={g.team?.name ?? t('noTeam')}>
-                  <h2 className="mb-3 flex items-center gap-2 text-[13px] font-semibold tracking-wide text-muted uppercase">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: g.team?.color ?? 'var(--muted)' }} />
-                    {g.team?.name ?? t('noTeam')} · {g.agents.length}
-                  </h2>
-                  <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                    {g.agents.map((a) => (
-                      <Link key={a.id} to={routes.agent(a.id)} className="group flex gap-3 rounded-xl border border-line bg-surface p-3.5 transition hover:border-accent/50 hover:shadow-sm">
-                        <AgentAvatar agent={a} size={40} />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate font-semibold group-hover:text-accent">{displayName(a)}{a.display_name && <span className="ml-1.5 text-[12px] font-normal text-muted">{a.name}</span>}</p>
-                          </div>
-                          <p className="truncate text-[12.5px] text-muted">{a.role || a.description}</p>
-                          <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                            <ProviderBadge provider={a.provider} local={a.local} />
-                            <span className="text-[12px] text-muted">{t('openTasks', { n: a.open_tasks })}</span>
-                          </div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                </section>
-              ))}
+            <div className="mb-5 flex flex-wrap items-center gap-2">
+              <SearchInput className="w-full max-w-sm" label={t('search')} placeholder={t('searchPlaceholder')} value={vm.search} onChange={vm.setSearch} />
+              <div role="group" aria-label={s('filter')} className="flex flex-wrap gap-1.5">
+                {STATE_FILTERS.map((st) => {
+                  const n = st ? vm.counts[st] : vm.counts.working + vm.counts.active + vm.counts.inactive
+                  return (
+                    <Button key={st || 'all'} size="sm" variant={vm.state === st ? 'primary' : 'ghost'} aria-pressed={vm.state === st} onClick={() => vm.setState(st)}>
+                      {st && <AgentStateDot decorative state={st} className="h-2 w-2 ring-0" />}
+                      {st ? s(st) : s('all')}
+                      <span className="tabular-nums opacity-70">{vm.statusReady || !st ? n : '–'}</span>
+                    </Button>
+                  )
+                })}
+              </div>
             </div>
+            {vm.filtered.length === 0 ? (
+              vm.search.trim() ? (
+                <NoResults query={vm.search} onClear={() => vm.setSearch('')} />
+              ) : (
+                <Card>
+                  <Empty icon={<Bot size={24} />} title={t(`noneIn.${vm.state || 'inactive'}`)} action={<Button size="sm" onClick={() => vm.setState('')}>{t('showAll')}</Button>} />
+                </Card>
+              )
+            ) : (
+              <div className="flex flex-col gap-7">
+                {vm.groups.map((g) => (
+                  <section key={g.team?.id ?? 'none'} aria-label={g.team?.name ?? t('noTeam')}>
+                    <h2 className="mb-3 flex items-center gap-2 text-[13px] font-semibold tracking-wide text-muted uppercase">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: g.team?.color ?? 'var(--muted)' }} />
+                      {g.team?.name ?? t('noTeam')} · {g.agents.length}
+                    </h2>
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      {g.agents.map((a) => {
+                        const st = vm.statusOf(a.id)
+                        return (
+                          <Link key={a.id} to={routes.agent(a.id)} className={cn('group flex gap-3 rounded-xl border bg-surface p-3.5 transition hover:border-accent/50 hover:shadow-sm', st.state === 'working' ? 'border-ok/50' : 'border-line')}>
+                            <span className="relative h-fit shrink-0">
+                              <AgentAvatar agent={a} size={40} />
+                              {vm.statusReady && <AgentStateDot decorative state={st.state} className="absolute -right-0.5 -bottom-0.5" />}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <p className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent">{displayName(a)}{a.display_name && <span className="ml-1.5 text-[12px] font-normal text-muted">{a.name}</span>}</p>
+                                {vm.statusReady && <AgentStateBadge status={st} />}
+                              </div>
+                              <p className="truncate text-[12.5px] text-muted">{st.state === 'working' && st.title ? s('workingOn', { title: st.title }) : a.role || a.description}</p>
+                              <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                                <ProviderBadge provider={a.provider} local={a.local} />
+                                <span className="text-[12px] text-muted">{t('openTasks', { n: a.open_tasks })}</span>
+                              </div>
+                            </div>
+                          </Link>
+                        )
+                      })}
+                    </div>
+                  </section>
+                ))}
+                <LoadMore shown={vm.page.shown} total={vm.page.total} more={vm.page.more} onMore={vm.page.showMore} />
+              </div>
+            )}
           </>
         )}
       </QueryState>

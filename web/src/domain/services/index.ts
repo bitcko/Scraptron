@@ -305,6 +305,8 @@ export function installCommand(tool: WorkerTool, os: string): string {
 
 export * from './templates'
 export * from './speech'
+export * from './search'
+export * from './agent-status'
 
 /** A GitHub issue's page, from a source_ref like `owner/repo#42`. */
 export function issueUrl(t: Pick<Task, 'source' | 'source_ref'>): string | null {

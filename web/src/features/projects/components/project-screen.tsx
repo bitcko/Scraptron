@@ -13,7 +13,7 @@ import { useTaskActions } from '@/features/tasks/use-tasks-view-model'
 import type { Task } from '@/domain/models'
 import { displayName } from '@/domain/services'
 import { Button } from '@/ui/atoms'
-import { Card, CardHeader, CheckList, Empty } from '@/ui/molecules'
+import { Card, CardHeader, CheckList, Empty, LoadMore } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useProjectViewModel } from '../use-projects-view-model'
@@ -148,7 +148,8 @@ export function ProjectScreen() {
 
           <Card className="mt-6">
             <CardHeader title={t('Projects.activityTitle')} />
-            <ActivityList items={vm.activity} showProject={false} empty={t('Common.noActivity')} />
+            <ActivityList items={vm.activity.items} showProject={false} empty={t('Common.noActivity')} />
+            <LoadMore className="border-t border-line" shown={vm.activity.items.length} more={vm.activity.more} loading={vm.activity.loadingMore} onMore={vm.activity.showMore} />
           </Card>
 
           <ProjectFormDialog open={editing} onOpenChange={setEditing} project={p} onSubmit={vm.update.execute} busy={vm.update.isRunning} />

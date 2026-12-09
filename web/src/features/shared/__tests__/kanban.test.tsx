@@ -90,7 +90,7 @@ describe('The Kanban board', () => {
     await waitFor(() => expect(titles()[0]).toContain('Write the README'))
 
     // Filters live in the address and narrow every column.
-    await user.type(screen.getByRole('textbox', { name: 'Search titles' }), 'sign')
+    await user.type(screen.getByRole('searchbox', { name: 'Search cards' }), 'sign')
     await waitFor(() => expect(titles()).toHaveLength(1))
     await user.click(screen.getByRole('button', { name: /Clear filters/ }))
     await choose(user, screen.getByRole('combobox', { name: 'Label' }), 'api')

@@ -4,9 +4,10 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
-import { ActivityList, AgentAvatar, ProviderBadge, TaskRow } from '@/features/shared/status'
+import { ActivityList, AgentAvatar, AgentStateBadge, AgentStateDot, ProviderBadge, TaskRow } from '@/features/shared/status'
+import { usePaged } from '@/features/shared/use-paged'
 import { Badge, Button } from '@/ui/atoms'
-import { Card, CardHeader, Empty } from '@/ui/molecules'
+import { Card, CardHeader, Empty, LoadMore } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useAgentViewModel } from '../use-agents-view-model'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
@@ -35,6 +36,7 @@ export function AgentScreen() {
 
   const open = vm.tasks.filter((tk) => !['done', 'rejected'].includes(tk.status))
   const finished = vm.tasks.filter((tk) => ['done', 'rejected'].includes(tk.status))
+  const finishedPage = usePaged(finished, id, 10)
 
   if (vm.notFound)
     return (
@@ -58,9 +60,15 @@ export function AgentScreen() {
             <ArrowLeft size={14} /> {t('Agents.back')}
           </Link>
           <div className="mb-6 flex flex-wrap items-start gap-4">
-            <AgentAvatar agent={a} size={64} />
+            <span className="relative shrink-0">
+              <AgentAvatar agent={a} size={64} />
+              {vm.statusReady && <AgentStateDot decorative state={vm.status.state} className="absolute right-0 bottom-0 h-3.5 w-3.5" />}
+            </span>
             <div className="min-w-0 flex-1">
-              <h1 className="text-[22px] font-semibold tracking-tight">{displayName(a)}</h1>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <h1 className="text-[22px] font-semibold tracking-tight">{displayName(a)}</h1>
+                {vm.statusReady && <AgentStateBadge status={vm.status} showTitle />}
+              </div>
               <p className="text-muted">{a.display_name ? `${a.name} · ` : ''}{a.role}</p>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <ProviderBadge provider={a.provider} local={a.local} />
@@ -109,7 +117,8 @@ export function AgentScreen() {
                 {finished.length > 0 && (
                   <details className="border-t border-line">
                     <summary className="cursor-pointer px-4 py-2.5 text-[13px] text-muted hover:text-fg">{t('Agents.finished', { n: finished.length })}</summary>
-                    <div className="divide-y divide-line">{finished.map((tk) => <TaskRow key={tk.id} task={tk} />)}</div>
+                    <div className="divide-y divide-line">{finishedPage.items.map((tk) => <TaskRow key={tk.id} task={tk} />)}</div>
+                    <LoadMore className="border-t border-line" shown={finishedPage.shown} total={finishedPage.total} more={finishedPage.more} onMore={finishedPage.showMore} />
                   </details>
                 )}
               </Card>
@@ -124,7 +133,8 @@ export function AgentScreen() {
               </Card>
               <Card>
                 <CardHeader title={t('Dashboard.activity')} />
-                <ActivityList items={vm.activity} empty={t('Common.noActivity')} />
+                <ActivityList items={vm.activity.items} empty={t('Common.noActivity')} />
+                <LoadMore className="border-t border-line" shown={vm.activity.items.length} more={vm.activity.more} loading={vm.activity.loadingMore} onMore={vm.activity.showMore} />
               </Card>
             </div>
           </div>

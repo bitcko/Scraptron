@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { useRepositories } from '@/composition/repositories'
 import type { Session } from '@/domain/models'
 import { unwrap } from '@/domain/result'
+import { SESSIONS_ALL_KEY } from '@/features/shared/use-agent-status'
 
 /** One chat in the sidebar's tree. */
 export interface TreeChat {
@@ -76,7 +77,7 @@ const readClosed = (): string[] => {
 /** The sidebar's tree: live (session events refresh `sessions`), with folded branches remembered on this browser. */
 export function useLiveTree() {
   const { sessions } = useRepositories()
-  const q = useQuery({ queryKey: ['sessions', 'tree'], queryFn: async () => unwrap(await sessions.list()) })
+  const q = useQuery({ queryKey: SESSIONS_ALL_KEY, queryFn: async () => unwrap(await sessions.list()) })
   // Elapsed times move on by themselves.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {

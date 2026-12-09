@@ -7,7 +7,7 @@ import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar, ProjectStatusBadge } from '@/features/shared/status'
 import { Badge, Button } from '@/ui/atoms'
-import { Card, Empty, PageHeader } from '@/ui/molecules'
+import { Card, Empty, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/molecules'
 import { useProjectsViewModel } from '../use-projects-view-model'
 import { ProjectFormDialog } from './project-form'
 
@@ -35,8 +35,11 @@ export function ProjectsScreen() {
             </Empty>
           </Card>
         ) : (
+          <>
+          {vm.projects.length > 1 && <SearchInput className="mb-5 w-full max-w-sm" label={t('search')} placeholder={t('searchPlaceholder')} value={vm.list.query} onChange={vm.list.setQuery} />}
+          {vm.list.found.length === 0 && <NoResults query={vm.list.query} onClear={() => vm.list.setQuery('')} />}
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {vm.projects.map((p) => {
+            {vm.list.page.items.map((p) => {
               const people = vm.agents.filter((a) => p.agent_ids.includes(a.id) || vm.teams.some((tm) => p.team_ids.includes(tm.id) && tm.member_ids.includes(a.id)))
               const owner = vm.ownerOf(p)
               return (
@@ -69,6 +72,8 @@ export function ProjectsScreen() {
               )
             })}
           </div>
+          <LoadMore shown={vm.list.page.shown} total={vm.list.page.total} more={vm.list.page.more} onMore={vm.list.page.showMore} />
+          </>
         )}
       </QueryState>
       <ProjectFormDialog open={open} onOpenChange={setOpen} onSubmit={vm.create.execute} busy={vm.create.isRunning} />

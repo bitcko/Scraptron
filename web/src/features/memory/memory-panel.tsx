@@ -9,7 +9,8 @@ import { unwrap } from '@/domain/result'
 import { useAction } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
 import { Button, Textarea } from '@/ui/atoms'
-import { LoadingSkeleton, Select } from '@/ui/molecules'
+import { LoadingSkeleton, LoadMore, Select } from '@/ui/molecules'
+import { usePaged } from '@/features/shared/use-paged'
 import { timeAgo } from '@/ui/format'
 import { useConfirm } from '@/ui/organisms/confirm'
 
@@ -34,6 +35,7 @@ export function MemoryPanel({ filter, targets, names = {}, canEdit = true, empty
   const { memory } = useRepositories()
   const confirm = useConfirm()
   const q = useQuery({ queryKey: ['memory', filter], queryFn: async () => unwrap(await memory.list(filter)) })
+  const page = usePaged(q.data ?? [], JSON.stringify(filter), 10)
   const form = useForm<{ text: string; target: string }>({ defaultValues: { text: '', target: '0' } })
   const text = useWatch({ control: form.control, name: 'text' })
   const [editing, setEditing] = useState<{ id: string; text: string } | null>(null)
@@ -54,7 +56,7 @@ export function MemoryPanel({ filter, targets, names = {}, canEdit = true, empty
         <p className="flex items-start gap-2 px-4 py-3 text-[13px] text-muted"><Brain size={15} className="mt-0.5 shrink-0" /> {empty}</p>
       ) : (
         <ul className="divide-y divide-line" aria-label={t('list')}>
-          {q.data.map((n) => (
+          {page.items.map((n) => (
             <li key={n.id} className="group px-4 py-2.5">
               {editing?.id === n.id ? (
                 <form
@@ -95,6 +97,7 @@ export function MemoryPanel({ filter, targets, names = {}, canEdit = true, empty
           ))}
         </ul>
       )}
+      <LoadMore className="border-t border-line" shown={page.shown} total={page.total} more={page.more} onMore={page.showMore} />
       {canEdit && targets.length > 0 && (
         <form
           className="flex flex-col gap-2 border-t border-line p-3"

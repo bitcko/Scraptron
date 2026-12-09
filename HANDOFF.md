@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-09): the office laid out like a studio app
+
+Branch `feat/office-studio-toolbar`.
+- **Why:** the office's one top bar held everything (title, project, five room buttons, search, "show everyone else", a long hint, Sci-fi, Tasks, Assign work); it wrapped and read as clutter. The owner asked for it clearer and simpler, with the actions in a sidebar tool rail like a studio desktop app.
+- **Change:** `features/office/components/office-screen.tsx` is now a shell: a slim top bar (title, project, Find), `office-rail.tsx` (`OfficeRail`, `RailButton` with CSS hover labels, `DockPanel`), one docked left panel (`office-navigator.tsx`: places with their agents and state dots, replacing the room buttons; `office-board.tsx`: the Tasks board, moved out unchanged), the agent inspector docked on the right (`sm:static`, so the canvas shrinks; the scene follows its host with its ResizeObserver, so `setInsetRight` is no longer called), and a status bar (working count, where you look, the hint). The open panel is kept in `localStorage['office.panel']` (`none` when closed; closed at first on phones, where panels float). `AgentSearch` takes `inputRef` so the rail's Find focuses it. New strings `Office.tools`, `navigator`, `closePanel`, `viewing`; `hint` shortened. Assign work lives on the rail only. Design: `docs/superpowers/specs/2026-12-09-office-studio-layout-design.md`.
+- **Checked:** `office-screen.test.tsx` (navigator lists rooms and agents and a pick opens the chat; Tasks panel toggles and is remembered; rail Find focuses the search); web `tsc`, oxlint, vitest 54 files / 245 tests, `vite build`. In the demo app (`web-local`) at 1440×900: rail 48 px, panel 288 px, inspector 420 px docked, canvas resizes, no console errors; at 375 px the panel starts closed and opens over the view, no sideways scroll.
+- **Not checked:** against a real server with real agents (the layout reads the same data as before).
+
 ## Latest (2026-12-09): the office says Working, Active and Inactive like the Agents page
 
 Branch `fix/office-status-match`.

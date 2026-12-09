@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Deploy Scraptron from this machine to the servers deploy/terraform made. No CI involved.
 #
-#   AWS_PROFILE=<profile> scripts/deploy.sh app|demo|landing|all
+#   AWS_PROFILE=<profile> scripts/deploy.sh app|demo|landing|workers|workers-all|all
 #
 #   app      build the server image on the EC2 instance from the public repository's main, restart the main server
 #   demo     the same image, for the demo server on the same instance
 #   landing  wait until the landing page server (Lightsail) has rebuilt main; it checks every 2 minutes by itself
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
 #            install line and self-update can hand it to workers like this one (the server is Linux)
+#   workers-all  the same for every platform `make worker-binaries` builds here (Macs, Linux in Docker,
+#            Windows with mingw-w64): all of dist/workers goes up together
 #   all      app, demo and landing
 #
 # Push to the public repository's main first: that is what gets deployed.
@@ -18,8 +20,8 @@
 set -euo pipefail
 
 target=${1:-}
-case "$target" in app | demo | landing | workers | all) ;; *)
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+case "$target" in app | demo | landing | workers | workers-all | all) ;; *)
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
 esac
@@ -143,42 +145,68 @@ deploy_landing() {
 
 # workers: the binary rides in a one-file image (FROM scratch, nothing to download) through the ECR repository
 # the instance can already pull from, and is copied into both servers' worker-binaries folders.
-deploy_workers() {
-  local os arch plat repo tag dir instance
-  os=$(uname -s)
-  arch=$(uname -m)
-  [ "$os" = Darwin ] && [ "$arch" = aarch64 ] && arch=arm64
-  plat="$os-$arch"
+# Puts the worker files in $1 (named scraptron-<OS>-<arch>) on both servers, replacing each one whole.
+upload_workers() {
+  local src=$1 name=$2 repo tag dir instance
   repo=$(out image_repository)
-  tag="$repo:worker-$plat-$(git rev-parse --short HEAD)"
-  say "Building scraptron for $plat"
-  cargo build --release --locked
+  tag="$repo:$name-$(git rev-parse --short HEAD)"
   dir=$(mktemp -d)
-  cp target/release/scraptron "$dir/scraptron-$plat"
-  printf 'FROM scratch\nCOPY scraptron-%s /scraptron-%s\nCMD ["/scraptron-%s"]\n' "$plat" "$plat" "$plat" >"$dir/Dockerfile"
+  mkdir "$dir/w"
+  cp "$src"/scraptron-* "$dir/w/"
+  printf 'FROM scratch\nCOPY w /w\nCMD ["/w"]\n' >"$dir/Dockerfile"
   aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
   docker buildx build --platform linux/arm64 -t "$tag" --push "$dir"
   rm -rf "$dir"
   instance=$(out instance_id)
-  say "Putting scraptron-$plat on $instance"
+  say "Putting $(ls "$src" | tr '\n' ' ')on $instance"
   on_instance "$instance" "set -euo pipefail
 aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${repo%%/*}' >/dev/null
 docker pull -q '$tag'
 c=\$(docker create '$tag')
+t=\$(mktemp -d)
+docker cp \"\$c:/w/.\" \"\$t/\"
 for d in /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries; do
   mkdir -p \"\$d\"
-  docker cp \"\$c:/scraptron-$plat\" \"\$d/scraptron-$plat.new\"
-  chmod 755 \"\$d/scraptron-$plat.new\"
-  mv \"\$d/scraptron-$plat.new\" \"\$d/scraptron-$plat\"
+  for f in \"\$t\"/scraptron-*; do
+    n=\$(basename \"\$f\")
+    cp \"\$f\" \"\$d/\$n.new\"
+    chmod 755 \"\$d/\$n.new\"
+    mv \"\$d/\$n.new\" \"\$d/\$n\"
+  done
   chown -R 10001 \"\$d\"
 done
+rm -rf \"\$t\"
 docker rm \"\$c\" >/dev/null
 docker rmi -f '$tag' >/dev/null
 ls -la /srv/scraptron/scraptron/worker-binaries"
 }
 
+deploy_workers() {
+  local os arch plat dir
+  os=$(uname -s)
+  arch=$(uname -m)
+  [ "$os" = Darwin ] && [ "$arch" = aarch64 ] && arch=arm64
+  plat="$os-$arch"
+  say "Building scraptron for $plat"
+  cargo build --release --locked
+  dir=$(mktemp -d)
+  cp target/release/scraptron "$dir/scraptron-$plat"
+  upload_workers "$dir" "worker-$plat"
+  rm -rf "$dir"
+}
+
+# Every platform this machine can build: what `make worker-binaries` leaves in dist/workers.
+deploy_all_workers() {
+  say "Building scraptron for every platform this machine can"
+  rm -rf dist/workers
+  make worker-binaries
+  ls dist/workers/scraptron-* >/dev/null 2>&1 || { echo "Nothing was built in dist/workers." >&2; exit 1; }
+  upload_workers dist/workers workers-all
+}
+
 case "$target" in
   workers) deploy_workers ;;
+  workers-all) deploy_all_workers ;;
   app) deploy_server app ;;
   demo) deploy_server demo ;;
   landing) deploy_landing ;;

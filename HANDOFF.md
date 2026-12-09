@@ -11,6 +11,13 @@ Branch `feat/manager-worker`.
 - **Tests:** API `assistants_prefer_their_worker_and_fall_back` (Automatic, picked, fall back when the tool is missing or the worker is offline, the choice kept, someone else's 404, nonsense 400, PO/SM refuse a worker, PO on the project's worker); a quick mutation (preference off) makes it fail. Web: two tests in `assistant-settings.test.tsx`.
 - **Checked:** clippy, cargo build, `cargo test` (lib 149, api 143, worker 43; `messages_between_agents_survive_a_restart` fails now and then, here and on `main`), tsc, lint, vitest 253, vite build. Live on a throwaway server with two real extra workers (`scraptron worker`, token through the environment): a manager chat on the picked worker (Claude Code answered "ok" there); that worker stopped, the next chat ran on this Mac and the setting stayed; the PO ran on this Mac with no project worker, then on the project's worker once picked; the PO's settings refused a worker. Screenshot of the dialog (dark theme). Not checked: light theme, a hosted server, Codex or Gemini as the manager's tool on a picked worker.
 
+## Latest (2026-12-09): deploy every worker binary at once
+
+Branch `feat/deploy-all-workers`.
+- **Why:** after the worker accounts release, `scripts/deploy.sh workers` put only this Mac's build (Darwin-arm64) on the server; Intel Macs, Linux and Windows workers would self-update to the old files from Dec 8.
+- **Change:** `scripts/deploy.sh workers-all` runs `make worker-binaries` (Darwin arm64 and x86_64, Linux aarch64 and x86_64 in Docker, Windows with mingw-w64) and uploads all of `dist/workers` in one image; on the instance each file replaces its old one whole, in both servers' `worker-binaries`. `workers` shares the same upload (`upload_workers`). Docs: `docs/HOSTING.md`.
+- **Checked:** `bash -n`, the usage text. Used live on 2026-12-09: `scripts/deploy.sh workers-all` from the main checkout (it has the Terraform state) put all five platforms, built at `869a547`, in both servers' `worker-binaries`.
+
 ## Latest (2026-12-09): more tool accounts per worker, picked per project
 
 Branch `feat/worker-accounts`. Design `docs/superpowers/specs/2026-12-09-worker-accounts-design.md`, plan `docs/superpowers/plans/2026-12-09-worker-accounts.md`.

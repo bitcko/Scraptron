@@ -1,5 +1,5 @@
 import { QueryClient } from '@tanstack/react-query'
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -157,6 +157,40 @@ describe('Office', () => {
     )
     await waitFor(() => expect(scene.planets.map((p) => p.name)).toContain('Food app'))
     expect(screen.getByRole('heading', { name: 'Office' })).toBeInTheDocument()
+  })
+
+  it('opens the navigator with rooms and agents, and a pick opens the chat', async () => {
+    localStorage.removeItem('office.panel')
+    await office()
+    const nav = await screen.findByRole('navigation', { name: 'Navigator' })
+    expect(await within(nav).findByRole('button', { name: /Development/ })).toBeInTheDocument()
+    expect(within(nav).getByRole('button', { name: /Command deck/ })).toBeInTheDocument()
+    await userEvent.click(await within(nav).findByRole('button', { name: /Omar/ }))
+    expect(await screen.findByRole('complementary', { name: 'Chat with Omar' })).toBeInTheDocument()
+    expect(scene.focused.at(-1)).toBeTruthy()
+  })
+
+  it('switches the left panel to tasks and closes it, and remembers it', async () => {
+    localStorage.removeItem('office.panel')
+    await office()
+    const tools = await screen.findByRole('toolbar', { name: 'Office tools' })
+    const tasks = within(tools).getByRole('button', { name: 'Tasks' })
+    expect(tasks).toHaveAttribute('aria-pressed', 'false')
+    await userEvent.click(tasks)
+    expect(tasks).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('complementary', { name: 'Tasks' })).toBeInTheDocument()
+    expect(screen.queryByRole('navigation', { name: 'Navigator' })).not.toBeInTheDocument()
+    await userEvent.click(tasks)
+    expect(screen.queryByRole('complementary', { name: 'Tasks' })).not.toBeInTheDocument()
+    expect(localStorage.getItem('office.panel')).toBe('none')
+    localStorage.removeItem('office.panel')
+  })
+
+  it("the rail's Find puts the cursor in the search box", async () => {
+    await office()
+    const tools = await screen.findByRole('toolbar', { name: 'Office tools' })
+    await userEvent.click(within(tools).getByRole('button', { name: 'Find an agent' }))
+    expect(screen.getByRole('combobox', { name: 'Find an agent' })).toHaveFocus()
   })
 
   it('turns the starships and rocks off and on, and remembers it', async () => {

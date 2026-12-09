@@ -1,6 +1,6 @@
 # Plan: a full documentation site, with screenshots and demo videos
 
-Status: phase 1 built on 2026-12-06; on 2026-12-07 every screenshot and video the first ten pages show was made from real runs (phases 2 and 4 for those pages, see section 8 and `scripts/docs-media/README.md`). First written the same day with [APPROACH.md](APPROACH.md); updated after a full sprint run in the browser (Product Owner → Scrum Master → three agents → reviewer agent → merge → retrospective), which is now the backbone of the main video. Public docs are needed before the repository and downloads go public ([PUBLIC-RELEASE.md](PUBLIC-RELEASE.md)).
+Status: phase 1 built on 2026-12-06; on 2026-12-07 every screenshot and video the first ten pages show was made from real runs (phases 2 and 4 for those pages, see section 8 and `scripts/docs-media/README.md`). First written the same day with [APPROACH.md](APPROACH.md); updated after a full sprint run in the browser (Product Owner → Scrum Master → three agents → reviewer agent → merge → retrospective), which is now the backbone of the main video. Public docs are needed before the repository and downloads go public.
 
 ## 1. Goal
 

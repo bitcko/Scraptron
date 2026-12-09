@@ -1,8 +1,12 @@
 # Scraptron
 
-Run a company of AI coding agents on your own machines. You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
+**Website: [scraptron.com](https://scraptron.com)** · [Docs](https://scraptron.com/docs) · [Install](https://scraptron.com/install) · [How it works](https://scraptron.com/how-it-works) · [Self-hosted](https://scraptron.com/self-hosted)
 
-Everything runs on your machines. A hosted server is supported ([docs/HOSTING.md](docs/HOSTING.md)), but none has been deployed yet.
+Scraptron is open-source, self-hosted software for running AI coding agents (Claude Code, Codex, Gemini CLI and local models) on your own machines, with a CEO Manager that plans the work, a Kanban board and a 3D office.
+
+You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
+
+Everything runs on your machines. A hosted server is supported too: one server, with workers on any machine connecting over `wss://` ([docs/HOSTING.md](docs/HOSTING.md)).
 
 **Contents:** [Run it](#run-it) · [Updating from an older install](#updating-from-an-older-install) · [CEO Manager](#ceo-manager) · [Codex agents](#codex-agents) · [More machines](#more-machines-workers) · [People and sharing](#people-and-sharing) · [Hosting](#hosting-it-one-server-workers-anywhere) · [Account security](#account-security) · [Repositories](#repositories-git-and-github) · [Memory](#memory-what-agents-keep-between-chats) · [Chat](#chat-with-agents) · [Search and status](#finding-things-long-lists-and-who-is-working) · [Office](#the-office-and-chat) · [Tests](#tests) · [Security](#security) · [Configuration](#configuration) · [Known limits](#known-limits)
 
@@ -17,7 +21,7 @@ Everything runs on your machines. A hosted server is supported ([docs/HOSTING.md
 | 5 | Codex agents (`codex app-server`) | **done** |
 | 6 | Many workers (more machines, joined with a token) | **done** |
 | 7 | Users and sharing: project members with roles, workers shared with permissions | **done** |
-| 8 | Hosted server (e.g. one EC2 instance) with workers connecting over `wss://` | **done** in code; not deployed yet |
+| 8 | Hosted server (e.g. one EC2 instance) with workers connecting over `wss://` | **done** |
 
 How it works now is in [docs/CODEMAP.md](docs/CODEMAP.md), what was built and checked in [HANDOFF.md](HANDOFF.md), and the original design in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -461,9 +465,16 @@ The home page also has a **Your tools** chapter (pick an app to see what `scrapt
 **Tasks in the office:**
 - Name tags show each agent's open tasks, with a count and sticky notes on the desk. Screens scroll code while the agent works.
 - Click a robot: its panel opens on **Tasks** (status, project, worker, **Start**), next to **Chat**.
-- **Tasks** in the toolbar lists everyone's open work in this office, plus tasks with no agent.
+- **Tasks** on the tool rail lists everyone's open work in this office, plus tasks with no agent.
 
-**Assign work** (office toolbar, or a project page) goes step by step:
+**Laid out like a studio app:** the 3D view sits in the middle; around it:
+- a slim top bar with the project and **Find an agent**;
+- a **tool rail** on the left (hover a tool for its name): **Navigator**, **Tasks**, **Find an agent**, **Assign work**, and at the bottom the view switches **Show everyone else** (on a project) and **Sci-fi**;
+- one **docked panel** beside the rail: **Navigator** lists every place (Solar system, Command deck with the manager, each team's room with its agents and their state, Lounge); click a place to fly there, a person to open them. **Tasks** shows the board. The office remembers which panel was open (on a phone it starts closed and floats over the view);
+- the agent's panel (Tasks and Chat) docked on the right, so it no longer covers the view;
+- a **status bar**: how many agents work, where you are looking, and how to move around.
+
+**Assign work** (office tool rail, or a project page) goes step by step:
 1. **Project.**
 2. **Worker:** a machine you may use, or "let Scraptron pick".
 3. **Tool:** Claude Code or Codex; only those that worker has (and its share allows).
@@ -476,10 +487,10 @@ The task remembers its worker. Starting it there fails with a clear reason (offl
 - **Running now** (bottom of the sidebar): every machine, the projects on it and the chats there, as a tree you can fold (it remembers what you folded). It lists chats working now, and from the last day those waiting for you or failed, each with its branch, tool and how long ago. A green pulsing dot means working, a hollow one waiting for you, red failed. Click one to open the chat.
 - **Office** (sidebar, or **Enter office** on a project): an open orbital workshop, like the one on the landing page. Every team has a rug in its colour on the open deck, every agent a desk with a robot (its head shape comes from the agent's name). In front, the manager stands on a raised hexagon with a mint rim, before a board that lists what is being worked on now and by whom, then what is next. While an agent has a running session its eyes, screen, desk strip and floor ring glow mint, with a speech bubble when you look from close by; idle robots stay dim. Name tags show each agent's role under its name. Click a robot or its name tag to open that agent.
   - **Lounge:** agents that aren't working go to the lounge at the end of the row (a mint-edged rug with a coffee bar, a sofa, a café table and a ping pong table): two play ping pong, the rest have a coffee on the sofa or at the café table. When a chat starts they beam back to their desk. When the lounge is full, the rest rest at their desks.
-  - **Find an agent** (toolbar): type a name, person name or role; Enter or a click flies to that agent and opens it. The manager can be found too. Each one shows Working, Active (a chat open and waiting) or Inactive, as on the Agents page.
+  - **Find an agent** (top bar, or the rail's search tool): type a name, person name or role; Enter or a click flies to that agent and opens it. The manager can be found too. Each one shows Working, Active (a chat open and waiting) or Inactive, as on the Agents page.
   - **Moving around:** drag to turn, scroll to zoom, hold **Space** and drag to move the view like a hand, or glide with the arrow keys or WASD.
-  - **Solar system:** every project is a planet; the home planet is everyone's office. **Solar system** in the toolbar zooms out to all of them: click a planet to travel there (the sky turns until that planet is behind the station, and the office shows that project's teams). Picking a project in the toolbar travels too.
-  - **Sci-fi** (toolbar, on by default): Scraptron fighters chase each other around the station in pairs, one weaving and rolling to get away and the other on its tail, nose first with mint engine trails; a big Scraptron mothership (a warship with a command tower, wing engines and three engines at the stern) passes in front of the planet now and then, and rocks tumble past. Turn it off for a calm sky; the choice is remembered in this browser.
+  - **Solar system:** every project is a planet; the home planet is everyone's office. **Solar system** in the Navigator zooms out to all of them: click a planet to travel there (the sky turns until that planet is behind the station, and the office shows that project's teams). Picking a project in the toolbar travels too.
+  - **Sci-fi** (tool rail, on by default): Scraptron fighters chase each other around the station in pairs, one weaving and rolling to get away and the other on its tail, nose first with mint engine trails; a big Scraptron mothership (a warship with a command tower, wing engines and three engines at the stern) passes in front of the planet now and then, and rocks tumble past. Turn it off for a calm sky; the choice is remembered in this browser.
   - Click a robot to open its panel. Click the manager to chat with it right there; the panel shows how many plans wait for you and links to the CEO Manager page.
 - **Chat** (in the office or on an agent page): each new chat is a real Claude Code session on a worker, in its own git worktree of the project on branch `scraptron/<agent>/<id>`. Replies stream in. Follow-up messages go to the same live process (the session resumes after a restart, and the agent goes on through a short loss of connection). **Stop** ends the run; **Changes** shows the diff against where the session started.
 - **Person names**: give each agent a name (Agents → Edit → Person name, or **Suggest**). Desks and chats show it, and the agent is told its name.

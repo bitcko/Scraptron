@@ -1,6 +1,10 @@
 // Repository contracts (dependency inversion: data/ implements these, features/ consume them).
 import type { Result } from '../result'
 import type {
+  AccountPrompt,
+  Provider,
+  ProjectAccounts,
+  WorkerAccount,
   AssistantKind,
   Skill,
   SkillInput,
@@ -215,6 +219,22 @@ export interface WorkerRepository {
   browse(id: string, path: string, hidden?: boolean): Promise<Result<FolderListing>>
   network(): Promise<Result<WorkerNetwork>>
   setNetwork(enabled: boolean, address?: string): Promise<Result<WorkerNetwork>>
+}
+
+/** More tool accounts on your own workers, and which one each project runs on. Only a worker's owner sees its accounts. */
+export interface AccountRepository {
+  list(worker: string): Promise<Result<WorkerAccount[]>>
+  mine(): Promise<Result<WorkerAccount[]>>
+  /** Starts the tool's own sign-in on the worker (Gemini CLI takes an API key instead). */
+  add(worker: string, i: { tool: Provider; label: string; apiKey?: string }): Promise<Result<WorkerAccount>>
+  signIn(id: string, apiKey?: string): Promise<Result<WorkerAccount>>
+  /** Claude Code's sign-in waits for the code its page shows. */
+  sendCode(id: string, code: string): Promise<Result<void>>
+  prompt(id: string): Promise<Result<AccountPrompt>>
+  signOut(id: string): Promise<Result<void>>
+  remove(id: string): Promise<Result<void>>
+  project(projectId: string): Promise<Result<ProjectAccounts>>
+  setProject(projectId: string, tool: Provider, accountId: string | null): Promise<Result<ProjectAccounts>>
 }
 
 /** Server-sent events; returns an unsubscribe function. */

@@ -14,6 +14,7 @@ import { useWorkersViewModel } from './use-workers-view-model'
 import { ShareDialog, SharedBadge, ShareSummary } from '@/features/people/share-dialog'
 import { useMe } from '@/features/auth/use-auth'
 import { useCatalog } from '@/features/shared/use-action'
+import { WorkerAccounts } from './worker-accounts'
 
 /** The machines that run agents: this Mac's worker starts with Scraptron; other machines join with a token. */
 export function WorkersScreen() {
@@ -123,6 +124,7 @@ function WorkerCard({ w, onEdit, onRotate, onRemove, onShare, onLeave }: { w: Wo
         {w.tools.speech ? (w.tools.speech.model ? `${w.tools.speech.engine} (${w.tools.speech.model})` : w.tools.speech.engine) : t('noSpeech')}
       </p>
       {mine && <MissingTools worker={w} />}
+      {own && <WorkerAccounts worker={w} />}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <p className="mr-auto text-[12px] text-muted">
           {t('load', { n: w.running, max: w.max_sessions })}

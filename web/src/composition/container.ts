@@ -28,6 +28,9 @@ import {
   LocalManagerRepository,
   LocalMemoryRepository,
 } from '@/data/repositories/scraptron-repositories.local'
+import { AccountRepositoryImpl } from '@/data/repositories/accounts-repository.impl'
+import { LocalAccountRepository } from '@/data/repositories/accounts-repository.local'
+import { AccountRemoteService } from '@/data/services/remote/accounts-remote-service'
 import { DemoUsageRepository, LocalUsageRepository, seedDemo } from '@/data/repositories/local-demo'
 import {
   AgentRemoteService,
@@ -41,7 +44,7 @@ import {
   TeamRemoteService,
   UsageRemoteService,
 } from '@/data/services/remote/scraptron-remote-services'
-import type { AuthRepository, NotificationRepository, PeopleRepository, AgentRepository, DashboardRepository, LiveEvents, ProjectRepository, SessionRepository, TaskRepository, TeamRepository, WorkerRepository, ManagerRepository, MemoryRepository, UsageRepository } from '@/domain/repositories'
+import type { AccountRepository, AuthRepository, NotificationRepository, PeopleRepository, AgentRepository, DashboardRepository, LiveEvents, ProjectRepository, SessionRepository, TaskRepository, TeamRepository, WorkerRepository, ManagerRepository, MemoryRepository, UsageRepository } from '@/domain/repositories'
 
 export interface Container {
   projects: ProjectRepository
@@ -51,6 +54,8 @@ export interface Container {
   dashboard: DashboardRepository
   sessions: SessionRepository
   workers: WorkerRepository
+  /** More tool accounts on your workers, and the one each project uses. */
+  accounts: AccountRepository
   live: LiveEvents
   manager: ManagerRepository
   memory: MemoryRepository
@@ -79,6 +84,7 @@ export function createContainer(opts: { mode: 'remote' | 'local'; db?: LocalDb; 
       manager: new LocalManagerRepository(sessions, 'manager', db),
       memory: new LocalMemoryRepository(),
       workers,
+      accounts: new LocalAccountRepository(db, workers),
       live: new LocalLiveEvents(),
       auth: new LocalAuthRepository(people),
       people: new LocalPeopleRepository(people),
@@ -97,6 +103,7 @@ export function createContainer(opts: { mode: 'remote' | 'local'; db?: LocalDb; 
     dashboard: new DashboardRepositoryImpl(new DashboardRemoteService(http)),
     sessions: new SessionRepositoryImpl(sessions),
     workers: new WorkerRepositoryImpl(new WorkerRemoteService(http)),
+    accounts: new AccountRepositoryImpl(new AccountRemoteService(http)),
     live: new EventSourceLiveEvents(),
     manager: new ManagerRepositoryImpl(new ManagerRemoteService(http)),
     memory: new MemoryRepositoryImpl(new MemoryRemoteService(http)),

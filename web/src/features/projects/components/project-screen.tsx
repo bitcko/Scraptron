@@ -1,4 +1,4 @@
-import { ArrowLeft, Orbit, GitBranch, GitPullRequest, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowLeft, Orbit, GitBranch, GitPullRequest, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { ImportIssuesDialog } from './import-issues'
 import { WorkspaceLine } from './workspace-line'
 import { useEffect, useState } from 'react'
@@ -18,6 +18,7 @@ import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useProjectViewModel } from '../use-projects-view-model'
 import { ProjectFormDialog } from './project-form'
+import { ProjectAccountsDialog } from './project-accounts'
 import { MembersCard } from '@/features/people/members-card'
 import { ProjectMemoryCard } from '@/features/memory/memory-cards'
 import { ProductOwnerCard } from '@/features/product-owner/product-owner-card'
@@ -37,6 +38,7 @@ export function ProjectScreen() {
   const confirm = useConfirm()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
+  const [accounts, setAccounts] = useState(false)
   const [managing, setManaging] = useState<'teams' | 'agents' | null>(null)
   const [task, setTask] = useState<Task | 'new' | null>(null)
   const [assigning, setAssigning] = useState(false)
@@ -92,6 +94,7 @@ export function ProjectScreen() {
             <div className="flex gap-2">
               <Button variant="primary" onClick={() => navigate(routes.projectOffice(p.id))}><Orbit size={15} /> {t('Projects.enterOffice')}</Button>
               {canManage && <Button onClick={() => setEditing(true)}><Pencil size={15} /> {t('Common.edit')}</Button>}
+              {canManage && <Button onClick={() => setAccounts(true)}><KeyRound size={15} /> {t('Accounts.projectButton')}</Button>}
               {canManage && <Button variant="ghost" onClick={del} aria-label={t('Common.delete')}><Trash2 size={15} /></Button>}
             </div>
           </div>
@@ -153,6 +156,7 @@ export function ProjectScreen() {
           </Card>
 
           <ProjectFormDialog open={editing} onOpenChange={setEditing} project={p} onSubmit={vm.update.execute} busy={vm.update.isRunning} />
+          {accounts && <ProjectAccountsDialog open onOpenChange={setAccounts} project={p} />}
           <Dialog
             open={managing !== null}
             onOpenChange={(o) => !o && setManaging(null)}

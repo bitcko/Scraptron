@@ -92,6 +92,7 @@ describe('The Kanban board', () => {
     // Filters live in the address and narrow every column.
     await user.type(screen.getByRole('searchbox', { name: 'Search cards' }), 'sign')
     await waitFor(() => expect(titles()).toHaveLength(1))
+    expect(screen.getByText(/^1 of \d+ cards matches$/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Clear filters/ }))
     await choose(user, screen.getByRole('combobox', { name: 'Label' }), 'api')
     await waitFor(() => expect(titles()).toHaveLength(1))

@@ -311,7 +311,7 @@
     },
     "searchPlaceholder": "Search titles, details, labels",
     "noneMatch": "No cards match these filters.",
-    "matching": "{shown} of {total, plural, one {# card} other {# cards}} match"
+    "matching": "{shown} of {total, plural, one {# card} other {# cards}} {shown, plural, one {matches} other {match}}"
   },
   "Kinds": {
     "task": "Task",

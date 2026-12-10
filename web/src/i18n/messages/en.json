@@ -794,6 +794,8 @@
     "otherAnswer": "Or write your own answer",
     "sendAnswers": "Send answers",
     "answered": "Answer sent.",
+    "copyAnswer": "Copy answer",
+    "copiedAnswer": "Copied",
     "toTeammate": "To {name}",
     "fromTeammate": "From {name}",
     "replyFrom": "Reply from {name}",

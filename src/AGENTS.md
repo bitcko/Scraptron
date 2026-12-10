@@ -83,6 +83,7 @@ A third list is for a person's own apps (`SCRAPTRON_MCP_MODE=person`, `src/perso
 `scraptron mcp` serves one of two tool lists:
 - **Manager** (`tools()` / `call()`): get_company, propose_plan, get_plan, get_session, get_tasks, remember, recall, forget, create_project, ask_agent.
 - **Agents** (`SCRAPTRON_MCP_MODE=agent`; `agent_tools()` + `team_tools()` / `agent_call()`): update_plan, ask_user, remember, recall, forget, list_teammates, ask_agent, review_task.
+- **The CEO Manager, the Product Owner and the Scrum Master** also get `ask_user` (`with_ask_user`, the same `ask_user_tool()` agents have; answered by `ask_user_call` in `answer` before any list's own call, offline). The worker turns the call into a `Question` event for every chat kind.
 - **Everyone with a chat token** also gets `attachment_tools()` (`with_attachments`, answered by `attachment_call` before the list's own call): list_attachments and read_attachment, over `/api/pm/attachments` (`routes/uploads.rs`), the text of the chat's own files read by `crate::extract` (PDF, Word, Excel, PowerPoint, OpenDocument, text) and kept in `chat_uploads.text`. They are not named `read_file`, which Gemini CLI has already.
 
 Both lists have an `ask_agent`. When you edit by search-and-replace, anchor on text unique to the list you mean. The unit test `mcp::tool_lists` checks which side has which tool. The `agent-tool` skill has the full recipe.

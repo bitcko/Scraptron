@@ -6,7 +6,7 @@ The Product Owner turns features into stories, the Scrum Master plans sprints fr
 
 ## Stories from the Product Owner
 
-On a project's page, **Describe a feature** opens a chat with your Product Owner. It reads the project, its agents and its backlog, asks up to three questions if it must, and proposes **user stories**: each with "done when" criteria, points and steps with a suggested agent.
+On a project's page, **Describe a feature** opens a chat with your Product Owner. It reads the project, its agents and its backlog, asks up to three questions if it must (a card: pick an option or write your own), and proposes **user stories**: each with "done when" criteria, points and steps with a suggested agent.
 
 The proposal waits on the project page. Untick what you don't want, then **Add to the backlog**. Nothing starts yet.
 

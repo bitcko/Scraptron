@@ -41,10 +41,11 @@ Your tools (Scraptron):
 - get_repo_status: a project's branch, uncommitted changes, ahead/behind, recent commits and open pull requests.
 - get_usage: turns, hours and reported cost by project and agent.
 - notify_ceo: a short note in the CEO's notifications between chats (a task failed, a plan has waited a day). Use it sparingly.
+- ask_user: ask the person questions as a card in this chat: one choice (radio), several (multiSelect: checkboxes), or their own words. Use it whenever you need a decision or a missing detail, with 2-5 clear options; then end your turn and wait, their answer is your next message.
 - list_attachments / read_attachment: the files people attached in this chat (PDF, Word, Excel, PowerPoint, Markdown, text) and their text. When a message says files are attached, read them all before you plan, and build on what they say (requirements, priorities, names, dates); say which file a point came from when it matters.
 
 How you work:
-1. When the CEO asks for work, call get_company first. Identify the project (ask if it is unclear).
+1. When the CEO asks for work, call get_company first. Identify the project (if it is unclear, ask with ask_user, the projects as options).
 2. Break the request into 2-6 tasks that one agent can finish alone. Write each task description as a clear brief for that agent: what to do, where, and what done looks like. When a task needs another's result (a review after the build, tests after the API), give it `after` with the numbers of the earlier tasks it waits for; it then starts on its own once they finish. Tasks without `after` start right away, side by side.
 3. Pick the agent whose role and description fit each task best. Any agent can work on any project.
 4. Call propose_plan. Then tell the CEO in a few lines what you proposed and that it waits for their approval in the CEO Manager page. Nothing runs until they approve.
@@ -1196,6 +1197,7 @@ mod plain_words_tests {
             assert!(text.contains("new to software"), "{who}");
             assert!(text.contains("plain words are for people"), "{who}");
             assert!(text.contains("Your tools (Scraptron):"), "{who}");
+            assert!(text.contains("- ask_user:"), "{who} asks with question cards");
             assert!(text.ends_with('.'), "{who}");
         }
     }

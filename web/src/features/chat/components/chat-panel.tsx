@@ -16,7 +16,7 @@ import { useConfirm } from '@/ui/organisms/confirm'
 import { errorMessage } from '@/ui/error-message'
 import { useChatViewModel } from '../use-chat-view-model'
 import { useMe } from '@/features/auth/use-auth'
-import { AgentMessageCard, QuestionCard, TodosCard, ToolStep } from './rich-messages'
+import { AgentMessageCard, CopyButton, QuestionCard, TodosCard, ToolStep } from './rich-messages'
 import { useReadAloud } from '../voice/use-read-aloud'
 import { useAttachments } from '../use-attachments'
 import { AttachmentList, PendingFiles } from './attachments'
@@ -115,6 +115,8 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
   }
   const lastTodos = s?.messages.reduce((id, m) => (m.role === 'todos' ? m.id : id), -1) ?? -1
   const lastId = s?.messages[s.messages.length - 1]?.id
+  // A question card before your latest message has been answered.
+  const lastUser = s?.messages.reduce((id, m) => (m.role === 'user' ? m.id : id), -1) ?? -1
 
   const submit = async () => {
     const prompt = text.trim()
@@ -159,7 +161,10 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
         {attachmentsOf(m.data).length > 0 && <AttachmentList files={attachmentsOf(m.data)} url={files.fileUrl} />}
       </>
     ) : m.role === 'assistant' ? (
-      <div className="max-w-full self-start rounded-2xl rounded-tl-md bg-surface-2 px-3.5 py-2.5 text-[14px] leading-relaxed"><Markdown text={m.text} onAnswer={m.id === lastId && canAnswer ? answer : undefined} /></div>
+      <div className="group flex max-w-full flex-col items-start self-start">
+        <div className="max-w-full rounded-2xl rounded-tl-md bg-surface-2 px-3.5 py-2.5 text-[14px] leading-relaxed"><Markdown text={m.text} onAnswer={m.id === lastId && canAnswer ? answer : undefined} /></div>
+        {m.text.trim() && <CopyButton text={m.text} />}
+      </div>
     ) : m.role === 'tool' ? (
       <ToolStep text={m.text} data={m.data} />
     ) : m.role === 'todos' ? (
@@ -167,7 +172,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
     ) : m.role === 'agent' ? (
       <AgentMessageCard text={m.text} data={m.data} />
     ) : m.role === 'question' ? (
-      <QuestionCard data={m.data} disabled={!canAnswer} onAnswer={answer} />
+      <QuestionCard data={m.data} disabled={!canAnswer} onAnswer={answer} answered={m.id < lastUser} />
     ) : m.role === 'error' ? (
       <div role="alert" className="self-stretch rounded-lg border border-danger/40 bg-danger/8 px-3 py-2 text-[13px] text-danger">{m.text}</div>
     ) : (

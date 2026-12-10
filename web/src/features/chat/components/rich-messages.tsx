@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowLeftRight, CheckCircle2, ChevronRight, Circle, FilePen, FileText, Globe, ListChecks, Loader2, MessageCircleQuestion, Search, Send, SquareTerminal, Users, Wrench } from 'lucide-react'
+import { ArrowLeftRight, Check, CheckCircle2, Copy, ChevronRight, Circle, FilePen, FileText, Globe, ListChecks, Loader2, MessageCircleQuestion, Search, Send, SquareTerminal, Users, Wrench } from 'lucide-react'
 import { Markdown } from '@/ui/markdown'
 import { useTranslations } from 'use-intl'
 import { cn } from '@/lib/utils'
@@ -98,13 +98,41 @@ export function TodosCard({ data, latest }: { data: unknown; latest: boolean }) 
 
 type Question = { question?: string; header?: string; multiSelect?: boolean; options?: { label?: string; description?: string }[] }
 
-/** The agent asks you to choose (AskUserQuestion): pick options (or write your own) and send. */
-export function QuestionCard({ data, onAnswer, disabled }: { data: unknown; onAnswer?: (reply: string) => void; disabled: boolean }) {
+/** Copies an agent's answer (its Markdown as written) to the clipboard. */
+export function CopyButton({ text }: { text: string }) {
+  const t = useTranslations('Chat')
+  const [copied, setCopied] = useState(false)
+  return (
+    <button
+      type="button"
+      aria-label={copied ? t('copiedAnswer') : t('copyAnswer')}
+      title={copied ? t('copiedAnswer') : t('copyAnswer')}
+      className="mt-0.5 inline-flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[11.5px] text-muted opacity-70 transition-opacity group-hover:opacity-100 hover:bg-surface-2 hover:text-fg focus-visible:opacity-100"
+      onClick={async () => {
+        try {
+          await navigator.clipboard?.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1400)
+        } catch {
+          // The browser refused (no permission, not a secure page): nothing to show.
+        }
+      }}
+    >
+      {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+      {copied && <span>{t('copiedAnswer')}</span>}
+    </button>
+  )
+}
+
+/** An agent asks you to choose (ask_user): one option (radio), several (checkboxes), or your own words, then send. */
+export function QuestionCard({ data, onAnswer, disabled, answered = false }: { data: unknown; onAnswer?: (reply: string) => void; disabled: boolean; answered?: boolean }) {
   const t = useTranslations('Chat')
   const qs = (Array.isArray(data) ? data : []) as Question[]
   const [picked, setPicked] = useState<Record<number, string[]>>({})
   const [other, setOther] = useState<Record<number, string>>({})
-  const [sent, setSent] = useState(false)
+  const [justSent, setSent] = useState(false)
+  // Answered in an earlier visit (a later message of yours exists) counts as sent too.
+  const sent = justSent || answered
   const answerOf = (i: number) => [...(picked[i] ?? []), ...(other[i]?.trim() ? [other[i]!.trim()] : [])]
   const ready = qs.every((_, i) => answerOf(i).length > 0)
   const toggle = (i: number, label: string, multi: boolean) =>
@@ -130,7 +158,10 @@ export function QuestionCard({ data, onAnswer, disabled }: { data: unknown; onAn
                     name={`q${i}`}
                     className="mt-0.5 h-4 w-4 shrink-0"
                     checked={(picked[i] ?? []).includes(o.label ?? '')}
-                    onChange={() => toggle(i, o.label ?? '', !!q.multiSelect)}
+                    onChange={() => {
+                      toggle(i, o.label ?? '', !!q.multiSelect)
+                      if (!q.multiSelect) setOther({ ...other, [i]: '' })
+                    }}
                   />
                   <span className="min-w-0">
                     <span className="block font-medium">{o.label}</span>
@@ -138,7 +169,10 @@ export function QuestionCard({ data, onAnswer, disabled }: { data: unknown; onAn
                   </span>
                 </label>
               ))}
-              <Input aria-label={t('otherAnswer')} placeholder={t('otherAnswer')} value={other[i] ?? ''} onChange={(e) => setOther({ ...other, [i]: e.target.value })} className="h-8 text-[13px]" />
+              <Input aria-label={t('otherAnswer')} placeholder={t('otherAnswer')} value={other[i] ?? ''} onChange={(e) => {
+                  setOther({ ...other, [i]: e.target.value })
+                  if (!q.multiSelect && e.target.value.trim()) setPicked({ ...picked, [i]: [] })
+                }} className="h-8 text-[13px]" />
             </div>
           </fieldset>
         ))}

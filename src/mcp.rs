@@ -3,6 +3,7 @@
 //! - The CEO Manager's tools call the server's /api/pm/* endpoints with its manager token.
 //! - Every other agent gets `update_plan` and `ask_user` (`SCRAPTRON_MCP_MODE=agent`): the worker sees those
 //!   calls in the agent's stream and shows them in the chat as a checklist and a question card.
+//! - The CEO Manager, the Product Owner and the Scrum Master get `ask_user` too (`with_ask_user`).
 
 use std::io::{BufRead, Write};
 
@@ -289,37 +290,55 @@ fn agent_tools() -> Value {
                 "required": ["todos"]
             }
         },
-        {
-            "name": "ask_user",
-            "description": "Ask the person to choose, shown as a card with options in the Scraptron chat. After calling it, end your turn: their answer arrives as the next message.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "questions": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "question": { "type": "string" },
-                                "header": { "type": "string", "description": "A very short label, e.g. \"Storage\"." },
-                                "multiSelect": { "type": "boolean" },
-                                "options": {
-                                    "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
-                                        "required": ["label"]
-                                    }
-                                }
-                            },
-                            "required": ["question", "options"]
-                        }
-                    }
-                },
-                "required": ["questions"]
-            }
-        }
+        ask_user_tool()
     ])
+}
+
+/// `ask_user`: a question card in the chat, for every chat (agents, the CEO Manager, the Product Owner and the
+/// Scrum Master). The worker shows the call as a card; the answer comes back as the person's next message.
+fn ask_user_tool() -> Value {
+    json!({
+        "name": "ask_user",
+        "description": "Ask the person one or more questions, shown as a card in the Scraptron chat: they pick one option (a radio list), several (multiSelect: checkboxes), or write their own answer. Use it whenever you need a decision or a missing detail; give 2-5 clear options. After calling it, end your turn: their answer arrives as the next message.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "questions": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "question": { "type": "string" },
+                            "header": { "type": "string", "description": "A very short label, e.g. \"Storage\"." },
+                            "multiSelect": { "type": "boolean", "description": "true lets them tick several options; leave it out for one." },
+                            "options": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": { "label": { "type": "string" }, "description": { "type": "string" } },
+                                    "required": ["label"]
+                                }
+                            }
+                        },
+                        "required": ["question", "options"]
+                    }
+                }
+            },
+            "required": ["questions"]
+        }
+    })
+}
+
+/// A tool list with `ask_user` added (the assistants' lists; agents have it in `agent_tools`).
+fn with_ask_user(mut list: Value) -> Value {
+    list.as_array_mut().unwrap().push(ask_user_tool());
+    list
+}
+
+/// The answer to `ask_user`, the same for every chat: the card is the worker's to show.
+fn ask_user_call(args: &Value) -> Result<Value, String> {
+    need_list("ask_user", args, "questions", "question")?;
+    Ok(json!("The question is shown to the person. End your turn now; their answer will be your next message."))
 }
 
 /// Talking to teammates (needs the server; only when the worker passed a session token).
@@ -385,10 +404,7 @@ fn agent_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String
             need_list(name, args, "todos", "content")?;
             Ok(json!("The checklist is shown to the person."))
         }
-        "ask_user" => {
-            need_list(name, args, "questions", "question")?;
-            Ok(json!("The question is shown to the person. End your turn now; their answer will be your next message."))
-        }
+        "ask_user" => ask_user_call(args),
         "list_teammates" | "ask_agent" | "remember" | "recall" | "forget" | "review_task" if cfg.token.is_empty() => Err("This isn't available in this session.".into()),
         "review_task" => {
             need_text(name, args, &["task", "verdict"])?;
@@ -1231,18 +1247,18 @@ pub fn answer(cfg: &McpConfig, req: &Value) -> Option<Value> {
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "scraptron", "version": env!("CARGO_PKG_VERSION") }
         })),
-        "tools/list" => Ok(json!({ "tools": if cfg.person { crate::person_mcp::tools() } else if cfg.scrum_master { with_attachments(sm_tools()) } else if cfg.product_owner { with_attachments(po_tools()) } else if cfg.agent {
+        "tools/list" => Ok(json!({ "tools": if cfg.person { crate::person_mcp::tools() } else if cfg.scrum_master { with_ask_user(with_attachments(sm_tools())) } else if cfg.product_owner { with_ask_user(with_attachments(po_tools())) } else if cfg.agent {
             let mut t = agent_tools();
             if !cfg.token.is_empty() {
                 t.as_array_mut().unwrap().extend(team_tools().as_array().unwrap().iter().cloned());
                 t = with_attachments(t);
             }
             t
-        } else { with_attachments(tools()) } })),
+        } else { with_ask_user(with_attachments(tools())) } })),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("");
             let args = req["params"].get("arguments").cloned().unwrap_or(json!({}));
-            let attachment = if cfg.person { None } else { attachment_call(cfg, name, &args) };
+            let attachment = if cfg.person { None } else if name == "ask_user" { Some(ask_user_call(&args)) } else { attachment_call(cfg, name, &args) };
             Ok(match if let Some(r) = attachment { r } else if cfg.person { crate::person_mcp::call(cfg, name, &args) } else if cfg.scrum_master { sm_call(cfg, name, &args) } else if cfg.product_owner { po_call(cfg, name, &args) } else if cfg.agent { agent_call(cfg, name, &args) } else { call(cfg, name, &args) } {
                 Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }] }),
                 Err(e) => json!({ "content": [{ "type": "text", "text": e }], "isError": true }),
@@ -1282,6 +1298,23 @@ mod tool_lists {
         v.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
     }
 
+    /// The assistants' question card works without the server: the call only checks the questions.
+    #[test]
+    fn assistants_ask_questions_offline() {
+        let ask = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": "ask_user", "arguments": { "questions": [{ "question": "Which DB?", "multiSelect": true, "options": [{ "label": "Postgres" }, { "label": "SQLite" }] }] } } });
+        let bad = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": { "name": "ask_user", "arguments": { "question": "Which DB?" } } });
+        for (po, sm) in [(false, false), (true, false), (false, true)] {
+            let cfg = McpConfig { server: "http://127.0.0.1:9".into(), token: "t".into(), session: "s".into(), agent: false, product_owner: po, scrum_master: sm, person: false };
+            let r = answer(&cfg, &ask).unwrap();
+            assert_ne!(r["result"]["isError"], json!(true), "{r}");
+            assert!(r["result"]["content"][0]["text"].as_str().unwrap().contains("End your turn"));
+            let r = answer(&cfg, &bad).unwrap();
+            assert_eq!(r["result"]["isError"], json!(true), "{r}");
+            let list = answer(&cfg, &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).unwrap();
+            assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "ask_user"));
+        }
+    }
+
     #[test]
     fn each_side_gets_its_own_tools() {
         let manager = names(tools());
@@ -1306,13 +1339,17 @@ mod tool_lists {
             assert!(agent.contains(&t.to_string()), "agents lack {t}");
         }
         // Everyone reads the files attached in their chat, and no list has them twice.
-        for list in [with_attachments(tools()), with_attachments(po_tools()), with_attachments(sm_tools()), with_attachments(team_tools())] {
+        for list in [with_ask_user(with_attachments(tools())), with_ask_user(with_attachments(po_tools())), with_ask_user(with_attachments(sm_tools())), with_attachments(team_tools())] {
             let n = names(list);
             assert!(n.contains(&"read_attachment".to_string()) && n.contains(&"list_attachments".to_string()), "{n:?}");
             let mut d = n.clone();
             d.sort();
             d.dedup();
             assert_eq!(d.len(), n.len(), "{n:?}");
+        }
+        // Every assistant can ask the person a question card, once.
+        for list in [with_ask_user(with_attachments(tools())), with_ask_user(with_attachments(po_tools())), with_ask_user(with_attachments(sm_tools()))] {
+            assert_eq!(names(list).iter().filter(|n| *n == "ask_user").count(), 1);
         }
         assert!(!agent.contains(&"create_project".to_string()), "only the manager creates projects");
         assert!(!agent.contains(&"assign_agents".to_string()) && !names(po_tools()).contains(&"create_agent".to_string()), "only the manager changes the company");

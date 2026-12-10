@@ -13,7 +13,14 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 - propose a plan of tasks, each with an agent, and an order ("review after the build");
 - ask an agent on a project how its work is going;
 - create a project from a folder or a git URL;
-- remember what you tell it about how you like to work.
+- remember what you tell it about how you like to work;
+- ask you questions as a card when it needs a decision.
+
+## Questions and copying
+
+When the manager (or the Product Owner, the Scrum Master or any agent) needs a decision, it asks with a **question card** in the chat: pick one option, tick several, or write your own answer, then **Send answers**. Your answer goes back as your next message.
+
+Every reply has a **Copy answer** button under it, which copies the reply as written.
 
 Everyone has their own manager. Its chats, settings and notes are yours alone; admins don't see them.
 

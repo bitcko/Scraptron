@@ -1,5 +1,14 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): agents may read their project's folders
+
+Branch `fix/agent-read-repo`.
+- **Why:** the owner: Claude Code agents were refused every Read outside their worktree, such as the project's workspace (`~/.hq/workspaces/<project>`) or the project's own folder (`~/Documents/projects/afandi_app`). Chats are headless (`--permission-prompts none`), so nobody could approve. Agents' transcripts showed these refusals. A rule in `~/.claude/settings.json` can't help: agents run with `--setting-sources project,local`.
+- **Change:** `worker/claude.rs` `settings` builds one `--settings` JSON with the git hook (as before, now `git_hook`) and `permissions.allow` `Read(//<dir>/**)` rules. Single `/` is relative in Claude Code rules, so `rule_path` writes `//`, Windows as `//c/…`, and skips paths with glob characters or parentheses. `worker/git.rs` `readable` names the folders: the project's workspace and, for a local folder repository, that folder, each also as its real path (`/tmp` → `/private/tmp`). The local folder gets `deny` rules for `.env`, `.env.*`, `*.pem`, `*.key`: untracked secrets a clone never carries, and a teammate's chat can run on the owner's machine. Read rules only; never Edit or Bash. Claude Code only: Codex's sandbox already reads the disk, and the manager, PO and SM have no file tools.
+- **Tests:** `cargo test --lib read_rules_for_the_project_folders`, `readable_folders_beside_the_worktree`, and the git hook test now going through `settings`.
+- **Checked:** live, real `claude -p` (Haiku) with the agents' flags (`--setting-sources project,local --permission-prompts none`) in a scratch worktree: no rules → refused; with the rules → read a file in the source folder; `.env` there → refused.
+- **Not checked:** a full chat on a running server (needs a restart of `scraptron serve`; running chats keep their flags until their process starts again), Windows paths on a real Windows worker.
+
 ## Latest (2026-12-10): question cards for every assistant, copy on replies
 
 Branch `feat/agent-questions-copy`.

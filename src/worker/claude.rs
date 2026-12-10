@@ -101,15 +101,52 @@ pub fn git_hook_answer(call: &serde_json::Value) -> Option<serde_json::Value> {
     })
 }
 
-/// `--settings` for an agent with git access: `scraptron git-hook` as a PreToolUse hook on Bash.
+/// For an agent with git access: `scraptron git-hook` as a PreToolUse hook on Bash.
 /// `None` when the program's path can't be put in a command safely.
-pub fn git_hook_settings(exe: &Path) -> Option<String> {
+pub fn git_hook(exe: &Path) -> Option<Value> {
     let exe = exe.to_str()?;
     if exe.contains(['"', '$', '`', '\n']) {
         return None;
     }
-    let hook = serde_json::json!({"type": "command", "command": format!("\"{exe}\" git-hook"), "timeout": 10});
-    Some(serde_json::json!({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]}}).to_string())
+    Some(json!({"type": "command", "command": format!("\"{exe}\" git-hook"), "timeout": 10}))
+}
+
+/// Files kept closed in a project's own folder even when the agent may read it: untracked secrets that a
+/// clone never carries (a teammate's chat can run on the owner's machine).
+const SECRETS: [&str; 4] = [".env", ".env.*", "*.pem", "*.key"];
+
+/// `dir` as a permission rule's path. Claude Code reads `//` as the filesystem root (a single `/` is
+/// relative to the settings) and a Windows path as `/c/…`. `None` for a path a rule can't hold as it is
+/// (glob characters, parentheses) or the root: no rule rather than a wider one.
+pub fn rule_path(dir: &str) -> Option<String> {
+    let mut p = dir.trim_start_matches(r"\\?\").replace('\\', "/");
+    let b = p.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        p = format!("/{}{}", (b[0] as char).to_ascii_lowercase(), &p[2..]);
+    }
+    let p = p.trim_end_matches('/');
+    if !p.starts_with('/') || p.contains(['*', '?', '[', ']', '{', '}', '(', ')', '\n', '\r']) {
+        return None;
+    }
+    Some(format!("/{p}"))
+}
+
+/// The `--settings` of an agent's process: the git hook, and Read rules for the folders it may read beside
+/// its worktree (`reads`). A headless run refuses every read outside its working folder, so an agent couldn't
+/// look at its project's checkout or the clone it works from. `sources` (folders among `reads` that are a
+/// person's own project folder) keep their secret files closed. `None` when there is nothing to set.
+pub fn settings(hook: Option<Value>, reads: &[PathBuf], sources: &[PathBuf]) -> Option<String> {
+    let mut s = json!({});
+    if let Some(hook) = hook {
+        s["hooks"] = json!({"PreToolUse": [{"matcher": "Bash", "hooks": [hook]}]});
+    }
+    let path = |d: &PathBuf| d.to_str().and_then(rule_path);
+    let allow: Vec<String> = reads.iter().filter_map(path).map(|p| format!("Read({p}/**)")).collect();
+    let deny: Vec<String> = sources.iter().filter_map(path).flat_map(|p| SECRETS.map(|f| format!("Read({p}/**/{f})"))).collect();
+    if !allow.is_empty() {
+        s["permissions"] = json!({"allow": allow, "deny": deny});
+    }
+    (!s.as_object()?.is_empty()).then(|| s.to_string())
 }
 
 pub fn spawn(
@@ -296,9 +333,33 @@ mod tests {
         assert_eq!(super::git_hook_answer(&call("Bash", "git push origin HEAD")).unwrap()["hookSpecificOutput"]["permissionDecision"], "allow");
         assert!(super::git_hook_answer(&call("Bash", "rm -rf /")).is_none());
         assert!(super::git_hook_answer(&call("Write", "git push")).is_none());
-        let s: serde_json::Value = serde_json::from_str(&super::git_hook_settings(std::path::Path::new("/Applications/Scrap tron/scraptron")).unwrap()).unwrap();
+        let hook = super::git_hook(std::path::Path::new("/Applications/Scrap tron/scraptron"));
+        let s: serde_json::Value = serde_json::from_str(&super::settings(hook, &[], &[]).unwrap()).unwrap();
         assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["command"], "\"/Applications/Scrap tron/scraptron\" git-hook");
-        assert!(super::git_hook_settings(std::path::Path::new("/tmp/a\"b/scraptron")).is_none());
+        assert!(s.get("permissions").is_none());
+        assert!(super::git_hook(std::path::Path::new("/tmp/a\"b/scraptron")).is_none());
+        assert!(super::settings(None, &[], &[]).is_none());
+    }
+
+    #[test]
+    fn read_rules_for_the_project_folders() {
+        assert_eq!(super::rule_path("/Users/me/app/").as_deref(), Some("//Users/me/app"));
+        assert_eq!(super::rule_path(r"C:\Users\me\app").as_deref(), Some("//c/Users/me/app"));
+        assert_eq!(super::rule_path(r"\\?\D:\work").as_deref(), Some("//d/work"));
+        for no in ["relative/app", "/", "/tmp/a*b", "/tmp/(x)", "/tmp/a]b", "/tmp/a\nb"] {
+            assert!(super::rule_path(no).is_none(), "{no:?}");
+        }
+        let ws = PathBuf::from("/home/me/.scraptron/workspaces/app-1");
+        let src = PathBuf::from("/home/me/code/app");
+        let s: serde_json::Value = serde_json::from_str(&super::settings(None, &[ws, src.clone(), "/tmp/a*".into()], &[src]).unwrap()).unwrap();
+        assert!(s.get("hooks").is_none());
+        let allow: Vec<&str> = s["permissions"]["allow"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert_eq!(allow, ["Read(//home/me/.scraptron/workspaces/app-1/**)", "Read(//home/me/code/app/**)"]);
+        let deny: Vec<&str> = s["permissions"]["deny"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+        assert!(deny.contains(&"Read(//home/me/code/app/**/.env)") && deny.contains(&"Read(//home/me/code/app/**/*.pem)"), "{deny:?}");
+        assert!(deny.iter().all(|d| d.starts_with("Read(//home/me/code/app/")), "{deny:?}");
+        // Reading only: never an Edit or Bash rule.
+        assert!(!s.to_string().contains("Edit(") && !s.to_string().contains("Bash("));
     }
     use super::*;
 

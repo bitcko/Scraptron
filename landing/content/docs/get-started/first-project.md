@@ -26,6 +26,7 @@ Open the agent and write what you want, for example: "Add a README section that 
 - The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched.
 - Its steps and to-do list show as it works. Messages you send while it works wait and go together when its turn ends.
 - **Changes** shows the diff of its branch.
+- **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back). Every chat has them.
 
 ::shot chat-diff | A chat with the agent's reply and the Changes view of its branch
 
@@ -36,5 +37,7 @@ When you are happy, **Merge** puts the branch into the project's main branch, or
 ## 5. Tasks instead of chats
 
 For work you want to track, make a **task** on the project's board and assign it to the agent. Starting it opens a chat like the one above; when the agent is done the task waits in **Review**. See [the board](/docs/guides/board) and [review](/docs/guides/review).
+
+To give agents more abilities, add skills and MCP servers on the **Tools** page: see [skills and MCP servers](/docs/guides/tools).
 
 Next: [add a second machine](/docs/get-started/second-machine).

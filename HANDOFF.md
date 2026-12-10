@@ -11,6 +11,7 @@ Branch `feat/ceo-page-ux-plain-agents-library`.
 - **Tests:** `cargo test --lib plain_words`; web `ceo-page.test.tsx` (search, folding, progress, full screen + Esc, minimize), `tools.test.tsx` (library adds a skill and a server with its key).
 - **Checked:** clippy, cargo build, cargo test, tsc, lint, vitest (all), vite build. In the browser (in-memory demo, 1440x900): the page has no scroll; full screen covers the viewport and Esc leaves; minimized card shrinks to 149px; the library lists 12 servers.
 - **Not checked:** a real assistant's answers in the new tone (needs a live run), and the library's servers running for real on a worker.
+- **Landing docs** (branch `docs/landing-ceo-page-library`, after the merge): `guides/ceo-manager.md` (plain words, "The page"), `get-started/first-project.md` (Minimize / Full screen, link to Tools), `guides/sprints.md` (PO and SM plain words), new `guides/tools.md` (library, own skills, own MCP servers) in a new sidebar section **Agents’ tools** (`lib/docs/pages.ts`, meta). Checked: landing typecheck, tests 116, build; the page renders with its title and sidebar link. Deployed app and demo at `ea95104` on 2026-12-10 (health 200, bundle has the new strings).
 
 ## Latest (2026-12-09): the CEO Manager's worker; assistants prefer the project's
 

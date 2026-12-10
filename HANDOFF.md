@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): new agents may edit files (Accept edits by default)
+
+Branch `fix/agents-accept-edits-default`.
+- **Why:** the owner: agents couldn't write any file, even in their own worktree (Write, Edit, mkdir, tee, redirections all refused). Chats are headless (`--permission-prompts none`), and the default mode was `manual`, where anything that would ask is refused: Claude Code refused every change, Codex ran `read-only`, Gemini CLI's `default` approval mode had nobody to ask. A rule in `~/.claude/settings.json` can't help (agents run with `--setting-sources project,local`).
+- **Change:** `migrations/0056_agents_accept_edits.sql` sets the column default to `acceptEdits` and moves agents (`kind = 'agent'`) still on `manual` to it, except `code-reviewer` (the Software template's reviewer asks on purpose). `routes/agents.rs` creates agents in `acceptEdits` when no mode is given; the web form and the in-memory repository start there too, and the mode list no longer calls Ask the default. The mapping per tool is unchanged: Claude Code `--permission-mode acceptEdits`, Codex `workspace-write`, Gemini CLI `auto_edit`. A share's "Most allowed" still caps it on someone else's machine. The manager, Product Owner and Scrum Master stay as they were (Scraptron's tools only).
+- **Tests:** `cargo test --test api new_agents_run_able_to_edit_files` (default goes out as `acceptEdits`, an explicit `manual` stays), the create test now expects `acceptEdits`; web `default-mode.test.tsx`.
+- **Not checked:** the migration's UPDATE on a real database with old agents (tests start empty), and a live chat writing a file (needs a restart of `scraptron serve`; running chats keep their mode until their process starts again).
+
 ## Latest (2026-12-10): agents may read their project's folders
 
 Branch `fix/agent-read-repo`.

@@ -224,7 +224,8 @@ async fn projects_teams_agents(db: PgPool) {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{a}");
     assert_eq!(a["team_ids"], json!([tid]));
-    assert_eq!(a["permission_mode"], "manual");
+    // Agents run headless, so the default lets them edit files in their worktree (nobody could approve "manual").
+    assert_eq!(a["permission_mode"], "acceptEdits");
     let aid = a["id"].as_str().unwrap().to_string();
 
     let (s, _) = Call::new("POST", "/api/agents")
@@ -5102,6 +5103,23 @@ fn next_run(rx: &mut UnboundedReceiver<ServerMsg>) -> scraptron::protocol::Agent
             Err(e) => panic!("no run: {e:?}"),
         }
     }
+}
+
+/// Nobody can answer a permission prompt in a headless run, so an agent made without a mode must be able to
+/// change files in its worktree: Claude Code gets `acceptEdits`, Codex `workspace-write`, Gemini `auto_edit`.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn new_agents_run_able_to_edit_files(db: PgPool) {
+    let w = world(db).await;
+    let agent = w.agent(json!({"name": "dev"})).await;
+    let (_mac, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let (st, s) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": agent, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    assert_eq!(next_run(&mut rx).permission_mode, "acceptEdits");
+    // An agent that asks on purpose keeps asking.
+    let reviewer = w.agent(json!({"name": "reviewer", "permission_mode": "manual"})).await;
+    let (st, s) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": reviewer, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    assert_eq!(next_run(&mut rx).permission_mode, "manual");
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

@@ -417,7 +417,7 @@ export class LocalAgentRepository implements AgentRepository {
     const now = this.db.now()
     const row: Row<Agent> = {
       id: this.db.id(), name, display_name: i.display_name ?? '', avatar: i.avatar ?? '', color: i.color ?? '#6366f1', role: i.role ?? '', description: i.description ?? '',
-      instructions: i.instructions ?? '', provider: i.provider ?? 'claude', model: i.model ?? '', permission_mode: i.permission_mode ?? 'manual', git_access: i.git_access ?? false,
+      instructions: i.instructions ?? '', provider: i.provider ?? 'claude', model: i.model ?? '', permission_mode: i.permission_mode ?? 'acceptEdits', git_access: i.git_access ?? false,
       local: i.local ?? '', source: 'app', created_at: now, updated_at: now,
     }
     this.db.agents.push(row)
@@ -1014,7 +1014,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (approve && c.kind === 'create_agent') {
       const a = (c.payload.agent ?? {}) as { name?: string; role?: string; description?: string; display_name?: string }
       const now = this.db.now()
-      this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'acceptEdits', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       c.result = `The agent ${a.name} was hired.`
     }
     // Like the server for archiving: the project keeps its history and is marked archived.

@@ -21,7 +21,7 @@ describe('Project templates make agents that can work alone', () => {
     const dialog = await screen.findByRole('dialog')
     const agents = within(dialog).getByRole('group', { name: 'Agents for it' })
     expect(within(agents).getByText(/Builds features and fixes bugs\. · Accept edits · commits with git/)).toBeInTheDocument()
-    expect(within(agents).getByText(/Reviews finished work before the person does\. · Ask \(default\)$/)).toBeInTheDocument()
+    expect(within(agents).getByText(/Reviews finished work before the person does\. · Ask$/)).toBeInTheDocument()
     await user.type(within(dialog).getByPlaceholderText('MyApp'), 'App')
     await user.type(within(dialog).getByLabelText('Repository'), '~/code/app')
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))

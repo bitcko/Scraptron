@@ -235,7 +235,7 @@ pub async fn create_agent(s: &AppState, actor: &Actor, i: &AgentInput) -> ApiRes
     let mut tx = s.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO agents (name, avatar, color, role, description, instructions, provider, model, permission_mode, display_name, owner_id, git_access, local_server)
-         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'claude'), $8, COALESCE($9, 'manual'), $10, $11, COALESCE($12, false), $13) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7, 'claude'), $8, COALESCE($9, 'acceptEdits'), $10, $11, COALESCE($12, false), $13) RETURNING id",
     )
     .bind(&name)
     .bind(c.avatar.unwrap_or_default())

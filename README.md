@@ -301,7 +301,7 @@ To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md
   - projects need git URLs;
   - the CEO Manager runs on one of your own workers.
 - **Workers in both modes** ping every 20 s, are dropped after 60 s of silence, and reconnect by themselves.
-- **Self-update:** they update themselves when the server has a newer `scraptron` for their platform (`make worker-binaries`).
+- **Self-update:** they update themselves when the server has a newer `scraptron` for their platform (`make worker-binaries`, `scripts/deploy.sh workers-all`). Connected workers hear of new files within 30 seconds, with no server restart, and install them between turns: a turn under way finishes first, open chats go on after the restart (the next message resumes them), and a message sent during the restart waits for it. The Workers page shows **Update ready** and **Updating**.
 
 ## Account security
 

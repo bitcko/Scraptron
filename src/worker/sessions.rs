@@ -4,7 +4,7 @@
 use crate::tools::Tool;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -158,6 +158,17 @@ pub(super) struct Sessions {
     /// turn began: put back as they were when it ends (`repo_guard`). A lock of its own: a turn's end is told
     /// while `table` is held.
     watched: Arc<Mutex<HashMap<Uuid, (PathBuf, super::repo_guard::Watch)>>>,
+    /// Jobs under way (`job`).
+    jobs: Arc<AtomicUsize>,
+}
+
+/// One job under way, until dropped.
+pub(super) struct Job(Arc<AtomicUsize>);
+
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Sessions {
@@ -179,7 +190,7 @@ impl Sessions {
         guard::protect(&root);
         left::end_left(&root);
         let idle = idle_override().unwrap_or(IDLE_DEFAULT.as_secs());
-        Sessions { out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default() }
+        Sessions { out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default(), jobs: Arc::default() }
     }
 
     /// The server's setting for this worker (`SCRAPTRON_IDLE_SECS` wins when set).
@@ -194,7 +205,13 @@ impl Sessions {
         let limit = Duration::from_secs(self.idle_secs.load(Ordering::SeqCst));
         let mut t = self.table.lock().unwrap();
         let ids = sleepy(&t.running, limit);
-        for id in &ids {
+        self.put_to_sleep(&mut t, &ids);
+        ids
+    }
+
+    /// Closes these sessions' processes between turns; the server hears they sleep.
+    fn put_to_sleep(&self, t: &mut Table, ids: &[Uuid]) {
+        for id in ids {
             let Some(r) = t.running.get_mut(id) else { continue };
             // Its end is nobody's news, and a prompt that comes meanwhile starts a new process.
             r.replaced = true;
@@ -209,7 +226,6 @@ impl Sessions {
             tracing::info!("worker: closed the idle agent of session {id}");
             self.out.send(WorkerMsg::Asleep { session_id: id });
         }
-        ids
     }
 
     /// Looks for idle agents every so often (`SCRAPTRON_IDLE_TICK_SECS`, default 30).
@@ -243,11 +259,47 @@ impl Sessions {
         v
     }
 
-    /// Closes when nothing runs and nothing is left to tell: from then on nothing begins.
-    pub fn close_if_quiet(&self) -> bool {
+    /// Closes when no turn runs, no job is under way and nothing is left to tell: from then on nothing
+    /// begins (a turn that comes waits). Agents between turns may still have a process.
+    pub fn close_between_turns(&self) -> bool {
         let mut t = self.table.lock().unwrap();
-        t.closed = self.quiet(&t);
+        t.closed = !self.turn_under_way(&t) && self.jobs.load(Ordering::SeqCst) == 0 && self.out.is_empty();
         t.closed
+    }
+
+    /// Closes the process of every agent between turns, for a restart: their chats go on with the next
+    /// message, which resumes them (`--resume`, `thread/resume`).
+    pub fn sleep_all(&self) {
+        let mut t = self.table.lock().unwrap();
+        let ids: Vec<Uuid> = t.running.iter().filter(|(_, r)| !r.in_turn && !r.stopping && !r.replaced).map(|(id, _)| *id).collect();
+        self.put_to_sleep(&mut t, &ids);
+    }
+
+    /// Ready to be replaced: no process left, the server has everything, and nothing came meanwhile.
+    pub fn settled(&self) -> bool {
+        let t = self.table.lock().unwrap();
+        t.running.is_empty() && self.out.is_empty()
+    }
+
+    /// A turn or a job came after `close_between_turns`: it goes first.
+    pub fn came_meanwhile(&self) -> bool {
+        let t = self.table.lock().unwrap();
+        self.turn_under_way(&t) || self.jobs.load(Ordering::SeqCst) > 0
+    }
+
+    fn turn_under_way(&self, t: &Table) -> bool {
+        !t.coming.is_empty() || !t.starting.is_empty() || t.running.values().any(|r| r.in_turn)
+    }
+
+    /// Tells the server something about this worker, in order with everything else it says.
+    pub fn tell(&self, m: WorkerMsg) {
+        self.out.send(m);
+    }
+
+    /// Work for the server that a restart would cut short (a merge, a sign-in): an update waits for it.
+    pub fn job(&self) -> Job {
+        self.jobs.fetch_add(1, Ordering::SeqCst);
+        Job(self.jobs.clone())
     }
 
     pub fn reopen(&self) {
@@ -274,10 +326,6 @@ impl Sessions {
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-    }
-
-    fn quiet(&self, t: &Table) -> bool {
-        t.coming.is_empty() && t.starting.is_empty() && t.running.is_empty() && self.out.is_empty()
     }
 
     fn status(&self, id: Uuid, turn: i64, status: &str, error: &str) {
@@ -1124,4 +1172,42 @@ fn write_private(path: &Path, cfg: &serde_json::Value) -> std::io::Result<PathBu
     let mut f = crate::os::private_file(path, false)?;
     f.write_all(cfg.to_string().as_bytes())?;
     Ok(path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn running(in_turn: bool) -> Running {
+        let launch = Launch { permission_mode: String::new(), account: None, git_access: false, model: String::new(), token: String::new(), local: String::new(), mcp: vec![], skills: vec![] };
+        Running { stdin: None, pid: None, launch, stopping: false, replaced: false, in_turn, block: String::new(), turn: 1, codex_thread: None, idle_since: None }
+    }
+
+    #[tokio::test]
+    async fn an_update_waits_for_turns_not_for_open_chats() {
+        let root = std::env::temp_dir().join(format!("scraptron-sessions-{}", Uuid::new_v4())).join("workspaces");
+        std::fs::create_dir_all(&root).unwrap();
+        let s = Sessions::new(Arc::new(Outbox::default()), root.clone(), "http://127.0.0.1:9".into(), "t".into());
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        s.table.lock().unwrap().running.insert(a, running(false));
+        s.table.lock().unwrap().running.insert(b, running(true));
+        assert!(!s.close_between_turns(), "a turn runs");
+        s.table.lock().unwrap().running.get_mut(&b).unwrap().in_turn = false;
+        // A job (a merge, a sign-in) keeps it open too.
+        let job = s.job();
+        assert!(!s.close_between_turns());
+        drop(job);
+        assert!(s.close_between_turns(), "chats between turns don't hold it back");
+        assert!(!s.came_meanwhile());
+        // A turn that comes now waits, and the restart lets it go first.
+        let _coming = s.expect(a, 2);
+        assert!(s.came_meanwhile());
+        // Every chat's process is closed for the restart; the server hears they sleep.
+        s.sleep_all();
+        assert!(s.table.lock().unwrap().running.values().all(|r| r.replaced));
+        assert!(!s.out.is_empty());
+        assert!(!s.settled(), "until their ends are seen and the server has it all");
+        s.reopen();
+        std::fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
 }

@@ -3346,6 +3346,88 @@ async fn idle_agents_are_closed_after_the_workers_setting(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_worker_is_told_of_a_new_build_once(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let platform = scraptron::network::platform();
+    let hello = |sha: &str| WorkerMsg::Hello { name: "box".into(), hostname: "box".into(), os: "macos".into(), version: "0.1.0".into(), tools: Default::default(), platform: platform.clone(), binary_sha256: sha.into(), run: Some(Uuid::new_v4()), busy: vec![], turns: Some(vec![]) };
+    let updates = |rx: &mut UnboundedReceiver<ServerMsg>| std::iter::from_fn(|| rx.try_recv().ok()).filter(|m| matches!(m, ServerMsg::Update { .. })).count();
+    // The build is hashed off the runtime: told a moment later.
+    async fn soon(rx: &mut UnboundedReceiver<ServerMsg>, count: impl Fn(&mut UnboundedReceiver<ServerMsg>) -> usize) -> usize {
+        let mut n = 0;
+        for _ in 0..100 {
+            n += count(rx);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        n
+    }
+    let update_state = || async { Call::new("GET", "/api/workers").as_user(&w.cookie).send(&w.app).await.1.as_array().unwrap().iter().find(|x| x["id"] == wid.to_string()).unwrap()["update"].clone() };
+    // The server has another build for its platform (its own program, with nothing in the binaries folder).
+    let build = scraptron::network::settled_build(&platform).expect("a build for this platform");
+    while rx.try_recv().is_ok() {}
+    w.says(wid, hello("old")).await;
+    assert_eq!(soon(&mut rx, updates).await, 1);
+    assert_eq!(update_state().await, "ready");
+    // Looking again (as `watch_binaries` does) tells it nothing new.
+    scraptron::routes::workers::offer_update(&w.state, wid);
+    assert_eq!(updates(&mut rx), 0);
+    // Back with that build: nothing to do.
+    w.says(wid, hello(&build)).await;
+    assert_eq!(soon(&mut rx, updates).await, 0);
+    assert_eq!(update_state().await, Value::Null);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_message_sent_while_a_worker_restarts_waits_for_it(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let chat = w.session(sara, w.owner, wid, "idle").await;
+    let send = |text: &'static str| {
+        let (app, cookie) = (w.app.clone(), w.cookie.clone());
+        async move { Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&cookie).json(json!({"prompt": text})).send(&app).await }
+    };
+    let update_state = || async { Call::new("GET", "/api/workers").as_user(&w.cookie).send(&w.app).await.1.as_array().unwrap().iter().find(|x| x["id"] == wid.to_string()).unwrap()["update"].clone() };
+    while rx.try_recv().is_ok() {}
+
+    // About to restart: a message waits for the worker instead of failing, and the Workers page says why.
+    w.says(wid, WorkerMsg::Restarting { now: true }).await;
+    assert_eq!(update_state().await, "updating");
+    let (s, v) = send("go on").await;
+    assert!(s.is_success(), "{v}");
+    assert_eq!(w.status(chat).await, "starting");
+    assert!(runs(&mut rx).is_empty(), "held for the new copy");
+    // Its old connection is gone a moment later; it still counts as online, and a new chat may start there.
+    w.state.hub.disconnect(wid, w.state.hub.last_conn(wid));
+    assert!(w.state.hub.is_online(wid));
+    let (s, v) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": sara, "project_id": w.project, "prompt": "hello", "worker_id": wid})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let fresh: Uuid = v["id"].as_str().unwrap().parse().unwrap();
+
+    // Back: the new connection gets the turns first, and they aren't taken for lost.
+    let (tx, mut rx2) = tokio::sync::mpsc::unbounded_channel();
+    let conn = w.state.hub.connect(wid, tx);
+    let got = runs(&mut rx2);
+    assert_eq!(got.len(), 2);
+    assert_eq!((got[0].0, got[0].1.as_str()), (chat, "go on"));
+    assert_eq!(got[1].0, fresh);
+    scraptron::routes::workers::reconcile(&w.state, wid, conn, &[chat, fresh], &[], Some(&[])).await.unwrap();
+    assert_eq!(w.status(chat).await, "starting");
+    assert_eq!(w.status(fresh).await, "starting");
+    assert_eq!(update_state().await, Value::Null);
+
+    // A turn came first: the worker doesn't restart after all, and what was held goes out at once.
+    w.reports(wid, chat, "idle").await;
+    w.says(wid, WorkerMsg::Restarting { now: true }).await;
+    let (s, v) = send("and more").await;
+    assert!(s.is_success(), "{v}");
+    assert!(runs(&mut rx2).is_empty());
+    w.says(wid, WorkerMsg::Restarting { now: false }).await;
+    assert_eq!(runs(&mut rx2).len(), 1);
+    assert_eq!(update_state().await, Value::Null);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn a_project_without_git_works_in_a_folder_on_one_machine(db: PgPool) {
     let w = world(db).await;
     let sara = w.agent(json!({"name": "sara"})).await;

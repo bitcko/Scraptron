@@ -28,6 +28,6 @@ Scraptron runs a company of AI coding agents on machines you own. You are the CE
 
 - **Your machines:** the agents run where your workers run, with the Claude Code, Codex and git sign-ins of those machines. Scraptron has no service in between.
 - **Your code:** clones and worktrees live on your workers. The server never runs an agent.
-- **Your say:** plans wait for approval, permission modes default to asking, and work goes to review before it merges.
+- **Your say:** plans wait for approval, agents change files only in their own worktree, and work goes to review before it merges.
 
 Next: [install it](/docs/get-started/install).

@@ -1076,7 +1076,7 @@ async fn a_gemini_agent_works_a_turn_at_a_time(db: PgPool) {
     o.has_said(chat, "tools=yes hidden=yes instructions=yes").await;
     o.becomes(chat, "idle").await;
     assert!(gemini_starts(chat)[0].contains("--session-id"), "{:?}", gemini_starts(chat));
-    assert!(gemini_starts(chat)[0].contains("--approval-mode default"), "manual is Gemini's default mode");
+    assert!(gemini_starts(chat)[0].contains("--approval-mode auto_edit"), "Accept edits, the default, is Gemini's auto_edit");
     // The settings file was there for the turn only.
     o.until("the settings are put back", 10, || async { !worktree(chat).await.join(".gemini").exists() }).await;
 

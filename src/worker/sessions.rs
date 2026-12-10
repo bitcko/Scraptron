@@ -612,6 +612,8 @@ impl Sessions {
             let p = PathBuf::from(&worktree);
             if !p.is_dir() {
                 git::restore_worktree(&self.root, &workspace, &p, id).await.map_err(|e| format!("The session's worktree no longer exists on this worker, and couldn't be made again: {e}"))?;
+            } else if let Err(e) = git::settle_clone(&self.root, &workspace, &p).await {
+                tracing::warn!("worker: session {id}: the remotes of its clone stay as they were: {e}");
             }
             p
         };

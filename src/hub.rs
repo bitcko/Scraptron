@@ -54,6 +54,8 @@ pub struct AccountPrompt {
     pub sent: bool,
 }
 
+/// A worker's answer to CreateIssue: `(owner/name, number, url)`, or why it couldn't open it.
+pub type NewIssueAnswer = Result<(String, u64, String), String>;
 /// A worker's answer to ListIssues: `(owner/name, issues)`, or why it couldn't list them.
 pub type IssuesAnswer = Result<(String, Vec<crate::protocol::Issue>), String>;
 
@@ -86,6 +88,8 @@ pub struct Hub {
     comments: Mutex<HashMap<Uuid, oneshot::Sender<Result<(), String>>>>,
     /// Answers to ListIssues: Ok((owner/name, issues)) or Err(why).
     issues: Mutex<HashMap<Uuid, oneshot::Sender<IssuesAnswer>>>,
+    /// Answers to CreateIssue.
+    new_issues: Mutex<HashMap<Uuid, oneshot::Sender<NewIssueAnswer>>>,
     /// Assistant text streamed so far per session (saved as a message when the block ends).
     live: Mutex<HashMap<Uuid, String>>,
     /// Which worker runs a session, once looked up (see `routes::workers::handle`).
@@ -145,6 +149,7 @@ impl Default for Hub {
             branches: Mutex::default(),
             links: Mutex::default(),
             issues: Mutex::default(),
+            new_issues: Mutex::default(),
             comments: Mutex::default(),
             speech: Mutex::default(),
             files: Mutex::default(),
@@ -395,6 +400,18 @@ impl Hub {
 
     pub fn deliver_issues(&self, request_id: Uuid, r: IssuesAnswer) {
         if let Some(tx) = self.issues.lock().unwrap().remove(&request_id) {
+            let _ = tx.send(r);
+        }
+    }
+
+    pub fn expect_new_issue(&self, request_id: Uuid) -> oneshot::Receiver<NewIssueAnswer> {
+        let (tx, rx) = oneshot::channel();
+        self.new_issues.lock().unwrap().insert(request_id, tx);
+        rx
+    }
+
+    pub fn deliver_new_issue(&self, request_id: Uuid, r: NewIssueAnswer) {
+        if let Some(tx) = self.new_issues.lock().unwrap().remove(&request_id) {
             let _ = tx.send(r);
         }
     }

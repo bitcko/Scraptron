@@ -2,6 +2,9 @@
 //! (nothing goes through a service of ours); they come in as they are (one backlog task each) or the
 //! Product Owner turns them into stories, which wait for approval like its other proposals. An issue is
 //! never imported twice into a project (`tasks.source_ref`, unique per project).
+//!
+//! People (and, once they approve, the CEO Manager) can also open a new issue on the project's repository:
+//! only from a machine of their own, so it is posted with their own GitHub sign-in, never someone else's.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post};
@@ -17,7 +20,7 @@ use crate::protocol::{Issue, IssueFilter, ServerMsg};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/projects/{id}/issues", get(list)).route("/projects/{id}/issues/import", post(import))
+    Router::new().route("/projects/{id}/issues", get(list).post(create)).route("/projects/{id}/issues/import", post(import))
 }
 
 /// `owner/name#12`, the way an issue is remembered on its task.
@@ -38,7 +41,7 @@ pub fn valid_ref(r: &str) -> bool {
 }
 
 /// A git project with a repository, for someone who may change it.
-async fn git_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<(String, Option<Uuid>)> {
+pub(super) async fn git_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<(String, Option<Uuid>)> {
     access::require_project(&s.db, actor, id, Role::Editor).await?;
     let (kind, repo, preferred): (String, String, Option<Uuid>) =
         sqlx::query_as("SELECT workspace_kind, repo_url, preferred_worker_id FROM projects WHERE id = $1").bind(id).fetch_one(&s.db).await?;
@@ -88,6 +91,85 @@ async fn list(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Que
         .await?;
     let listed: Vec<Listed> = issues.into_iter().map(|i| Listed { imported: taken.contains(&issue_ref(&repo, i.number)), issue: i }).collect();
     Ok(Json(json!({ "repo": repo, "issues": listed })))
+}
+
+/// A new issue, as people and the manager write it.
+#[derive(Deserialize, Serialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct NewIssue {
+    pub title: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub labels: Vec<String>,
+}
+
+impl NewIssue {
+    /// Trimmed and checked, with what to fix in the error.
+    pub fn checked(self) -> ApiResult<NewIssue> {
+        let title = self.title.trim().to_string();
+        if title.is_empty() {
+            return Err(AppError::bad("Give the issue a title."));
+        }
+        if title.chars().count() > 256 || title.chars().any(char::is_control) {
+            return Err(AppError::bad("The title is one line of 256 characters at most."));
+        }
+        if self.body.chars().count() > 60_000 || self.body.contains('\0') {
+            return Err(AppError::bad("The issue's text is too long for GitHub (60 000 characters at most)."));
+        }
+        let mut labels: Vec<String> = vec![];
+        for l in self.labels.iter().map(|l| l.trim()).filter(|l| !l.is_empty()) {
+            if l.chars().count() > 50 || l.chars().any(char::is_control) || l.contains(',') {
+                return Err(AppError::bad("A label is a short name (50 characters at most) without commas."));
+            }
+            if !labels.iter().any(|x| x.eq_ignore_ascii_case(l)) {
+                labels.push(l.to_string());
+            }
+        }
+        if labels.len() > 10 {
+            return Err(AppError::bad("Keep it to 10 labels at most."));
+        }
+        Ok(NewIssue { title, body: self.body, labels })
+    }
+}
+
+/// An issue that was opened: its repository, number and address.
+#[derive(Serialize)]
+pub struct Opened {
+    pub repo: String,
+    pub number: u64,
+    pub url: String,
+}
+
+/// Opens `issue` on project `id`'s repository with `actor`'s own GitHub sign-in (a machine of theirs that is
+/// online), after checking they may change the project. Logged in the project's activity.
+pub async fn open_issue(s: &AppState, actor: &Actor, id: Uuid, issue: NewIssue) -> ApiResult<Opened> {
+    let (repo_url, _) = git_project(s, actor, id).await?;
+    let issue = issue.checked()?;
+    let worker = own_github_worker(s, actor, id)
+        .await?
+        .ok_or_else(|| AppError::Conflict("None of your own machines is online to open the issue from. Issues are opened with your own GitHub sign-in (gh), so start a worker of yours.".into()))?;
+    let request_id = Uuid::new_v4();
+    let rx = s.hub.expect_new_issue(request_id);
+    s.hub.send(worker, ServerMsg::CreateIssue { request_id, repo_url, title: issue.title.clone(), body: issue.body, labels: issue.labels });
+    let (repo, number, url) = match tokio::time::timeout(std::time::Duration::from_secs(70), rx).await {
+        Ok(Ok(Ok(r))) => r,
+        Ok(Ok(Err(why))) => return Err(AppError::Conflict(why)),
+        _ => return Err(AppError::Conflict("The worker did not answer in time (an older worker version can't open issues; restart it).".into())),
+    };
+    crate::activity::log(
+        &s.db,
+        crate::activity::Entry { project_id: Some(id), kind: "issue.created", user_id: Some(actor.id), message: format!("Opened {}: \"{}\"", issue_ref(&repo, number), issue.title), ..Default::default() },
+    )
+    .await?;
+    Ok(Opened { repo, number, url })
+}
+
+/// `POST /api/projects/{id}/issues`: opens a GitHub issue on the project's repository (editors).
+async fn create(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<NewIssue>) -> ApiResult<Json<Value>> {
+    let o = open_issue(&s, &actor, id, i).await?;
+    let message = format!("Opened {} on GitHub.", issue_ref(&o.repo, o.number));
+    Ok(Json(json!({ "repo": o.repo, "number": o.number, "url": o.url, "message": message })))
 }
 
 #[derive(Deserialize)]
@@ -218,6 +300,21 @@ async fn github_worker(s: &AppState, actor: &Actor, project: Uuid) -> Option<Uui
         }
     }
     None
+}
+
+/// A machine of `actor`'s very own (not one shared with them) to open an issue from, so it goes out under
+/// their own GitHub sign-in: the project's, else this one, else any of theirs that is online.
+async fn own_github_worker(s: &AppState, actor: &Actor, project: Uuid) -> ApiResult<Option<Uuid>> {
+    let preferred: Option<Uuid> = sqlx::query_scalar("SELECT preferred_worker_id FROM projects WHERE id = $1").bind(project).fetch_optional(&s.db).await?.flatten();
+    let local: Option<Uuid> = sqlx::query_scalar("SELECT id FROM workers WHERE is_local").fetch_optional(&s.db).await?;
+    let mut order: Vec<Uuid> = preferred.into_iter().chain(local).collect();
+    order.extend(s.hub.online());
+    for w in order {
+        if s.hub.is_online(w) && matches!(access::run_access(&s.db, actor, w).await?, Some(access::WorkerAccess::Owner)) {
+            return Ok(Some(w));
+        }
+    }
+    Ok(None)
 }
 
 /// After `task` was accepted: it, and the story or epic its acceptance finished, comment once on the issue

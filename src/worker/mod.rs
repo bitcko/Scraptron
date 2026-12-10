@@ -361,6 +361,16 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                     out.send(msg);
                 });
             }
+            ServerMsg::CreateIssue { request_id, repo_url, title, body, labels } => {
+                let out = out.clone();
+                tokio::spawn(async move {
+                    let msg = match git::create_issue(&repo_url, &title, &body, &labels).await {
+                        Ok((repo, number, url)) => WorkerMsg::IssueCreated { request_id, ok: true, repo, number, url, error: String::new() },
+                        Err(error) => WorkerMsg::IssueCreated { request_id, ok: false, repo: String::new(), number: 0, url: String::new(), error },
+                    };
+                    out.send(msg);
+                });
+            }
             ServerMsg::ListIssues { request_id, repo_url, filter } => {
                 let out = out.clone();
                 tokio::spawn(async move {

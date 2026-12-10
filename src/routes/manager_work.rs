@@ -5,7 +5,8 @@
 //! They use the same functions as the Projects page and the plan approval (`projects::update_project`,
 //! `projects::add_project_agent`, `sessions::start_task`, …), so the rules are the same either way.
 //! Archiving a project and changing its repository wait for the CEO, like hiring an agent
-//! (`manager_org::propose`); a new task waits for approval like a plan of one.
+//! (`manager_org::propose`); a new task waits for approval like a plan of one. So does a new GitHub issue:
+//! it goes out under the CEO's own GitHub name, to people outside Scraptron, and can't be taken back.
 
 use axum::extract::{Query, State};
 use axum::routing::{get, post};
@@ -31,6 +32,7 @@ pub fn pm() -> Router<AppState> {
         .route("/work/projects/add", post(add_to_project))
         .route("/work/projects/remove", post(remove_from_project))
         .route("/work/plans", get(list_plans))
+        .route("/work/issues", post(create_issue))
         .route("/work/tasks", post(create_task))
         .route("/work/tasks/reassign", post(reassign_task))
         .route("/work/tasks/cancel", post(cancel_task))
@@ -172,6 +174,35 @@ async fn archive_project(State(s): State<AppState>, Extension(pm): Extension<PmS
     let summary = format!("Archive the project {name}");
     let Json(out) = propose(&s, &actor, pm.0, "archive_project", summary, json!({ "project_id": id })).await?;
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct IssueIn {
+    project: String,
+    title: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    labels: Vec<String>,
+}
+
+/// Asks the CEO to open a GitHub issue on a project's repository. Checked now (the project, its repository,
+/// the text); opened with the CEO's own `gh` once they approve.
+async fn create_issue(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<IssueIn>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let (id, name) = project_named(&s, &actor, &b.project, Role::Editor, "open an issue on it").await?;
+    super::issues::git_project(&s, &actor, id).await.map_err(|_| AppError::bad(format!("{name} has no GitHub repository, so it can't have issues.")))?;
+    let issue = super::issues::NewIssue { title: b.title, body: b.body, labels: b.labels }.checked()?;
+    let summary = format!("Open the GitHub issue \"{}\" on {name}", issue.title);
+    let Json(out) = propose(&s, &actor, pm.0, "create_issue", summary, json!({ "project_id": id, "issue": issue })).await?;
+    Ok(Json(out))
+}
+
+/// Opens the issue the CEO approved, with their own GitHub sign-in.
+pub(super) async fn apply_issue(s: &AppState, actor: &Actor, id: Uuid, issue: super::issues::NewIssue) -> ApiResult<String> {
+    let o = super::issues::open_issue(s, actor, id, issue).await?;
+    Ok(format!("Opened {} on GitHub: {}", super::issues::issue_ref(&o.repo, o.number), o.url))
 }
 
 /// Archives a project the CEO approved archiving, after checking again.

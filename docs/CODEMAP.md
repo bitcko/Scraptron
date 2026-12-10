@@ -36,7 +36,7 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
    - `specs` builds the `AgentSpec`: the instructions, plus the person's custom instructions for the manager, the model, the permission mode (capped by a worker share) and git access. Then `task_brief` (open tasks) and `memory_brief` (notes) are appended.
    - It inserts the `sessions` row (and claims its task) in one transaction, adds the first user message, then sends `ServerMsg::Run { new: true }`.
 2. **Worker** (`src/worker/mod.rs`):
-   - It prepares the workspace: a clone or folder under `~/.scraptron/workspaces/<slug>`, then a worktree on branch `scraptron/<agent>/<n>`. A local folder's origin becomes `upstream`.
+   - It prepares the workspace: a clone or folder under `~/.scraptron/workspaces/<slug>`, then a worktree on branch `scraptron/<agent>/<n>`. For a local folder linked to a remote, the clone's `origin` is that remote and the folder is `folder` (`git::settle_remotes`); the worktree starts from `origin/<branch>` (`git::start_point`).
    - It writes the MCP config and starts Claude Code (`claude.rs`) or Codex (`codex.rs`).
    - It reports `Status` (`starting` → `running`) and streams `Event`s: TextDelta, TextDone, Tool, Todos, Question, Result.
 3. **Server** (`routes/workers.rs` `handle`):

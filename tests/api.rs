@@ -4185,6 +4185,89 @@ async fn github_issues_come_in_once_as_they_are_or_as_stories(db: PgPool) {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
+/// Opens an issue on the project while the fake worker answers with `answer`; returns the call's answer and
+/// what the worker was asked.
+async fn open_issue_on(w: &World, wid: Uuid, rx: &mut UnboundedReceiver<ServerMsg>, cookie: &str, body: Value, answer: Result<u64, &str>) -> ((StatusCode, Value), (String, String, String, Vec<String>)) {
+    let (app, cookie, path) = (w.app.clone(), cookie.to_string(), format!("/api/projects/{}/issues", w.project));
+    let call = tokio::spawn(async move { by(&cookie, "POST", &path).json(body).send(&app).await });
+    let (request_id, asked) = next_msg(rx, |m| match m {
+        ServerMsg::CreateIssue { request_id, repo_url, title, body, labels } => Some((request_id, (repo_url, title, body, labels))),
+        _ => None,
+    })
+    .await
+    .expect("the worker was asked");
+    let m = match answer {
+        Ok(n) => WorkerMsg::IssueCreated { request_id, ok: true, repo: "me/app".into(), number: n, url: format!("https://github.com/me/app/issues/{n}"), error: String::new() },
+        Err(e) => WorkerMsg::IssueCreated { request_id, ok: false, repo: String::new(), number: 0, url: String::new(), error: e.into() },
+    };
+    w.says(wid, m).await;
+    (call.await.unwrap(), asked)
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn people_open_github_issues_from_their_own_machine(db: PgPool) {
+    let w = world(db).await;
+    let path = format!("/api/projects/{}/issues", w.project);
+    let post = |cookie: &str, body: Value| {
+        let (app, cookie, path) = (w.app.clone(), cookie.to_string(), path.clone());
+        async move { by(&cookie, "POST", &path).json(body).send(&app).await }
+    };
+    let good = json!({"title": "Crash on login", "body": "Steps:\n1. Sign in", "labels": ["bug"]});
+
+    // No machine of yours is online: nothing to open it with. Someone else's machine, even shared with you,
+    // never is one: the issue would go out under their GitHub name.
+    let (s, e) = post(&w.cookie, good.clone()).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("None of your own machines"), "{e}");
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (bwid, mut brx) = w.worker("Bob's Mac", bob, 2).await;
+    w.share(bwid, w.owner, "acceptEdits").await;
+    assert_eq!(post(&w.cookie, good.clone()).await.0, StatusCode::CONFLICT);
+    assert!(brx.try_recv().is_err(), "Bob's machine was not asked");
+
+    // Bad input never reaches a worker.
+    let (wid, mut rx) = w.worker("Mac", w.owner, 2).await;
+    for (body, why) in [
+        (json!({"title": "  "}), "no title"),
+        (json!({"title": "two\nlines"}), "title on two lines"),
+        (json!({"title": "x".repeat(257)}), "long title"),
+        (json!({"title": "ok", "labels": ["a,b"]}), "comma in a label"),
+        (json!({"title": "ok", "labels": (0..11).map(|i| format!("l{i}")).collect::<Vec<_>>()}), "too many labels"),
+        (json!({"title": "ok", "assignee": "sam"}), "unknown field"),
+    ] {
+        let (s, e) = post(&w.cookie, body).await;
+        assert!(s == StatusCode::BAD_REQUEST || s == StatusCode::UNPROCESSABLE_ENTITY, "{why}: {s} {e}");
+    }
+    assert!(rx.try_recv().is_err(), "the worker was not asked");
+
+    // Opened from your own machine, on the project's repository, and logged.
+    let ((s, v), (repo_url, title, body, labels)) = open_issue_on(&w, wid, &mut rx, &w.cookie, json!({"title": " Crash on login ", "body": "Steps", "labels": ["bug", "BUG", " ui "]}), Ok(12)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["repo"].as_str(), v["number"].as_u64(), v["url"].as_str()), (Some("me/app"), Some(12), Some("https://github.com/me/app/issues/12")));
+    assert_eq!(v["message"], "Opened me/app#12 on GitHub.");
+    assert_eq!((repo_url.as_str(), title.as_str(), body.as_str(), labels), ("git@github.com:me/app.git", "Crash on login", "Steps", vec!["bug".to_string(), "ui".to_string()]));
+    let logged: Vec<String> = sqlx::query_scalar("SELECT message FROM activity WHERE kind = 'issue.created'").fetch_all(&w.db).await.unwrap();
+    assert_eq!(logged, ["Opened me/app#12: \"Crash on login\""]);
+
+    // What gh says goes back to the person as it is.
+    let ((s, e), _) = open_issue_on(&w, wid, &mut rx, &w.cookie, good.clone(), Err("The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again.")).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("gh auth login"), "{e}");
+
+    // Editors may; viewers may not; someone who can't see the project gets "not found".
+    assert_eq!(post(&bob_cookie, good.clone()).await.0, StatusCode::NOT_FOUND);
+    w.member(bob, "viewer").await;
+    assert_eq!(post(&bob_cookie, good.clone()).await.0, StatusCode::FORBIDDEN);
+    sqlx::query("UPDATE project_members SET role = 'editor' WHERE user_id = $1").bind(bob).execute(&w.db).await.unwrap();
+    let ((s, v), _) = open_issue_on(&w, bwid, &mut brx, &bob_cookie, good.clone(), Ok(13)).await;
+    assert_eq!(s, StatusCode::OK, "Bob opens it from his own machine: {v}");
+
+    // A project without git has no issues.
+    let (_, folder) = by(&w.cookie, "POST", "/api/projects").json(json!({"name": "Notes", "workspace_kind": "scratch", "preferred_worker_id": wid})).send(&w.app).await;
+    let (s, _) = by(&w.cookie, "POST", &format!("/api/projects/{}/issues", id_of(&folder))).json(good).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}
+
 /// Lists the project's issues while the fake worker answers with `all`.
 async fn fetch_issues(w: &World, wid: Uuid, rx: &mut UnboundedReceiver<ServerMsg>, all: &[scraptron::protocol::Issue], filter: &str) -> (StatusCode, Value) {
     let (app, cookie) = (w.app.clone(), w.cookie.clone());
@@ -6572,6 +6655,60 @@ async fn manager_changes_archives_and_staffs_projects(db: PgPool) {
     let (s, e) = m.call("PATCH", "/work/projects", Some(json!({"project": "Theirs", "name": "Mine"}))).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
     assert_eq!(m.post("/work/projects/archive", json!({"project": "Theirs"})).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn manager_asks_before_opening_a_github_issue(db: PgPool) {
+    let (m, state) = ManagerChat::new(&db).await;
+    let app = &m.app;
+    let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(&db).await.unwrap();
+    let (s, p) = Call::new("POST", "/api/projects").json(json!({"name": "App", "repo_url": "git@github.com:me/app.git"})).send(app).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    Call::new("POST", "/api/projects").json(json!({"name": "Empty"})).send(app).await;
+    let wid: uuid::Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id) VALUES ('Mac', 'x', $1) RETURNING id").bind(owner).fetch_one(&db).await.unwrap();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    state.hub.connect(wid, tx);
+
+    // Checked when asked: the project, its repository, the text.
+    let (s, e) = m.post("/work/issues", json!({"project": "Empty", "title": "Crash", "body": "x"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(err_text(&e).contains("no GitHub repository"), "{e}");
+    assert_eq!(m.post("/work/issues", json!({"project": "Nope", "title": "Crash", "body": "x"})).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(m.post("/work/issues", json!({"project": "App", "title": "", "body": "x"})).await.0, StatusCode::BAD_REQUEST);
+
+    // Asked: it waits for the CEO, and nothing goes to GitHub before that.
+    let (s, c) = m.post("/work/issues", json!({"project": "App", "title": "Crash on login", "body": "Steps:\n1. Sign in", "labels": ["bug"]})).await;
+    assert_eq!(s, StatusCode::OK, "{c}");
+    assert_eq!(c["status"], "pending");
+    assert_eq!(c["summary"], "Open the GitHub issue \"Crash on login\" on App");
+    let (_, list) = Call::new("GET", "/api/manager/changes?status=pending").send(app).await;
+    assert_eq!(list[0]["kind"], "create_issue");
+    assert_eq!(list[0]["payload"]["issue"]["body"], "Steps:\n1. Sign in");
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!std::iter::from_fn(|| rx.try_recv().ok()).any(|m| matches!(m, ServerMsg::CreateIssue { .. })), "nothing opened yet");
+
+    // Rejected: still nothing.
+    let (_, r) = m.post("/work/issues", json!({"project": "App", "title": "Rename everything", "body": "x"})).await;
+    assert_eq!(m.decide(&r, false).await.0, StatusCode::OK);
+
+    // Approved: opened with the CEO's own machine, and the result says where.
+    let decide = {
+        let (app, id) = (app.clone(), c["change_id"].as_str().unwrap().to_string());
+        tokio::spawn(async move { Call::new("POST", &format!("/api/manager/changes/{id}/decide")).json(json!({ "approve": true })).send(&app).await })
+    };
+    let (request_id, title, labels) = next_msg(&mut rx, |m| match m {
+        ServerMsg::CreateIssue { request_id, title, labels, .. } => Some((request_id, title, labels)),
+        _ => None,
+    })
+    .await
+    .expect("the worker opens it");
+    assert_eq!((title.as_str(), labels), ("Crash on login", vec!["bug".to_string()]));
+    state.hub.deliver_new_issue(request_id, Ok(("me/app".into(), 31, "https://github.com/me/app/issues/31".into())));
+    let (s, d) = decide.await.unwrap();
+    assert_eq!(s, StatusCode::OK, "{d}");
+    assert_eq!(d["status"], "approved");
+    assert_eq!(d["result"], "Opened me/app#31 on GitHub: https://github.com/me/app/issues/31");
+    assert!(next_msg(&mut rx, |m| matches!(m, ServerMsg::CreateIssue { .. }).then_some(())).await.is_none(), "the rejected one never went out");
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

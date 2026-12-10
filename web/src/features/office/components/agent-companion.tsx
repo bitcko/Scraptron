@@ -169,9 +169,10 @@ export function AgentCompanion() {
           </div>
           {vm.busy.length > 0 && (
             <div className="border-t border-line">
-              <p className="px-3 pt-2.5 text-[11px] font-semibold tracking-wide text-muted uppercase">{t('others')}</p>
-              <ul className="max-h-48 overflow-y-auto p-1.5">
-                {vm.busy.slice(0, 8).map((b) => (
+              <p className="px-3 pt-2.5 text-[11px] font-semibold tracking-wide text-muted uppercase">{t('others', { count: vm.busy.length })}</p>
+              {/* Every agent at work or with a chat open: the list scrolls rather than leaving anyone out. */}
+              <ul className="max-h-60 overflow-y-auto p-1.5">
+                {vm.busy.map((b) => (
                   <li key={b.agent.id}>
                     <button type="button" onClick={() => vm.pick(b.agent.id)} className="flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-1.5 py-1.5 text-left hover:bg-surface-2" aria-label={t('switchTo', { name: displayName(b.agent) })}>
                       <span className="relative shrink-0">

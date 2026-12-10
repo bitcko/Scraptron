@@ -33,6 +33,7 @@ export class ProjectRemoteService {
   files = (id: string, path: string, read: boolean) => this.http.request('GET', `/projects/${id}/files${query({ path, read: read ? 'true' : undefined })}`)
   issues = (id: string, f: Record<string, string | undefined>) => this.http.request('GET', `/projects/${id}/issues${query(f)}`)
   importIssues = (id: string, b: object) => this.http.request('POST', `/projects/${id}/issues/import`, b)
+  createIssue = (id: string, b: object) => this.http.request('POST', `/projects/${id}/issues`, b)
 }
 
 export class TeamRemoteService {

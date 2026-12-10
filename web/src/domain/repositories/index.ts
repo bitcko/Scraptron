@@ -61,6 +61,8 @@ import type {
   ProjectFiles,
   IssueFilter,
   IssueList,
+  NewIssue,
+  OpenedIssue,
   Imported,
   Moved,
   TaskMove,
@@ -119,6 +121,8 @@ export interface ProjectRepository {
   issues(id: string, filter: IssueFilter): Promise<Result<IssueList>>
   /** Brings issues in: `as_is` (backlog tasks) or `refine` (the Product Owner proposes stories). */
   importIssues(id: string, input: { repo: string; mode: 'as_is' | 'refine'; issues: Issue[] }): Promise<Result<Imported>>
+  /** Opens an issue on the project's repository with the person's own `gh` (a machine of theirs). */
+  createIssue(id: string, input: NewIssue): Promise<Result<OpenedIssue>>
 }
 
 export interface TeamRepository {

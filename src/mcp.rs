@@ -875,6 +875,21 @@ fn work_tools() -> Value {
             }
         },
         {
+            "name": "create_issue",
+            "description": "Ask the CEO to open a GitHub issue on a project's repository (a bug, an idea, follow-up work for later). It waits for their approval on the CEO Manager page, then goes out under their own GitHub name; you hear the issue's number and address. The project must have a GitHub repository.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project": { "type": "string", "description": "Project name or id." },
+                    "title": { "type": "string", "description": "One line: what the issue is about." },
+                    "body": { "type": "string", "description": "The issue's text (Markdown): what happens, what should happen, and anything that helps someone pick it up." },
+                    "labels": { "type": "array", "items": { "type": "string" }, "description": "Labels that already exist in the repository, like bug or enhancement (optional; GitHub refuses unknown ones)." }
+                },
+                "required": ["project", "title", "body"],
+                "additionalProperties": false
+            }
+        },
+        {
             "name": "reassign_task",
             "description": "Hand a task to another agent. A running task needs force: true: its chat stops and the new agent starts on it. The note goes into the new agent's brief so it knows why it took over.",
             "inputSchema": {
@@ -1109,6 +1124,7 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
         }
         "update_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "PATCH", "/work/projects", Some(pick(&["project", "name", "description", "branch", "repo", "status"])))),
         "archive_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", "/work/projects/archive", Some(pick(&["project"])))),
+        "create_issue" => need_text(name, args, &["project", "title"]).and_then(|_| pm_request(cfg, "POST", "/work/issues", Some(pick(&["project", "title", "body", "labels"])))),
         "add_to_project" | "remove_from_project" => {
             let path = if name == "add_to_project" { "/work/projects/add" } else { "/work/projects/remove" };
             need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["project", "agents", "teams"]))))
@@ -1325,7 +1341,7 @@ mod tool_lists {
         let org = [
             "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
             "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
-            "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "reassign_task", "cancel_task", "retry_task",
+            "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "create_issue", "reassign_task", "cancel_task", "retry_task",
             "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
         ];
         for t in org {

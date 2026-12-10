@@ -464,6 +464,15 @@ export interface IssueFilter {
   milestone?: string
   assignee?: string
 }
+/** A new GitHub issue, as a person writes it: labels must already exist in the repository. */
+export interface NewIssue {
+  title: string
+  body: string
+  labels: string[]
+}
+/** An issue that was opened: where it is on GitHub. */
+export const OpenedIssueSchema = z.object({ repo: z.string(), number: z.number(), url: z.string(), message: z.string() })
+export type OpenedIssue = z.infer<typeof OpenedIssueSchema>
 /** What an import did: as they are (added, skipped) or sent to the Product Owner (its chat). */
 export const ImportedSchema = z.object({ message: z.string(), added: z.number().optional(), skipped: z.number().optional(), session_id: z.string().optional() })
 export type Imported = z.infer<typeof ImportedSchema>
@@ -769,7 +778,7 @@ export type ManagerInfo = z.infer<typeof ManagerInfoSchema>
 /** A change to the company the manager asked for (hire or remove an agent, delete a team, add an MCP server): it waits for your approval. */
 export const ManagerChangeSchema = z.object({
   id: z.string(),
-  kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server', 'archive_project', 'update_project']).or(z.string()),
+  kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server', 'archive_project', 'update_project', 'create_issue']).or(z.string()),
   summary: z.string(),
   /** What it would do: for `create_agent`, `agent` holds the new agent's fields. */
   payload: z.record(z.string(), z.unknown()).default({}),

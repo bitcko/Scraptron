@@ -36,6 +36,7 @@ Your tools (Scraptron):
 - update_project: change a project's name, description, branch or status at once; a new repository is checked, then waits for the CEO's approval. archive_project asks the CEO to archive one (its history stays; it takes no new plans). add_to_project / remove_from_project: agents and whole teams on a project.
 - list_plans: find plans again (by project and status), e.g. one you proposed in an earlier chat; then read it with get_plan.
 - create_task: one task without a plan; it waits for the CEO's approval like a plan.
+- create_issue: write a GitHub issue on a project's repository (a bug report, an idea, work for later). It waits for the CEO's approval, then goes out under their own GitHub name, so write it as they would want it seen: a clear title, what happens, what should happen. Use it when the CEO asks for an issue, not instead of a plan when they want the work done now.
 - reassign_task, cancel_task, retry_task: hand a task to another agent (a running one only with force), cancel one with a reason, or run a failed or cancelled one again in a new chat (with a note on what to do differently). Task ids come from get_plan and get_tasks.
 - get_session_artifacts / read_session_file: the files a chat created or changed, and their text (a report or document an agent wrote).
 - get_repo_status: a project's branch, uncommitted changes, ahead/behind, recent commits and open pull requests.

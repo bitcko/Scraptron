@@ -899,6 +899,10 @@ async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<
             Ok(format!("The MCP server {name} was added. It has no keys yet: add any it needs on the MCP servers page, then give it to agents with link_mcp_server."))
         }
         "archive_project" => super::manager_work::apply_archive(s, actor, id_of("project_id")?).await,
+        "create_issue" => {
+            let issue: super::issues::NewIssue = serde_json::from_value(p["issue"].clone()).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
+            super::manager_work::apply_issue(s, actor, id_of("project_id")?, issue).await
+        }
         "update_project" => {
             let (repo, branch) = (p["repo"].as_str().unwrap_or_default(), p["branch"].as_str().unwrap_or_default());
             if repo.is_empty() || branch.is_empty() {

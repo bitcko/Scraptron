@@ -43,6 +43,10 @@ In a few seconds the machine shows **Online**. If it lacks a tool, its card show
 
 ::shot share-machine | Sharing a machine with limits on tools, modes and hours
 
+## Updates
+
+When the server gets a newer `scraptron` for a machine's system, the machine's card shows **Update ready**. The worker downloads it and installs it at the first moment none of its agents is in a turn; the card shows **Updating** for the few seconds it restarts. Nothing is lost: open chats go on with your next message, and a message you send during the restart waits for it. The worker started by Scraptron on its own machine always runs the server's program and never updates on its own.
+
 ## What can go wrong
 
 - **Offline right after install:** the other machine can't reach `http://<this-mac>:4781`. Check the address, the firewall, or use a VPN.

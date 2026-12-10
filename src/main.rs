@@ -379,6 +379,8 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
             }
         }
     });
+    // New worker builds reach connected workers without a restart of this server.
+    tokio::spawn(scraptron::routes::workers::watch_binaries(state.clone()));
     let every_minute = state.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));

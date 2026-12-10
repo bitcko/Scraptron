@@ -1,15 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Self-update, like Hive's workers: when the server has a different `scraptron` for this platform, wait
-//! until no session runs, download it, check its hash, replace this binary and restart in place.
+//! Self-update, like Hive's workers: when the server has a different `scraptron` for this platform, download
+//! it, check its hash, and between turns replace this binary and restart in place. Agents between turns lose
+//! only their process: their chats resume with the next message, as after `idle_minutes`.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::sessions::Sessions;
 use super::WorkerConfig;
+use crate::protocol::WorkerMsg;
 
 static UPDATING: AtomicBool = AtomicBool::new(false);
+
+/// A newer build the server told of while an update was under way: that update takes it instead.
+static NEWER: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// How often a waiting update looks for a moment between turns.
+const LOOK: Duration = Duration::from_millis(500);
+
+/// How long the restart waits for the server to confirm what this worker said and for closed agents to end;
+/// past it, the restart goes ahead (a new worker ends agents a stopped one left, `left::end_left`).
+const SETTLE: Duration = Duration::from_secs(30);
 
 /// SHA-256 of the running binary.
 pub fn own_sha256() -> Option<String> {
@@ -19,16 +31,25 @@ pub fn own_sha256() -> Option<String> {
 
 pub(super) async fn when_idle(cfg: WorkerConfig, sha256: String, sessions: Sessions) {
     // This Mac's worker is started by `scraptron serve` with the server's own binary; it never updates itself.
-    if std::env::var_os("SCRAPTRON_LOCAL_CHILD").is_some() || UPDATING.swap(true, Ordering::SeqCst) {
+    if std::env::var_os("SCRAPTRON_LOCAL_CHILD").is_some() {
         return;
     }
-    tracing::info!("worker: an update is available; it installs once no session is running");
-    // Downloaded first: from the moment nothing runs to the restart there is nothing left to wait for.
-    let got = download(&cfg, &sha256).await;
-    while got.is_ok() && !sessions.close_if_quiet() {
-        tokio::time::sleep(Duration::from_secs(5)).await;
+    if UPDATING.swap(true, Ordering::SeqCst) {
+        *NEWER.lock().unwrap() = Some(sha256);
+        return;
     }
-    match got.and_then(|b| install(&b)) {
+    tracing::info!("worker: an update is available; it installs between turns");
+    // Downloaded first: from the moment no turn runs to the restart there is nothing left to wait for.
+    let got = latest(&cfg, sha256).await;
+    let held = got.is_ok();
+    let result = match got {
+        Ok(bytes) => {
+            between_turns(&sessions).await;
+            install(&bytes)
+        }
+        Err(e) => Err(e),
+    };
+    match result {
         Ok(exe) => {
             tracing::info!("worker: updated, restarting");
             // The worker took the token out of its environment at start (so agents don't inherit it):
@@ -37,11 +58,53 @@ pub(super) async fn when_idle(cfg: WorkerConfig, sha256: String, sessions: Sessi
             again.args(std::env::args_os().skip(1)).env("SCRAPTRON_WORKER_TOKEN", &cfg.token);
             let err = restart(again);
             tracing::error!("worker: restart after update failed: {err}");
+            sessions.tell(WorkerMsg::Restarting { now: false });
         }
-        Err(e) => tracing::warn!("worker: update failed: {e}"),
+        Err(e) => {
+            tracing::warn!("worker: update failed: {e}");
+            if held {
+                sessions.tell(WorkerMsg::Restarting { now: false });
+            }
+        }
     }
     sessions.reopen();
     UPDATING.store(false, Ordering::SeqCst);
+}
+
+/// Downloads the build, and again whenever the server tells of a newer one meanwhile (a build replaced while
+/// the server hashed the one before, or while this one waited): the last one it named is the one installed.
+async fn latest(cfg: &WorkerConfig, mut sha256: String) -> anyhow::Result<Vec<u8>> {
+    loop {
+        let got = download(cfg, &sha256).await;
+        match NEWER.lock().unwrap().take() {
+            Some(newer) if newer != sha256 => sha256 = newer,
+            _ => return got,
+        }
+    }
+}
+
+/// Waits for a moment between turns and keeps it: nothing new begins, the agents' processes are closed, and
+/// the server holds what it would send until the new copy is connected. A turn that comes before the server
+/// knows goes first, and the wait starts over.
+async fn between_turns(sessions: &Sessions) {
+    loop {
+        while !sessions.close_between_turns() {
+            tokio::time::sleep(LOOK).await;
+        }
+        sessions.sleep_all();
+        sessions.tell(WorkerMsg::Restarting { now: true });
+        let since = Instant::now();
+        while !sessions.settled() && since.elapsed() < SETTLE {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // Everything the server sent before it began to hold came before its confirmation, so it is known here.
+        if !sessions.came_meanwhile() {
+            return;
+        }
+        tracing::info!("worker: a turn came first; the update waits for it");
+        sessions.tell(WorkerMsg::Restarting { now: false });
+        sessions.reopen();
+    }
 }
 
 async fn download(cfg: &WorkerConfig, sha256: &str) -> anyhow::Result<Vec<u8>> {

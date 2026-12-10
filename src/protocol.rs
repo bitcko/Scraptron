@@ -372,8 +372,9 @@ pub enum ServerMsg {
     CleanWorktrees {
         items: Vec<CleanItem>,
     },
-    /// The server has a different `scraptron` for this worker's platform: update when idle
-    /// (download `/download/scraptron?platform=…`, check this hash, replace yourself, restart).
+    /// The server has a different `scraptron` for this worker's platform: update between turns (download
+    /// `/download/scraptron?platform=…`, check this hash, replace yourself, restart). Sent when the worker
+    /// connects, and to connected workers when a new build appears in the server's worker-binaries folder.
     Update {
         sha256: String,
     },
@@ -552,6 +553,13 @@ pub enum WorkerMsg {
     /// The session's process was closed for being idle; the next prompt resumes its conversation.
     Asleep {
         session_id: Uuid,
+    },
+    /// `now`: between turns, this worker restarts for an update (`Update`) as soon as the server has this.
+    /// The server holds what it would send meanwhile and hands it to the worker when it is back, so a message
+    /// sent during the swap waits instead of failing. `now: false`: a turn came first; the restart waits, and
+    /// what was held goes out now.
+    Restarting {
+        now: bool,
     },
     /// Answer to `Branch`.
     BranchDone {

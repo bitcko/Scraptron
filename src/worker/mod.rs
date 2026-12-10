@@ -175,7 +175,7 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
     let mut tools = detect_tools(&home_of(&cfg.workspaces)).await;
     models::cached(&mut tools);
     // Hashing this program reads all of it (a debug build is hundreds of MB): also before, and off the runtime.
-    let binary_sha256 = tokio::task::spawn_blocking(update::own_sha256).await.ok().flatten().unwrap_or_default();
+    let hello_sha256 = tokio::task::spawn_blocking(update::own_sha256).await.ok().flatten().unwrap_or_default();
     let (ws, _) = tokio::time::timeout(Duration::from_secs(20), tokio_tungstenite::connect_async(req)).await.map_err(|_| anyhow::anyhow!("the server did not answer"))??;
     tracing::info!("worker: connected to {}", cfg.server);
     let (mut sink, mut stream) = ws.split();
@@ -190,7 +190,7 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
         version: env!("CARGO_PKG_VERSION").into(),
         tools,
         platform: crate::network::platform(),
-        binary_sha256,
+        binary_sha256: hello_sha256.clone(),
         run: Some(me),
         busy: sessions.busy(),
         turns: Some(sessions.turns()),
@@ -266,7 +266,9 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
             ServerMsg::Ack { n } => out.confirm(n),
             ServerMsg::CleanWorktrees { items } => {
                 let s = sessions.clone();
+                let job = sessions.job();
                 tokio::spawn(async move {
+                    let _job = job;
                     for i in items {
                         s.clean(i.session_id, &i.worktree, &i.branch).await;
                     }
@@ -308,7 +310,11 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
             }
             ServerMsg::AccountLogin { account, tool, api_key } => {
                 if let Some(tool) = crate::tools::Tool::parse(&tool) {
-                    tokio::spawn(accounts::login(home_of(&cfg.workspaces), out.clone(), account, tool, api_key.map(|k| k.0)));
+                    let (job, login) = (sessions.job(), accounts::login(home_of(&cfg.workspaces), out.clone(), account, tool, api_key.map(|k| k.0)));
+                    tokio::spawn(async move {
+                        let _job = job;
+                        login.await
+                    });
                 }
             }
             ServerMsg::AccountCode { account, code } => {
@@ -321,7 +327,11 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
             }
             ServerMsg::AccountLogout { account, tool, remove } => {
                 if let Some(tool) = crate::tools::Tool::parse(&tool) {
-                    tokio::spawn(accounts::logout(home_of(&cfg.workspaces), out.clone(), account, tool, remove));
+                    let (job, logout) = (sessions.job(), accounts::logout(home_of(&cfg.workspaces), out.clone(), account, tool, remove));
+                    tokio::spawn(async move {
+                        let _job = job;
+                        logout.await
+                    });
                 }
             }
             ServerMsg::Transcribe { request_id, audio, language } => {
@@ -341,8 +351,9 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                 });
             }
             ServerMsg::CommentIssue { request_id, repo, number, body } => {
-                let out = out.clone();
+                let (out, job) = (out.clone(), sessions.job());
                 tokio::spawn(async move {
+                    let _job = job;
                     let msg = match git::comment_issue(&repo, number, &body).await {
                         Ok(()) => WorkerMsg::Commented { request_id, ok: true, error: String::new() },
                         Err(error) => WorkerMsg::Commented { request_id, ok: false, error },
@@ -371,8 +382,9 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                 });
             }
             ServerMsg::LinkRepo { request_id, folder, owner, name, private } => {
-                let out = out.clone();
+                let (out, job) = (out.clone(), sessions.job());
                 tokio::spawn(async move {
+                    let _job = job;
                     let msg = match git::link_repo(&folder, &owner, &name, private).await {
                         Ok(url) => WorkerMsg::Linked { request_id, ok: true, url, error: String::new() },
                         Err(error) => WorkerMsg::Linked { request_id, ok: false, url: String::new(), error },
@@ -381,8 +393,9 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                 });
             }
             ServerMsg::Branch { request_id, session_id, worktree, branch, workspace, action } => {
-                let (out, s) = (out.clone(), sessions.clone());
+                let (out, s, job) = (out.clone(), sessions.clone(), sessions.job());
                 tokio::spawn(async move {
+                    let _job = job;
                     let outcome = s.branch(session_id, &worktree, &branch, &workspace, action).await;
                     out.send(WorkerMsg::BranchDone { request_id, outcome });
                 });
@@ -407,6 +420,8 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                     out.send(WorkerMsg::RepoInfo { request_id, info });
                 });
             }
+            // Held for this worker while it restarted: it may run that build already.
+            ServerMsg::Update { sha256 } if sha256 == hello_sha256 => {}
             ServerMsg::Update { sha256 } => {
                 let (cfg, sessions) = (cfg.clone(), sessions.clone());
                 tokio::spawn(async move { update::when_idle(cfg, sha256, sessions).await });

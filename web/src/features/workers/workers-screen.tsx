@@ -100,6 +100,11 @@ function WorkerCard({ w, onEdit, onRotate, onRemove, onShare, onLeave }: { w: Wo
         <div className="flex flex-wrap justify-end gap-1.5">
           <SharedBadge worker={w} />
           {w.is_local && mine && <Badge tone="violet">{t('local')}</Badge>}
+          {w.update && (
+            <span title={t(w.update === 'updating' ? 'updatingHint' : 'updateReadyHint')}>
+              <Badge tone={w.update === 'updating' ? 'amber' : 'blue'}>{t(w.update === 'updating' ? 'updating' : 'updateReady')}</Badge>
+            </span>
+          )}
           <Badge tone={w.online ? 'green' : 'slate'}>{w.online ? t('online') : t('offline')}</Badge>
         </div>
       </div>

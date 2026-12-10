@@ -921,6 +921,10 @@
     "local": "This machine",
     "online": "Online",
     "offline": "Offline",
+    "updateReady": "Update ready",
+    "updateReadyHint": "A new version of Scraptron is on the server. This worker installs it between turns, and its chats go on afterwards.",
+    "updating": "Updating",
+    "updatingHint": "Restarting on the new version. Messages sent now wait for it and go out when it's back.",
     "running": "{n, plural, =0 {No sessions running} one {# session running} other {# sessions running}}",
     "tool": {
       "claude": "Claude Code",

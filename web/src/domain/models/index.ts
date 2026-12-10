@@ -560,6 +560,8 @@ export const WorkerSchema = z.object({
   notify: z.boolean().default(true),
   last_seen: z.string().nullable().default(null),
   online: z.boolean().default(false),
+  /** A newer build of Scraptron for it: `ready` (it installs between turns), `updating` (restarting for it now). */
+  update: z.enum(['ready', 'updating']).nullish().catch(null),
   running: z.number().default(0),
   owner_id: z.string().nullish(),
   owner_name: z.string().nullish(),

@@ -30,6 +30,22 @@ describe('Idle agents', () => {
     expect((r.container.workers as LocalWorkerRepository).workers[0]!.idle_minutes).toBe(0)
   })
 
+  it('shows when a machine has an update waiting, or is installing one', async () => {
+    const r = renderApp(<WorkersScreen />)
+    await screen.findByText('This Mac')
+    expect(screen.queryByText('Update ready')).not.toBeInTheDocument()
+    r.unmount()
+    for (const [update, text] of [['ready', 'Update ready'], ['updating', 'Updating']] as const) {
+      const db = new LocalDb()
+      const c = createContainer({ mode: 'local', db })
+      ;(c.workers as LocalWorkerRepository).workers[0]!.update = update
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const view = render(<AppProviders container={c} queryClient={qc}><MemoryRouter><WorkersScreen /></MemoryRouter></AppProviders>)
+      expect(await screen.findByText(text)).toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
   it('shows a chat whose agent was closed for being idle as asleep', async () => {
     const db = new LocalDb()
     const c = createContainer({ mode: 'local', db })

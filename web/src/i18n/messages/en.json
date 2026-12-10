@@ -1845,7 +1845,7 @@
     "agentPage": "Agent page",
     "pin": "Keep showing",
     "follow": "Follow who works",
-    "others": "Also busy",
+    "others": "Also busy ({count})",
     "switchTo": "Show {name}",
     "hide": "Hide the floating agent",
     "show": "Show {name}"

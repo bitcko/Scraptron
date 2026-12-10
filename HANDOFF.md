@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): the floating agent lists every busy agent
+
+Branch `fix/companion-all-agents`.
+- **Bug:** the floating agent's card showed at most 8 of the other agents at work or with a chat open (`busy.slice(0, 8)` in `features/office/components/agent-companion.tsx`), so with a bigger team some active agents were missing and there was no sign of it.
+- **Change:** the card lists all of them in a list that scrolls (a little taller, `max-h-60`), and its heading says how many ("Also busy (12)", `Companion.others` in `en.json`).
+- **Checked:** new test in `features/shared/__tests__/app-wide-ui.test.tsx` (13 busy agents: the card lists the other 12, fails before the fix); web `tsc`, oxlint, vitest 59 files / 269 tests, `vite build`.
+- **Not checked:** in the browser. The status list still comes from the 200 latest chats plus the running ones, so a chat left open (idle, not asleep) older than the latest 200 doesn't count as active; idle chats fall asleep, so this is rare.
+
 ## Latest (2026-12-10): workers pick up new builds between turns
 
 Branch `claude/worker-live-update-ca1d9a`.

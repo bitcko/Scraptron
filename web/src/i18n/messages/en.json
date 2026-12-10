@@ -426,7 +426,7 @@
     "gemini": "Gemini CLI"
   },
   "Modes": {
-    "manual": "Ask (default)",
+    "manual": "Ask",
     "manualHelp": "Anything that would ask for permission is refused. Reading files and commands you already allowed still work.",
     "plan": "Plan only",
     "planHelp": "Reads and plans. Changes nothing.",

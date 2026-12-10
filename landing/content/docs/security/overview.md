@@ -21,7 +21,7 @@ Scraptron keeps your code, your agents and your sign-ins on your machines. This 
 
 ## Agents
 
-- Permission modes come from a fixed list and default to asking before changes; skipping all permission checks is never offered.
+- Permission modes come from a fixed list. New agents may edit files in their own worktree (Accept edits), because nobody is there to approve each change; running other commands still needs Auto, and skipping all permission checks is never offered.
 - Each chat's tools get their own token that acts only as that chat's person, only during its turns.
 - Claude Code agents may read, never change, their project's workspace and, for a project in a folder on your machine, that folder. Its `.env`, `.env.*`, `*.pem` and `*.key` files stay closed to them.
 - On macOS, agents run in a system sandbox that keeps them away from the server's secrets, other chats' tokens and Docker. On Linux and Windows there is no such guard: run the worker as a user of its own.

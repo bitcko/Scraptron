@@ -52,7 +52,7 @@ export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, bu
     instructions: agent?.instructions ?? '',
     provider: agent?.provider ?? 'claude',
     model: agent?.model ?? '',
-    permission_mode: agent?.permission_mode ?? 'manual',
+    permission_mode: agent?.permission_mode ?? 'acceptEdits',
     git_access: agent?.git_access ?? false,
     local: agent?.local ?? '',
     team_ids: agent?.team_ids ?? [],

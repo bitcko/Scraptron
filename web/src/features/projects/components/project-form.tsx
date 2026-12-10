@@ -6,7 +6,7 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import { unwrap } from '@/domain/result'
 import { PROJECT_STATUSES, WORKSPACE_KINDS, type Project, type ProjectInput } from '@/domain/models'
-import { checkBranch, checkFolder, checkName, checkRepo, templateOf, TEMPLATES, usableWorkers, type TemplateId } from '@/domain/services'
+import { checkBranch, checkFolder, checkName, checkRepo, isLocalRepo, templateOf, TEMPLATES, usableWorkers, type TemplateId } from '@/domain/services'
 import { toast } from 'sonner'
 import { Button, Input, Textarea } from '@/ui/atoms'
 import { Combobox, Field, Select } from '@/ui/molecules'
@@ -42,6 +42,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
     wip_running: project ? project.wip_limits.running?.toString() ?? '' : templateOf('software')!.wip.running?.toString() ?? '',
     wip_review: project?.wip_limits.review?.toString() ?? '',
     issue_writeback: project?.issue_writeback ?? false,
+    worktrees_in_folder: project?.worktrees_in_folder ?? false,
     template: project?.template ?? 'software',
   }
   const { workers, agents, projects: projectRepo } = useRepositories()
@@ -62,6 +63,8 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
   const confirm = useConfirm()
   const [repo, branch, worker, kind, folder, template] = useWatch({ control, name: ['repo_url', 'default_branch', 'preferred_worker_id', 'workspace_kind', 'folder', 'template'] })
   const git = kind === 'git'
+  // Worktrees in the folder only make sense for a repository that is a folder on a machine.
+  const localRepo = git && !!repo?.trim() && isLocalRepo(repo)
   // Only machines you may run agents on (yours, or shared with you to run); the one it has now stays listed.
   const runnable = (ws.data ?? []).filter((w) => usableWorkers([w], project?.id ?? null).length > 0 || w.id === project?.preferred_worker_id)
   const checkNow = (again = false) => {
@@ -109,7 +112,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
       if (x.trim()) wip_limits[k] = Number(x)
       else delete wip_limits[k]
     }
-    const r = await onSubmit({ ...rest, template: project ? undefined : v.template, wip_limits, name: v.name.trim(), repo_url: v.repo_url.trim(), default_branch: v.default_branch.trim(), folder: v.workspace_kind === 'folder' ? v.folder.trim() : '', preferred_worker_id: v.preferred_worker_id || null, reviewer_id: v.reviewer_id || null })
+    const r = await onSubmit({ ...rest, template: project ? undefined : v.template, wip_limits, name: v.name.trim(), repo_url: v.repo_url.trim(), default_branch: v.default_branch.trim(), folder: v.workspace_kind === 'folder' ? v.folder.trim() : '', worktrees_in_folder: v.workspace_kind === 'git' && isLocalRepo(v.repo_url) && v.worktrees_in_folder, preferred_worker_id: v.preferred_worker_id || null, reviewer_id: v.reviewer_id || null })
     if (r !== undefined && !project) await addAgents(r as Project, v.template)
     if (r !== undefined) onOpenChange(false)
   })
@@ -232,6 +235,12 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
             </Field>
           ))}
         </div>
+        {localRepo && (
+          <label className="flex cursor-pointer items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5 h-3.5 w-3.5" {...register('worktrees_in_folder')} />
+            <span><span className="font-medium">{t('Projects.inFolder')}</span><span className="block text-[12px] text-muted">{t('Projects.inFolderHint')}</span></span>
+          </label>
+        )}
         {git && (
           <label className="flex cursor-pointer items-start gap-2 text-[13px]">
             <input type="checkbox" className="mt-0.5 h-3.5 w-3.5" {...register('issue_writeback')} />

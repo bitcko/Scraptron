@@ -154,6 +154,10 @@ pub(super) struct Sessions {
     table: Arc<Mutex<Table>>,
     /// Seconds an agent may sit idle before its process is closed (0: never).
     idle_secs: Arc<AtomicU64>,
+    /// The project's own repository of each turn that runs, and how its git settings and hooks were when the
+    /// turn began: put back as they were when it ends (`repo_guard`). A lock of its own: a turn's end is told
+    /// while `table` is held.
+    watched: Arc<Mutex<HashMap<Uuid, (PathBuf, super::repo_guard::Watch)>>>,
 }
 
 impl Sessions {
@@ -175,7 +179,7 @@ impl Sessions {
         guard::protect(&root);
         left::end_left(&root);
         let idle = idle_override().unwrap_or(IDLE_DEFAULT.as_secs());
-        Sessions { out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)) }
+        Sessions { out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default() }
     }
 
     /// The server's setting for this worker (`SCRAPTRON_IDLE_SECS` wins when set).
@@ -282,7 +286,40 @@ impl Sessions {
 
     #[allow(clippy::too_many_arguments)]
     fn status_at(&self, id: Uuid, turn: i64, status: &str, error: &str, branch: String, worktree: String, base_commit: String) {
+        if matches!(status, "idle" | "failed" | "stopped") {
+            self.put_back_git(id);
+        }
         self.out.send(WorkerMsg::Status { session_id: id, status: status.into(), error: error.into(), branch, worktree, base_commit, turn });
+    }
+
+    /// Notes how the project's own repository's git settings and hooks are as an agent's turn begins.
+    fn watch_git(&self, id: Uuid, workspace: &WorkspaceSpec) {
+        let Some(repo) = git::protected(workspace) else { return };
+        // The worker's own line goes in first: written during the turn, it would be put back as the agent's.
+        if workspace.worktrees_in_folder {
+            if let Err(e) = git::hide_worktrees(&repo) {
+                tracing::warn!("worker: {e}");
+            }
+        }
+        match super::repo_guard::Watch::begin(&repo) {
+            Ok(Some(w)) => {
+                self.watched.lock().unwrap().entry(id).or_insert((repo, w));
+            }
+            Ok(None) => {}
+            Err(e) => tracing::warn!("worker: {} is not watched during this turn: {e}", repo.display()),
+        }
+    }
+
+    /// The turn ended: what it changed in the repository's git settings and hooks is put back, and the chat told.
+    fn put_back_git(&self, id: Uuid) {
+        let Some((repo, w)) = self.watched.lock().unwrap().remove(&id) else { return };
+        let text = match w.restore() {
+            Ok(changed) if changed.is_empty() => return,
+            Ok(changed) => super::repo_guard::notice(&repo, &changed),
+            Err(e) => format!("Scraptron couldn't put back the git settings and hooks of {} after this turn: {e}. Check .git/config and .git/hooks there before you use git in it.", repo.display()),
+        };
+        tracing::warn!("worker: session {id}: {text}");
+        self.out.send(WorkerMsg::Event { session_id: id, event: SessionEvent::Tool { summary: text, detail: None } });
     }
 
     /// A turn is on its way.
@@ -422,6 +459,9 @@ impl Sessions {
         if self.cancelled(id) {
             return self.give_up(id, turn, "");
         }
+        if agent.kind == "agent" {
+            self.watch_git(id, &workspace);
+        }
         // Attached files go where the agent works before it hears of them. A new git chat has no worktree
         // yet: `start` places them once it does.
         if !uploads.is_empty() && agent.kind == "agent" {
@@ -534,7 +574,7 @@ impl Sessions {
         if manager {
         } else if workspace.is_git() {
             let branch = git::current_branch(&cwd).await;
-            agent.instructions.push_str(&git::guide(&workspace, &branch, agent.git_access, agent.provider == crate::tools::Tool::Codex.id()).await);
+            agent.instructions.push_str(&git::guide(&workspace, &cwd, &branch, agent.git_access, agent.provider == crate::tools::Tool::Codex.id()).await);
         } else {
             agent.instructions.push_str(&folder::guide(&cwd));
         }
@@ -544,7 +584,7 @@ impl Sessions {
         match tool {
             Tool::Claude => self.run_claude(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
             Tool::Codex => self.run_codex(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
-            Tool::Gemini => self.run_gemini(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
+            Tool::Gemini => self.run_gemini(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
         }
     }
 
@@ -593,7 +633,7 @@ impl Sessions {
         }
         loop {
             let (account, env) = self.account(Tool::Claude, agent)?;
-            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref());
+            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref());
             super::accounts::apply(&mut cmd, &env);
             let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
             if !self.born(id, &child) {
@@ -769,7 +809,7 @@ impl Sessions {
     /// Gemini CLI: one `gemini` per turn, its prompt on stdin, resumed by the session's id. Scraptron's tools
     /// come from the chat folder's `.gemini/settings.json`, set up for the turn and put back after it.
     #[allow(clippy::too_many_arguments)]
-    async fn run_gemini(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+    async fn run_gemini(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, spec: &WorkspaceSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
         let exe = std::env::current_exe().map_err(|e| format!("Could not find Scraptron's own program for the chat tools: {e}"))?;
         let assistant = agent.kind != "agent";
         let (extra, _) = if assistant { Default::default() } else { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) };
@@ -781,14 +821,15 @@ impl Sessions {
                 return Err(format!("Could not set up the agent's skills: {e}"));
             }
         };
-        let ran = self.gemini_turns(id, turn, bin, agent, cwd, new, prompt, launch).await;
+        let protect = git::protected(spec);
+        let ran = self.gemini_turns(id, turn, bin, agent, protect.as_deref(), cwd, new, prompt, launch).await;
         placed.remove();
         workspace.leave();
         ran
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn gemini_turns(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+    async fn gemini_turns(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, protect: Option<&Path>, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
         let mut resume = !new;
         let mut tried = false;
         // An assistant works with Scraptron's tools only: Gemini's own policy engine holds it to them.
@@ -796,7 +837,7 @@ impl Sessions {
         loop {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
             let (account, account_env) = self.account(Tool::Gemini, agent)?;
-            let mut cmd = guard::command(bin, &self.root, None, account.as_deref());
+            let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect);
             super::accounts::apply(&mut cmd, &account_env);
             let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
             if !self.born(id, &child) {

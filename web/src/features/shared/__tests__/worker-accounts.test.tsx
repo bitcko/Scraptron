@@ -80,7 +80,7 @@ describe('Worker accounts', () => {
     const user = userEvent.setup()
     const db = new LocalDb()
     const NOW = new Date().toISOString()
-    db.projects.push({ id: 'p1', name: 'Shop', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'scratch', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: NOW, updated_at: NOW })
+    db.projects.push({ id: 'p1', name: 'Shop', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'scratch', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, created_at: NOW, updated_at: NOW })
     const project = db.projects[0]!
     const r = renderApp(<><WorkersScreen /><ClosableAccounts id={project.id} /></>, { db })
     const dialog = await screen.findByRole('dialog', { name: 'Accounts' })

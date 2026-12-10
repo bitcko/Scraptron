@@ -17,6 +17,9 @@ pub struct Project {
     pub workspace_kind: String,
     /// The folder of a `folder` project, on its worker.
     pub folder: String,
+    /// Chats' worktrees go in the repository's own folder (`<folder>/.claude/worktrees/`) instead of a clone of
+    /// Scraptron's. Only for a git project whose repository is a folder path.
+    pub worktrees_in_folder: bool,
     /// An agent that reviews finished tasks before the person does (`None`: the person alone).
     pub reviewer_id: Option<Uuid>,
     /// How many cards a board column may hold, by status (`{"running": 3}`).
@@ -42,7 +45,7 @@ pub struct Project {
 }
 
 pub const PROJECT_SELECT: &str = r#"
-SELECT p.id, p.name, p.description, p.status, p.repo_url, p.default_branch, p.workspace_kind, p.folder, p.reviewer_id, p.wip_limits, p.issue_writeback, p.template, p.preferred_worker_id, p.owner_id, (SELECT name FROM users WHERE id = p.owner_id) AS owner_name, p.created_at, p.updated_at,
+SELECT p.id, p.name, p.description, p.status, p.repo_url, p.default_branch, p.workspace_kind, p.folder, p.worktrees_in_folder, p.reviewer_id, p.wip_limits, p.issue_writeback, p.template, p.preferred_worker_id, p.owner_id, (SELECT name FROM users WHERE id = p.owner_id) AS owner_name, p.created_at, p.updated_at,
        COALESCE((SELECT array_agg(team_id ORDER BY team_id) FROM project_teams WHERE project_id = p.id), '{}') AS team_ids,
        COALESCE((SELECT array_agg(agent_id ORDER BY agent_id) FROM project_agents WHERE project_id = p.id), '{}') AS agent_ids,
        (SELECT count(*) FROM tasks t WHERE t.project_id = p.id AND t.status NOT IN ('done', 'rejected')) AS open_tasks,
@@ -59,6 +62,7 @@ pub struct ProjectInput {
     pub default_branch: Option<String>,
     pub workspace_kind: Option<String>,
     pub folder: Option<String>,
+    pub worktrees_in_folder: Option<bool>,
     /// `null` clears it; leaving it out keeps it.
     #[serde(deserialize_with = "present")]
     pub reviewer_id: Option<Option<Uuid>>,

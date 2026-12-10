@@ -25,6 +25,7 @@ Scraptron keeps your code, your agents and your sign-ins on your machines. This 
 - Each chat's tools get their own token that acts only as that chat's person, only during its turns.
 - Claude Code agents may read, never change, their project's workspace and, for a project in a folder on your machine, that folder. Its `.env`, `.env.*`, `*.pem` and `*.key` files stay closed to them.
 - On macOS, agents run in a system sandbox that keeps them away from the server's secrets, other chats' tokens and Docker. On Linux and Windows there is no such guard: run the worker as a user of its own.
+- Agents never change the git settings or hooks of a project's own folder (`.git/config`, `.git/hooks`, `.git/info`), which would run as you the next time you use git there. On macOS the sandbox refuses it; on every system the worker puts back whatever an agent's turn changed there when the turn ends, and tells the chat. This matters most with **Worktrees in the project folder**, where agents' branches live in that repository.
 - What agents write is shown as text, never run as HTML, and pictures from the web load only after a click.
 
 ## Reporting a problem

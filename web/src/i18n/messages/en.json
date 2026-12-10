@@ -507,6 +507,8 @@
     "wipHint": "Tasks wait in the queue while it is full. Empty: no limit.",
     "wipNone": "No limit",
     "wipError": "Use 1 to 50, or leave it empty.",
+    "inFolder": "Worktrees in the project folder",
+    "inFolderHint": "Each chat gets its own worktree in .claude/worktrees inside this folder, on a branch of this repository, so you see its work right there. Agents can't change the repository's git settings or hooks: on a Mac they are blocked, and on any machine whatever a turn changed is put back when it ends.",
     "writeback": "Update GitHub issues",
     "writebackHint": "A task imported from an issue closes it with its pull request, and accepting the task (or finishing its story) leaves a comment there. Done with gh on your machine.",
     "reviewer": "Reviewer",

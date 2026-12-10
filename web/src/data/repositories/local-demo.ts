@@ -10,7 +10,7 @@ export function seedDemo(db: LocalDb, sessions: LocalSessionRepository) {
   const stamp = { created_at: now, updated_at: now }
   const projects = ['Billing service', 'Mobile app', 'Docs site', 'Data pipeline', 'Admin console', 'Marketing site', 'Search', 'Payments API', 'Onboarding'].map((name, i) => ({
     id: db.id(), name, description: `Work on the ${name.toLowerCase()}.`, status: i === 4 ? ('paused' as const) : ('active' as const),
-    repo_url: `git@github.com:acme/${name.toLowerCase().replace(/\s+/g, '-')}.git`, default_branch: 'main', workspace_kind: 'git' as const, folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, ...stamp,
+    repo_url: `git@github.com:acme/${name.toLowerCase().replace(/\s+/g, '-')}.git`, default_branch: 'main', workspace_kind: 'git' as const, folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, ...stamp,
   }))
   db.projects.push(...projects)
   const names = [['ada', 'Ada', '🦊', '#7c5cff', 'Backend engineer'], ['linus', 'Linus', '', '#0ea5e9', 'Reviewer'], ['grace', 'Grace', '🐙', '#10b981', 'Frontend engineer'],

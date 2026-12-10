@@ -101,7 +101,7 @@ describe('Long lists', () => {
     const user = userEvent.setup()
     const db = new LocalDb()
     for (let i = 1; i <= 30; i++)
-      db.projects.push({ id: `p${i}`, name: `Project ${String(i).padStart(2, '0')}`, description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'scratch', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: NOW, updated_at: NOW })
+      db.projects.push({ id: `p${i}`, name: `Project ${String(i).padStart(2, '0')}`, description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'scratch', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, created_at: NOW, updated_at: NOW })
     renderApp(<ProjectsScreen />, { db })
     expect(await screen.findByText('Showing 24 of 30')).toBeInTheDocument()
     expect(screen.queryByText('Project 25')).not.toBeInTheDocument()

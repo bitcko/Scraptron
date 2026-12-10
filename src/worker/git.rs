@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Workspaces on a worker: one clone per project, one git worktree (and branch) per session.
+//! Workspaces on a worker: one clone per project, one git worktree (and branch) per session. A project whose
+//! repository is a folder may keep its chats' worktrees in that folder instead (`.claude/worktrees/`), on
+//! branches of its own repository.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -249,10 +251,15 @@ pub async fn comment_issue(repo: &str, number: u64, body: &str) -> Result<(), St
 /// whether it may push and open pull requests. With git access off (the agent's setting, or a share of
 /// someone's machine), its git commands are refused. A Codex agent (`sandboxed`) can never commit here: its
 /// sandbox keeps a worktree's git data (in the clone) read-only, whatever it is allowed, and has no network.
-/// Each is told what it can do, and that the person commits what is left.
-pub async fn guide(ws: &WorkspaceSpec, branch: &str, may_push: bool, sandboxed: bool) -> String {
+/// Each is told what it can do, and that the person commits what is left. A worktree in the project's own
+/// folder (`worktree`) is on a branch of that folder's repository, whose `origin` is the project's remote.
+pub async fn guide(ws: &WorkspaceSpec, worktree: &Path, branch: &str, may_push: bool, sandboxed: bool) -> String {
     let url = expand(ws.repo_url.trim());
     let mut g = format!("\n\nGit: you work in your own worktree on branch `{branch}` (base: `{}`).", ws.branch);
+    let in_folder = in_project_folder(worktree);
+    if in_folder {
+        g.push_str(&format!(" Your worktree is inside the project's own folder ({url}), so your branch is in its repository already: the person sees your commits there. That repository's git settings and hooks are read-only for you: don't change them (push without -u)."));
+    }
     if sandboxed {
         g.push_str(" Your sandbox keeps git's own data read-only, so you can read the history (git status, diff, log) but can't commit, pull or push: don't try. Leave your changes in the worktree and say what you changed; the person sees them under Changes, commits them and merges.");
         return g;
@@ -261,14 +268,18 @@ pub async fn guide(ws: &WorkspaceSpec, branch: &str, may_push: bool, sandboxed: 
         g.push_str(" Commit your work there with clear messages.");
     }
     let upstream = if is_url(&url) { url.clone() } else { git(Some(Path::new(&url)), &["remote", "get-url", "origin"]).await.unwrap_or_default() };
-    if !is_url(&url) {
+    if !is_url(&url) && in_folder {
+        if !upstream.is_empty() {
+            g.push_str(&format!(" `origin` is its remote ({upstream})."));
+        }
+    } else if !is_url(&url) {
         g.push_str(&format!(" `origin` is the project's folder on this machine ({url}): `git push origin {branch}` puts your branch there."));
         if !upstream.is_empty() {
             g.push_str(&format!(" `upstream` is its remote ({upstream})."));
         }
     }
     if may_push && !upstream.is_empty() {
-        let remote = if is_url(&url) { "origin" } else { "upstream" };
+        let remote = if is_url(&url) || in_folder { "origin" } else { "upstream" };
         g.push_str(&format!(" You may pull, merge and push: `git pull {remote} {}`, `git push {remote} {branch}`.", ws.branch));
         if !github_slug(&upstream).is_empty() {
             g.push_str(" It is on GitHub: when the work is ready, open a pull request with `gh pr create --fill` (if `gh` is signed in), and report its link.");
@@ -415,13 +426,29 @@ pub fn readable(root: &Path, ws: &WorkspaceSpec) -> (Vec<PathBuf>, Vec<PathBuf>)
     (reads, sources)
 }
 
-/// Clones the project once (or fetches), then adds a worktree on a new branch for this session.
+/// The project's own repository on this machine, whose git settings and hooks no agent may change: they would
+/// run as the person, outside any sandbox, the next time they use git there. `None` for a repository given as a
+/// URL, or a folder that isn't a repository's main folder.
+pub fn protected(ws: &WorkspaceSpec) -> Option<PathBuf> {
+    if !ws.is_git() {
+        return None;
+    }
+    let src = expand(ws.repo_url.trim());
+    let repo = PathBuf::from(&src);
+    (!is_url(&src) && repo.is_absolute() && repo.join(".git").is_dir()).then_some(repo)
+}
+
+/// Clones the project once (or fetches), then adds a worktree on a new branch for this session. With
+/// worktrees in the project's folder, adds it there instead (`folder_worktree`).
 pub async fn create_worktree(
     root: &Path,
     ws: &WorkspaceSpec,
     agent: &str,
     session: Uuid,
 ) -> Result<Worktree, String> {
+    if ws.worktrees_in_folder {
+        return folder_worktree(ws, agent, session).await;
+    }
     // Paths come from validated values plus our own ids; the slug never contains a separator.
     if ws.slug.contains('/') || ws.slug.contains("..") {
         return Err("bad workspace name".into());
@@ -500,9 +527,123 @@ pub async fn create_worktree(
     Ok(Worktree { path, branch, base })
 }
 
-/// A session's worktree as this worker lays them out: `<root>/<project>/wt/<session>`. Returns the
-/// project's clone and the worktree's name.
-fn clone_of(root: &Path, worktree: &Path) -> Result<(PathBuf, String), String> {
+/// Where the worktrees of a project in its own folder go, under that folder.
+const FOLDER_WORKTREES: &str = ".claude/worktrees";
+/// Their names: `scraptron-<session>`, apart from the person's own (Claude Code's `--worktree` uses the same folder).
+const FOLDER_PREFIX: &str = "scraptron-";
+
+/// Adds a session's worktree on a new branch in the project's own repository, in `<folder>/.claude/worktrees/`,
+/// hidden from that folder's `git status` (`.git/info/exclude`). Nothing is cloned or fetched: the project's
+/// branch is the folder's own.
+async fn folder_worktree(ws: &WorkspaceSpec, agent: &str, session: Uuid) -> Result<Worktree, String> {
+    let src = expand(ws.repo_url.trim());
+    let repo = PathBuf::from(&src);
+    if is_url(&src) || !repo.is_absolute() {
+        return Err("worktrees in the project folder need a repository that is a folder on this machine".into());
+    }
+    if !repo.join(".git").is_dir() {
+        return Err(format!("{src} isn't the main folder of a git repository (it has no .git folder)"));
+    }
+    let lock = repo_lock(&repo);
+    let _held = lock.lock().await;
+    hide_worktrees(&repo)?;
+    let base = match git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}^{{commit}}", ws.branch)]).await {
+        Ok(c) if !c.is_empty() => c,
+        _ => git(Some(&repo), &["rev-parse", "HEAD"]).await?,
+    };
+    let short = session.simple().to_string()[..8].to_string();
+    let branch = format!("scraptron/{}/{}", slug(agent), short);
+    let path = repo.join(FOLDER_WORKTREES).join(format!("{FOLDER_PREFIX}{short}"));
+    // Made by an earlier attempt that couldn't tell the server.
+    if path.is_dir() && genuine(&path).is_ok() {
+        let branch = git(Some(&path), &["branch", "--show-current"]).await?;
+        return Ok(Worktree { path, branch, base });
+    }
+    let up = repo.join(FOLDER_WORKTREES);
+    tokio::fs::create_dir_all(&up).await.map_err(|e| format!("cannot create {}: {e}", up.display()))?;
+    git(Some(&repo), &["worktree", "add", "--quiet", "-b", &branch, &path.to_string_lossy(), &base]).await?;
+    Ok(Worktree { path, branch, base })
+}
+
+/// Keeps the chats' worktrees out of the folder's own `git status`, without touching its `.gitignore`. Done
+/// before a turn's watch of `.git/info` begins (`repo_guard`), so it is never taken for the agent's change.
+pub fn hide_worktrees(repo: &Path) -> Result<(), String> {
+    let info = repo.join(".git/info");
+    let file = info.join("exclude");
+    let line = format!("/{FOLDER_WORKTREES}/");
+    let now = std::fs::read_to_string(&file).unwrap_or_default();
+    if now.lines().any(|l| l.trim() == line) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(&info).map_err(|e| format!("cannot create {}: {e}", info.display()))?;
+    let sep = if now.is_empty() || now.ends_with('\n') { "" } else { "\n" };
+    std::fs::write(&file, format!("{now}{sep}# Scraptron's chats\n{line}\n")).map_err(|e| format!("cannot write {}: {e}", file.display()))
+}
+
+/// The repository a chat's worktree belongs to, and the worktree's name (its session's first 8 hex digits).
+struct Home {
+    repo: PathBuf,
+    name: String,
+    /// Scraptron's clone of the project (`<root>/<project>/repo`), or the project's own folder.
+    clone: bool,
+}
+
+impl Home {
+    /// The project's branch `base` as this repository has it: fetched from the project into the clone, or
+    /// the folder's own branch.
+    fn base_ref(&self, base: &str) -> String {
+        if self.clone {
+            format!("refs/remotes/origin/{base}")
+        } else {
+            format!("refs/heads/{base}")
+        }
+    }
+
+    /// Brings the clone up to date with the project; the project's own folder is up to date already.
+    async fn refresh(&self) -> Result<(), String> {
+        if self.clone {
+            git(Some(&self.repo), &["fetch", "--quiet", "origin"]).await?;
+        }
+        Ok(())
+    }
+
+    /// A worktree of our own for a merge, beside the chats' worktrees.
+    fn scratch(&self) -> PathBuf {
+        let up = if self.clone { self.repo.parent().unwrap_or(&self.repo).to_path_buf() } else { self.repo.join(FOLDER_WORKTREES) };
+        up.join(format!("merge-{}", self.name))
+    }
+}
+
+/// A worktree in a project's own folder: `<folder>/.claude/worktrees/scraptron-<session>`, an absolute path
+/// with nothing like `..` in it.
+fn folder_home(worktree: &Path) -> Option<Home> {
+    use std::path::Component;
+    if !worktree.is_absolute() || worktree.components().any(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+        return None;
+    }
+    let name = worktree.file_name()?.to_str()?.strip_prefix(FOLDER_PREFIX)?;
+    if name.len() != 8 || !name.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let up = worktree.parent()?;
+    let repo = up.parent()?.parent()?;
+    if !up.ends_with(FOLDER_WORKTREES) || repo.parent().is_none() {
+        return None;
+    }
+    Some(Home { repo: repo.to_path_buf(), name: name.to_string(), clone: false })
+}
+
+/// Whether a chat's worktree is in its project's own folder (rather than in Scraptron's clone).
+pub fn in_project_folder(worktree: &Path) -> bool {
+    folder_home(worktree).is_some()
+}
+
+/// A session's worktree as this worker lays them out: `<root>/<project>/wt/<session>` in Scraptron's clone,
+/// or `<folder>/.claude/worktrees/scraptron-<session>` in the project's own folder.
+fn clone_of(root: &Path, worktree: &Path) -> Result<Home, String> {
+    if let Some(home) = folder_home(worktree) {
+        return Ok(home);
+    }
     let outside = || format!("{} is not a worktree of this worker", worktree.display());
     let rest = worktree.strip_prefix(root).map_err(|_| outside())?;
     let parts: Vec<&str> = rest.components().map(|c| match c {
@@ -510,27 +651,31 @@ fn clone_of(root: &Path, worktree: &Path) -> Result<(PathBuf, String), String> {
         _ => "",
     }).collect();
     match parts[..] {
-        [project, "wt", name] if !project.is_empty() && name.len() == 8 && name.chars().all(|c| c.is_ascii_hexdigit()) => Ok((root.join(project).join("repo"), name.to_string())),
+        [project, "wt", name] if !project.is_empty() && name.len() == 8 && name.chars().all(|c| c.is_ascii_hexdigit()) => Ok(Home { repo: root.join(project).join("repo"), name: name.to_string(), clone: true }),
         _ => Err(outside()),
     }
 }
 
 /// Makes a session's worktree again (it was removed as old, or by hand), on its branch if that still exists.
 pub async fn restore_worktree(root: &Path, ws: &WorkspaceSpec, worktree: &Path, session: Uuid) -> Result<(), String> {
-    let (repo, name) = clone_of(root, worktree)?;
-    if name != session.simple().to_string()[..8] || !repo.join(".git").exists() {
-        return Err("it isn't this session's, or the project's clone is gone".into());
+    let home = clone_of(root, worktree)?;
+    let (repo, name) = (&home.repo, &home.name);
+    if name != &session.simple().to_string()[..8] || !repo.join(".git").exists() {
+        return Err("it isn't this session's, or the project's repository is gone".into());
     }
-    let lock = repo_lock(&repo);
+    let lock = repo_lock(repo);
     let _held = lock.lock().await;
-    git(Some(&repo), &["worktree", "prune"]).await?;
+    git(Some(repo), &["worktree", "prune"]).await?;
+    if let Some(up) = worktree.parent() {
+        tokio::fs::create_dir_all(up).await.map_err(|e| format!("cannot create {}: {e}", up.display()))?;
+    }
     let path = worktree.to_string_lossy().into_owned();
-    let branches = git(Some(&repo), &["branch", "--list", "--format=%(refname:short)", &format!("scraptron/*/{name}"), &format!("hq/*/{name}")]).await?;
+    let branches = git(Some(repo), &["branch", "--list", "--format=%(refname:short)", &format!("scraptron/*/{name}"), &format!("hq/*/{name}")]).await?;
     match branches.lines().next() {
-        Some(b) => git(Some(&repo), &["worktree", "add", "--quiet", &path, b]).await?,
+        Some(b) => git(Some(repo), &["worktree", "add", "--quiet", &path, b]).await?,
         None => {
-            let base = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("origin/{}^{{commit}}", ws.branch)]).await?;
-            git(Some(&repo), &["worktree", "add", "--quiet", "-b", &format!("scraptron/restored/{name}"), &path, &base]).await?
+            let base = git(Some(repo), &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", home.base_ref(&ws.branch))]).await?;
+            git(Some(repo), &["worktree", "add", "--quiet", "-b", &format!("scraptron/restored/{name}"), &path, &base]).await?
         }
     };
     Ok(())
@@ -542,7 +687,10 @@ fn genuine(worktree: &Path) -> Result<(), String> {
     let moved = || format!("{} no longer points at this worker's clone", worktree.display());
     let text = std::fs::read_to_string(worktree.join(".git")).map_err(|_| moved())?;
     let to = text.trim().strip_prefix("gitdir: ").ok_or_else(moved)?;
-    let want = worktree.parent().and_then(Path::parent).ok_or_else(moved)?.join("repo/.git/worktrees");
+    let want = match folder_home(worktree) {
+        Some(home) => home.repo.join(".git/worktrees"),
+        None => worktree.parent().and_then(Path::parent).ok_or_else(moved)?.join("repo/.git/worktrees"),
+    };
     let (to, want) = (Path::new(to).canonicalize().map_err(|_| moved())?, want.canonicalize().map_err(|_| moved())?);
     if to.parent() == Some(want.as_path()) { Ok(()) } else { Err(moved()) }
 }
@@ -559,21 +707,22 @@ async fn nothing_to_lose(worktree: &Path) -> Result<bool, String> {
 /// Removes an old session's worktree, if nothing in it would be lost: no uncommitted, new or
 /// ignored files (build output aside), and every commit is in the project's branch. Its branch stays. True when it was removed.
 pub async fn clean_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<bool, String> {
-    let (repo, _) = clone_of(root, worktree)?;
+    let home = clone_of(root, worktree)?;
+    let repo = &home.repo;
     if !worktree.exists() {
         return Ok(true);
     }
     if !worktree.join(".git").exists() || !repo.join(".git").exists() {
         return Ok(false);
     }
-    let lock = repo_lock(&repo);
+    let lock = repo_lock(repo);
     let _held = lock.lock().await;
-    git(Some(&repo), &["fetch", "--quiet", "origin"]).await?;
+    home.refresh().await?;
     genuine(worktree)?;
     if !nothing_to_lose(worktree).await? {
         return Ok(false);
     }
-    if git(Some(worktree), &["merge-base", "--is-ancestor", "HEAD", &format!("refs/remotes/origin/{branch}")]).await.is_err() {
+    if git(Some(worktree), &["merge-base", "--is-ancestor", "HEAD", &home.base_ref(branch)]).await.is_err() {
         return Ok(false);
     }
     // Commits only this worktree's own log knows of (made on no branch, or replaced) go with it.
@@ -591,7 +740,7 @@ pub async fn clean_worktree(root: &Path, worktree: &Path, branch: &str) -> Resul
         return Ok(false);
     }
     // Without --force: git itself refuses when there is something to lose.
-    git(Some(&repo), &["worktree", "remove", &worktree.to_string_lossy()]).await?;
+    git(Some(repo), &["worktree", "remove", &worktree.to_string_lossy()]).await?;
     Ok(true)
 }
 
@@ -615,9 +764,9 @@ async fn git_nohooks(root: &Path, dir: &Path, args: &[&str]) -> Result<String, S
 }
 
 /// The chat's worktree, checked: this worker's, still pointing at its clone, on `branch`, with
-/// everything committed. Returns the project's clone and the worktree's name.
-async fn ready_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<(PathBuf, String), Refused> {
-    let (repo, name) = clone_of(root, worktree).map_err(refused)?;
+/// everything committed. Returns where it belongs.
+async fn ready_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<Home, Refused> {
+    let home = clone_of(root, worktree).map_err(refused)?;
     if !worktree.join(".git").exists() {
         return Err(refused("The chat's worktree is gone. Send it a message to bring it back, then try again."));
     }
@@ -630,14 +779,14 @@ async fn ready_worktree(root: &Path, worktree: &Path, branch: &str) -> Result<(P
     if !open.trim().is_empty() {
         return Err(refused("The chat has changes that aren't committed yet. Commit them (Commit changes), or ask the agent to, then try again."));
     }
-    Ok((repo, name))
+    Ok(home)
 }
 
 /// Commits everything in a chat's worktree on its branch, for a person who reviewed it: the agent couldn't
 /// (Codex's sandbox, git off) or didn't. Hooks are off (the clone's settings are the agent's to write), and
 /// the person is its author. Returns what happened.
 pub async fn commit_all(root: &Path, worktree: &Path, branch: &str, message: &str, name: &str, email: &str) -> Result<String, Refused> {
-    let (repo, _) = clone_of(root, worktree).map_err(refused)?;
+    let repo = clone_of(root, worktree).map_err(refused)?.repo;
     if !worktree.join(".git").exists() {
         return Err(refused("The chat's worktree is gone. Send it a message to bring it back, then try again."));
     }
@@ -664,13 +813,14 @@ pub async fn commit_all(root: &Path, worktree: &Path, branch: &str, message: &st
 /// that branch is left alone). A conflict changes nothing. Afterwards the chat's worktree is removed if
 /// nothing in it would be lost. Returns what happened and whether the worktree was removed.
 pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &WorkspaceSpec) -> Result<(String, bool), Refused> {
-    let (repo, name) = ready_worktree(root, worktree, branch).await?;
+    let home = ready_worktree(root, worktree, branch).await?;
+    let (repo, name) = (home.repo.clone(), home.name.clone());
     let base = ws.branch.as_str();
     let message = {
         let lock = repo_lock(&repo);
         let _held = lock.lock().await;
-        git(Some(&repo), &["fetch", "--quiet", "origin"]).await.map_err(refused)?;
-        let target = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("refs/remotes/origin/{base}^{{commit}}")])
+        home.refresh().await.map_err(refused)?;
+        let target = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", home.base_ref(base))])
             .await
             .map_err(|_| refused(format!("The project has no branch {base} to merge into.")))?;
         let ahead = git(Some(&repo), &["rev-list", "--count", &format!("{target}..refs/heads/{branch}")]).await.map_err(refused)?;
@@ -678,7 +828,7 @@ pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &Works
             return Err(refused(format!("Nothing to merge: {branch} has no commits that {base} doesn't have.")));
         }
         // Merge in a worktree of our own, so neither the chat's nor anyone's checkout changes.
-        let tmp = repo.parent().unwrap_or(&repo).join(format!("merge-{name}"));
+        let tmp = home.scratch();
         let tmp_s = tmp.to_string_lossy().into_owned();
         let _ = git(Some(&repo), &["worktree", "remove", "--force", &tmp_s]).await;
         let _ = tokio::fs::remove_dir_all(&tmp).await;
@@ -763,10 +913,12 @@ async fn hand_over(root: &Path, repo: &Path, ws: &WorkspaceSpec, mref: &str, com
 /// Pushes a chat's branch to the project's GitHub repository and opens a pull request for it with `gh`
 /// (or finds the one already open). Returns its address.
 pub async fn open_pull_request(root: &Path, worktree: &Path, branch: &str, ws: &WorkspaceSpec, title: &str, body: &str) -> Result<String, Refused> {
-    let (repo, _) = ready_worktree(root, worktree, branch).await?;
+    let home = ready_worktree(root, worktree, branch).await?;
+    let repo = home.repo;
     let base = ws.branch.as_str();
     let src = expand(ws.repo_url.trim());
-    let remote = if is_url(&src) { "origin" } else { "upstream" };
+    // The clone of a folder has the folder as `origin` and its remote as `upstream`; the folder itself has it as `origin`.
+    let remote = if is_url(&src) || !home.clone { "origin" } else { "upstream" };
     // The address as configured (not rewritten), to tell where it is.
     let url = git(Some(&repo), &["config", "--get", &format!("remote.{remote}.url")]).await.unwrap_or_default();
     if url.is_empty() {
@@ -1039,19 +1191,96 @@ mod repo_tests {
         (dir, root, ws, wt)
     }
 
+    /// `project_with_chat`, with the chat's worktree in the project's own folder.
+    async fn project_with_folder_chat() -> (PathBuf, PathBuf, WorkspaceSpec, Worktree) {
+        let dir = std::env::temp_dir().join(format!("scraptron-infolder-{}", Uuid::new_v4()));
+        let folder = dir.join("app");
+        let root = dir.join("workspaces");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        git(Some(&folder), &["init", "-q", "-b", "main"]).await.unwrap();
+        commit(&folder, "README.md", "hello\n").await;
+        let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), worktrees_in_folder: true, ..Default::default() };
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        commit(&wt.path, "feature.txt", "new\n").await;
+        (dir, root, ws, wt)
+    }
+
+    #[tokio::test]
+    async fn keeps_worktrees_in_the_project_folder() {
+        let (dir, root, ws, wt) = project_with_folder_chat().await;
+        let folder = dir.join("app");
+        let name = wt.path.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(wt.path.parent().unwrap(), folder.join(".claude/worktrees"));
+        assert!(name.starts_with("scraptron-") && in_project_folder(&wt.path), "{name}");
+        assert!(!root.join("app-1234abcd").exists(), "no clone");
+        // Its branch is the folder's own, and the folder's checkout doesn't list the worktrees.
+        assert!(git(Some(&folder), &["rev-parse", "--verify", "--quiet", &wt.branch]).await.is_ok());
+        assert!(git(Some(&folder), &["status", "--porcelain"]).await.unwrap().is_empty());
+        let again = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        let exclude = std::fs::read_to_string(folder.join(".git/info/exclude")).unwrap();
+        assert_eq!(exclude.matches("/.claude/worktrees/").count(), 1, "{exclude}");
+        assert_eq!(again.base, git(Some(&folder), &["rev-parse", "main"]).await.unwrap());
+        // Where its work stands, and its changes.
+        assert_eq!(work_state(&wt.path, &wt.base).await.unwrap().commits, 1);
+        assert!(diff(&wt.path, &wt.base).await.unwrap().0.contains("feature.txt"));
+        // Removed by hand, it comes back on its branch.
+        git(Some(&folder), &["worktree", "remove", "--force", &wt.path.to_string_lossy()]).await.unwrap();
+        let id = Uuid::parse_str(&format!("{}{}", &name["scraptron-".len()..], "000000000000000000000000")).unwrap();
+        restore_worktree(&root, &ws, &wt.path, id).await.unwrap();
+        assert_eq!(current_branch(&wt.path).await, wt.branch);
+        // Merged into main (checked out in the folder): fast-forward, and the worktree goes.
+        let (msg, cleaned) = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        assert!(msg.contains("fast-forward"), "{msg}");
+        assert!(cleaned && !wt.path.exists());
+        assert_eq!(std::fs::read_to_string(folder.join("feature.txt")).unwrap(), "new\n");
+        assert!(git(Some(&folder), &["status", "--porcelain"]).await.unwrap().is_empty());
+        assert!(!folder.join(".claude/worktrees").join(format!("merge-{}", &name["scraptron-".len()..])).exists(), "no scratch worktree left");
+        // A chat with nothing to lose is cleaned up; one with uncommitted work isn't.
+        assert!(clean_worktree(&root, &again.path, "main").await.unwrap() && !again.path.exists());
+        let third = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        std::fs::write(third.path.join("draft.txt"), "wip").unwrap();
+        assert!(!clean_worktree(&root, &third.path, "main").await.unwrap() && third.path.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_folder_without_its_own_git_gets_no_worktree_in_it() {
+        let dir = std::env::temp_dir().join(format!("scraptron-infolder-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join("plain")).unwrap();
+        let ws = |repo: &str| WorkspaceSpec { slug: "app-1".into(), repo_url: repo.into(), branch: "main".into(), worktrees_in_folder: true, ..Default::default() };
+        let e = create_worktree(&dir, &ws(&dir.join("plain").to_string_lossy()), "dev", Uuid::new_v4()).await.err().unwrap();
+        assert!(e.contains("no .git folder"), "{e}");
+        let e = create_worktree(&dir, &ws("https://github.com/me/app.git"), "dev", Uuid::new_v4()).await.err().unwrap();
+        assert!(e.contains("folder on this machine"), "{e}");
+        assert!(protected(&ws(&dir.join("plain").to_string_lossy())).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn tells_agents_their_branch_is_in_the_folder() {
+        let (dir, _root, ws, wt) = project_with_folder_chat().await;
+        git(Some(&dir.join("app")), &["remote", "add", "origin", "git@github.com:me/app.git"]).await.unwrap();
+        let g = guide(&ws, &wt.path, &wt.branch, true, false).await;
+        assert!(g.contains("inside the project's own folder") && g.contains("read-only for you"), "{g}");
+        assert!(g.contains("`origin` is its remote (git@github.com:me/app.git)") && g.contains("git push origin") && !g.contains("upstream"), "{g}");
+        assert_eq!(protected(&ws), Some(dir.join("app")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[tokio::test]
     async fn tells_agents_how_git_runs_without_asking() {
         let ws = WorkspaceSpec { slug: "app-1".into(), repo_url: "https://github.com/me/app.git".into(), branch: "main".into(), ..Default::default() };
-        let g = guide(&ws, "scraptron/dev/1", true, false).await;
+        let g = guide(&ws, Path::new("/w/app-1/wt/0123abcd"), "scraptron/dev/1", true, false).await;
         assert!(g.contains("gh pr create --fill") && g.contains("one per call") && g.contains("without `cd`"), "{g}");
-        let g = guide(&ws, "scraptron/dev/1", true, false).await;
+        let g = guide(&ws, Path::new("/w/app-1/wt/0123abcd"), "scraptron/dev/1", true, false).await;
         assert!(g.contains("Commit your work") && g.contains("gh pr create --fill"), "{g}");
         // Git off: Claude Code and Gemini have git refused, so they aren't told to commit.
-        let g = guide(&ws, "scraptron/dev/1", false, false).await;
+        let g = guide(&ws, Path::new("/w/app-1/wt/0123abcd"), "scraptron/dev/1", false, false).await;
         assert!(g.contains("git and gh commands are refused") && !g.contains("Commit your work") && !g.contains("one per call"), "{g}");
         // Codex never commits from its sandbox, git access or not: the person does.
         for may_push in [true, false] {
-            let g = guide(&ws, "scraptron/dev/1", may_push, true).await;
+            let g = guide(&ws, Path::new("/w/app-1/wt/0123abcd"), "scraptron/dev/1", may_push, true).await;
             assert!(g.contains("can't commit, pull or push") && g.contains("commits them") && !g.contains("Commit your work") && !g.contains("gh pr create"), "{g}");
         }
     }
@@ -1207,9 +1436,26 @@ mod repo_tests {
     #[test]
     fn only_this_workers_worktrees() {
         let root = Path::new("/h/workspaces");
-        let ok = |p: &str| clone_of(root, Path::new(p));
-        assert_eq!(ok("/h/workspaces/app-1/wt/0123abcd").unwrap(), (PathBuf::from("/h/workspaces/app-1/repo"), "0123abcd".into()));
-        for bad in ["/etc", "/h/workspaces/app/repo", "/h/workspaces/app/wt", "/h/workspaces/../wt/0123abcd", "/h/workspaces/app/wt/../../x", "/h/workspaces/app/wt/0123abcd/x", "/h/manager"] {
+        let ok = |p: &str| clone_of(root, Path::new(p)).map(|h| (h.repo, h.name, h.clone));
+        assert_eq!(ok("/h/workspaces/app-1/wt/0123abcd").unwrap(), (PathBuf::from("/h/workspaces/app-1/repo"), "0123abcd".into(), true));
+        // In the project's own folder.
+        assert_eq!(ok("/code/app/.claude/worktrees/scraptron-0123abcd").unwrap(), (PathBuf::from("/code/app"), "0123abcd".into(), false));
+        for bad in [
+            "/etc",
+            "/h/workspaces/app/repo",
+            "/h/workspaces/app/wt",
+            "/h/workspaces/../wt/0123abcd",
+            "/h/workspaces/app/wt/../../x",
+            "/h/workspaces/app/wt/0123abcd/x",
+            "/h/manager",
+            "/code/app/.claude/worktrees/0123abcd",
+            "/code/app/.claude/worktrees/scraptron-0123abcd/x",
+            "/code/app/.claude/worktrees/scraptron-merge-01",
+            "/code/../x/.claude/worktrees/scraptron-0123abcd",
+            "code/app/.claude/worktrees/scraptron-0123abcd",
+            "/code/app/worktrees/scraptron-0123abcd",
+            "/.claude/worktrees/scraptron-0123abcd",
+        ] {
             assert!(ok(bad).is_err(), "{bad}");
         }
     }

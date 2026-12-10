@@ -105,6 +105,11 @@ export function checkRepo(v: string): string | null {
   return okStart && !/\s/.test(s) && s.length <= 500 ? null : 'repo'
 }
 
+/** A repository given as a folder on a machine rather than a URL (the server's `is_local_path`). */
+export function isLocalRepo(v: string): boolean {
+  return /^(\/|~\/)/.test(v.trim())
+}
+
 /** A full folder path on a machine (`/…` or `~/…`). */
 export function checkFolder(v: string): string | null {
   const s = v.trim()

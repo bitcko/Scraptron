@@ -52,6 +52,8 @@ export const ProjectSchema = z.object({
   workspace_kind: z.enum(WORKSPACE_KINDS).catch('git'),
   /** The folder of a `folder` project, on its machine (`preferred_worker_id`). */
   folder: z.string().default(''),
+  /** Chats' worktrees go in the repository's own folder (`.claude/worktrees/`), not a clone of Scraptron's. */
+  worktrees_in_folder: z.boolean().default(false),
   /** An agent that reviews finished tasks before you do (null: you alone). */
   reviewer_id: z.string().nullable().default(null),
   /** How many cards a board column may hold, by status. */
@@ -256,6 +258,7 @@ export interface ProjectInput {
   default_branch?: string
   workspace_kind?: WorkspaceKind
   folder?: string
+  worktrees_in_folder?: boolean
   /** null clears it. */
   reviewer_id?: string | null
   /** Column limits by status (a missing status has none). */

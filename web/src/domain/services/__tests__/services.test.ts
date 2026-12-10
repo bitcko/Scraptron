@@ -12,7 +12,7 @@ const agent = (id: string): Agent => ({
 })
 const team = (id: string, members: string[]): Team => ({ id, name: id, description: '', color: '#000000', created_at: '', updated_at: '', member_ids: members, project_ids: [], member_roles: {}, people_count: 0 })
 const project = (teams: string[], agents: string[]): Project => ({
-  id: 'p', name: 'P', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '', team_ids: teams, agent_ids: agents, open_tasks: 0, done_tasks: 0,
+  id: 'p', name: 'P', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '', team_ids: teams, agent_ids: agents, open_tasks: 0, done_tasks: 0,
 })
 
 describe('task board', () => {

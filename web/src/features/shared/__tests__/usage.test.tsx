@@ -7,7 +7,7 @@ import { renderApp } from '@/test/render-app'
 describe('Usage', () => {
   it('shows turns, hours and the reported cost, per day and by project, agent and machine', async () => {
     const db = new LocalDb()
-    db.projects.push({ id: 'p1', name: 'MyApp', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '' })
+    db.projects.push({ id: 'p1', name: 'MyApp', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '' })
     renderApp(<GatedApp />, { db, demo: true, route: '/usage' })
     expect(await screen.findByRole('heading', { name: 'Usage' })).toBeInTheDocument()
     expect(screen.getByText('Demo data')).toBeInTheDocument()

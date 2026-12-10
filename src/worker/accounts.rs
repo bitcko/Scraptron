@@ -179,7 +179,7 @@ fn tool_command(tool: Tool, folder: &Path) -> Option<Command> {
 fn guarded(bin: &Path, tool: Tool, folder: &Path) -> Command {
     // `<home>/accounts/<id>`: the guard takes the home from a folder inside it.
     let home = folder.parent().and_then(Path::parent).unwrap_or(folder);
-    let mut c = guard::command(bin, &home.join("workspaces"), None, Some(folder));
+    let mut c = guard::command(bin, &home.join("workspaces"), None, Some(folder), None);
     apply(&mut c, &account_env(tool, folder));
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
     c

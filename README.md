@@ -351,7 +351,10 @@ If the repository isn't found, Scraptron warns you before saving. The project pa
 
 **What agents can do:**
 - Every session works in its own worktree on its own branch, and agents commit there.
-- For a local folder, `origin` in the workspace is that folder (`git push origin <branch>` puts the branch there). Its own remote is added as `upstream`.
+- For a local folder linked to a remote (GitHub or other), `origin` in the workspace is that remote, as for a URL: `git push origin <branch>` and pull requests go there. The folder itself is the `folder` remote; **Merge** still merges into it. A folder with no remote stays `origin` (`git push origin <branch>` puts the branch there).
+- A chat's branch starts from the remote's base branch (`origin/main`), not from your folder's: commits you haven't pushed stay out of agents' branches and pull requests. Push them first if agents should build on them. With **Worktrees in the project folder**, the worker fetches the remote's branch into the folder first. A folder with no remote (or a branch the remote hasn't got) starts from the folder's branch.
+- Workspaces made before this change are renamed in place (`origin` → `folder`, `upstream` → `origin`) the next time any chat of the project starts its agent or opens a pull request; their worktrees and branches stay as they are.
+- Every chat of a project shares one repository, and git won't check out one branch in two worktrees. Agents are told to stay on their own `scraptron/<agent>/<n>` branch (Merge and Pull request use it) and to name any other branch after it (`scraptron/<agent>/<n>-<what>`).
 - Agents with **Git and GitHub** turned on (Agents → Edit) may run `git` and `gh` without asking: pull, merge, push their branch, and `gh pr create`. They never force-push or push to the base branch.
 - Codex agents can commit, but their sandbox blocks the network, so they can't push.
 - **For now projects use the local folder**, and agents with git access use `git` and `gh` themselves (push their branch, `gh pr create`). The **Link to GitHub** flow below is built but hidden in the app until you want it.
@@ -534,6 +537,8 @@ This runs the Rust unit tests, the API tests against a real Postgres (`sqlx::tes
 ```bash
 make check
 ```
+
+For a full pass by hand through every action in the app, in a real browser with real agents and the test repository `bitcko/scraptron-e2e-demo`, follow [docs/E2E.md](docs/E2E.md).
 
 ## How it is built
 

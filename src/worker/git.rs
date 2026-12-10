@@ -251,11 +251,13 @@ pub async fn comment_issue(repo: &str, number: u64, body: &str) -> Result<(), St
 /// whether it may push and open pull requests. With git access off (the agent's setting, or a share of
 /// someone's machine), its git commands are refused. A Codex agent (`sandboxed`) can never commit here: its
 /// sandbox keeps a worktree's git data (in the clone) read-only, whatever it is allowed, and has no network.
-/// Each is told what it can do, and that the person commits what is left. A worktree in the project's own
-/// folder (`worktree`) is on a branch of that folder's repository, whose `origin` is the project's remote.
+/// Each is told what it can do, and that the person commits what is left. `origin` is the project's remote
+/// wherever there is one: a URL, the remote of a worktree in the project's own folder, or (`settle_remotes`)
+/// in Scraptron's clone of a folder, where the folder is `folder`. Only a folder with no remote is `origin`.
 pub async fn guide(ws: &WorkspaceSpec, worktree: &Path, branch: &str, may_push: bool, sandboxed: bool) -> String {
     let url = expand(ws.repo_url.trim());
-    let mut g = format!("\n\nGit: you work in your own worktree on branch `{branch}` (base: `{}`).", ws.branch);
+    let base = &ws.branch;
+    let mut g = format!("\n\nGit: you work in your own worktree on branch `{branch}` (base: `{base}`).");
     let in_folder = in_project_folder(worktree);
     if in_folder {
         g.push_str(&format!(" Your worktree is inside the project's own folder ({url}), so your branch is in its repository already: the person sees your commits there. That repository's git settings and hooks are read-only for you: don't change them (push without -u)."));
@@ -266,22 +268,31 @@ pub async fn guide(ws: &WorkspaceSpec, worktree: &Path, branch: &str, may_push: 
     }
     if may_push {
         g.push_str(" Commit your work there with clear messages.");
+        // Every chat of a project shares one repository, and git won't check out a branch twice; the Merge and
+        // Pull request buttons work on the chat's own branch.
+        g.push_str(&format!(" Stay on `{branch}`: it is yours alone, and the person's Merge and Pull request buttons use it. Other chats of this project share this repository, and git refuses a branch another chat has checked out: if you need another branch, name it `{branch}-<what>`."));
     }
-    let upstream = if is_url(&url) { url.clone() } else { git(Some(Path::new(&url)), &["remote", "get-url", "origin"]).await.unwrap_or_default() };
-    if !is_url(&url) && in_folder {
-        if !upstream.is_empty() {
-            g.push_str(&format!(" `origin` is its remote ({upstream})."));
-        }
-    } else if !is_url(&url) {
+    // The project's remote, as `origin` has it.
+    let remote = if is_url(&url) {
+        url.clone()
+    } else if in_folder {
+        remote_url(Path::new(&url), "origin").await
+    } else if !remote_url(worktree, FOLDER_REMOTE).await.is_empty() {
+        remote_url(worktree, "origin").await
+    } else {
+        String::new()
+    };
+    if in_folder && !remote.is_empty() {
+        g.push_str(&format!(" `origin` is its remote ({remote})."));
+    } else if !is_url(&url) && !in_folder && !remote.is_empty() {
+        g.push_str(&format!(" `origin` is the project's remote ({remote}). `{FOLDER_REMOTE}` is the project's folder on this machine ({url}): the person's own copy, which may have commits they haven't pushed. Read from it if it helps, but never push to it and never base your work on it."));
+    } else if !is_url(&url) && !in_folder {
         g.push_str(&format!(" `origin` is the project's folder on this machine ({url}): `git push origin {branch}` puts your branch there."));
-        if !upstream.is_empty() {
-            g.push_str(&format!(" `upstream` is its remote ({upstream})."));
-        }
     }
-    if may_push && !upstream.is_empty() {
-        let remote = if is_url(&url) || in_folder { "origin" } else { "upstream" };
-        g.push_str(&format!(" You may pull, merge and push: `git pull {remote} {}`, `git push {remote} {branch}`.", ws.branch));
-        if !github_slug(&upstream).is_empty() {
+    if may_push && !remote.is_empty() {
+        g.push_str(&format!(" Your branch starts from `origin/{base}`, the remote's {base}; start any new branch from there too (`git switch -c {branch}-<what> origin/{base}`), so your pull requests carry only your work."));
+        g.push_str(&format!(" You may pull, merge and push: `git pull origin {base}`, `git push origin {branch}`."));
+        if !github_slug(&remote).is_empty() {
             g.push_str(" It is on GitHub: when the work is ready, open a pull request with `gh pr create --fill` (if `gh` is signed in), and report its link.");
         }
         g.push_str(" Never force-push and never push to the base branch directly.");
@@ -438,6 +449,86 @@ pub fn protected(ws: &WorkspaceSpec) -> Option<PathBuf> {
     (!is_url(&src) && repo.is_absolute() && repo.join(".git").is_dir()).then_some(repo)
 }
 
+/// In Scraptron's clone of a project folder that is linked to a remote, the remote that is the folder on this
+/// machine. `origin` is then the folder's own remote, as in a clone of a URL: agents push and open pull
+/// requests there, and the Merge button still merges into the folder.
+pub const FOLDER_REMOTE: &str = "folder";
+
+/// A remote's address as configured in `repo` (not rewritten by `insteadOf`); empty when there is none.
+async fn remote_url(repo: &Path, name: &str) -> String {
+    git(Some(repo), &["config", "--get", &format!("remote.{name}.url")]).await.unwrap_or_default()
+}
+
+/// Lays out the remotes of Scraptron's clone (`repo`) of the project folder `src`. With the folder linked to a
+/// remote, `origin` is that remote and `folder` the folder; without one, `origin` stays the folder. A clone
+/// made before had the folder as `origin` and the remote as `upstream` (seen live: agents pushed to the
+/// person's Mac and thought their work was published); it is renamed in place, tracking branches and all, and
+/// its worktrees share its settings, so every chat of the project moves with it. Nothing is fetched. Call it
+/// with the clone's lock held.
+async fn settle_remotes(repo: &Path, src: &str) -> Result<(), String> {
+    if is_url(src) {
+        return Ok(());
+    }
+    let remote = remote_url(Path::new(src), "origin").await;
+    if remote.is_empty() {
+        return Ok(());
+    }
+    let (origin, upstream) = (remote_url(repo, "origin").await, remote_url(repo, "upstream").await);
+    if remote_url(repo, FOLDER_REMOTE).await.is_empty() {
+        if !origin.is_empty() && origin != remote {
+            git(Some(repo), &["remote", "rename", "origin", FOLDER_REMOTE]).await?;
+        } else {
+            git(Some(repo), &["remote", "add", FOLDER_REMOTE, src]).await?;
+        }
+    } else if origin == remote && upstream.is_empty() {
+        return Ok(());
+    }
+    git(Some(repo), &["remote", "set-url", FOLDER_REMOTE, src]).await?;
+    let origin = remote_url(repo, "origin").await;
+    if !upstream.is_empty() {
+        if origin.is_empty() {
+            git(Some(repo), &["remote", "rename", "upstream", "origin"]).await?;
+        } else {
+            git(Some(repo), &["remote", "remove", "upstream"]).await?;
+        }
+    }
+    if remote_url(repo, "origin").await.is_empty() {
+        git(Some(repo), &["remote", "add", "origin", &remote]).await?;
+    } else {
+        git(Some(repo), &["remote", "set-url", "origin", &remote]).await?;
+    }
+    Ok(())
+}
+
+/// Where a new branch of the project starts: the project's branch as its remote has it (`origin/<branch>`), so
+/// commits the person hasn't pushed from their folder stay out of agents' branches and pull requests (seen
+/// live: a pull request carried the person's unrelated release commit). Then the folder's own branch (no
+/// remote, or the remote hasn't got that branch), then whatever is checked out.
+async fn start_point(repo: &Path, branch: &str, clone: bool) -> Result<String, String> {
+    let folder = if clone { format!("refs/remotes/{FOLDER_REMOTE}/{branch}") } else { format!("refs/heads/{branch}") };
+    for r in [format!("refs/remotes/origin/{branch}"), folder] {
+        if let Ok(c) = git(Some(repo), &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).await {
+            if !c.is_empty() {
+                return Ok(c);
+            }
+        }
+    }
+    git(Some(repo), &["rev-parse", "HEAD"]).await
+}
+
+/// Brings the clone an existing chat works in to the remotes `settle_remotes` lays out, before its agent is
+/// told about them. Nothing to do for a URL or a worktree in the project's own folder.
+pub async fn settle_clone(root: &Path, ws: &WorkspaceSpec, worktree: &Path) -> Result<(), String> {
+    let src = expand(ws.repo_url.trim());
+    let home = clone_of(root, worktree)?;
+    if !home.clone || is_url(&src) || !home.repo.join(".git").exists() {
+        return Ok(());
+    }
+    let lock = repo_lock(&home.repo);
+    let _held = lock.lock().await;
+    settle_remotes(&home.repo, &src).await
+}
+
 /// Clones the project once (or fetches), then adds a worktree on a new branch for this session. With
 /// worktrees in the project's folder, adds it there instead (`folder_worktree`).
 pub async fn create_worktree(
@@ -461,10 +552,7 @@ pub async fn create_worktree(
     // One git operation per project clone at a time (sessions of a project often start together).
     let lock = repo_lock(&repo);
     let _held = lock.lock().await;
-    let fresh = !repo.join(".git").exists();
-    if !fresh {
-        git(Some(&repo), &["fetch", "--quiet", "origin"]).await?;
-    } else {
+    if !repo.join(".git").exists() {
         // Clone next to it and move it into place, so a failed clone never leaves a broken repo.
         let url = expand(&ws.repo_url);
         let tmp = dir.join(format!("repo.clone-{}", std::process::id()));
@@ -477,32 +565,24 @@ pub async fn create_worktree(
             .await
             .map_err(|e| format!("cannot move the clone into place: {e}"))?;
     }
-    // A local folder linked to a remote: give the workspace that remote too (as `upstream`), so
-    // agents can pull from it and push their branches there.
     let src = expand(ws.repo_url.trim());
-    if !is_url(&src) {
-        if let Ok(remote) = git(Some(Path::new(&src)), &["remote", "get-url", "origin"]).await {
-            if git(Some(&repo), &["remote", "set-url", "upstream", &remote]).await.is_err() {
-                let _ = git(Some(&repo), &["remote", "add", "upstream", &remote]).await;
+    if is_url(&src) {
+        git(Some(&repo), &["fetch", "--quiet", "origin"]).await?;
+    } else {
+        settle_remotes(&repo, &src).await?;
+        let home = Home { repo: repo.clone(), name: String::new(), clone: true };
+        let folder = home.project_remote().await;
+        git(Some(&repo), &["fetch", "--quiet", folder]).await?;
+        if folder != "origin" {
+            // The folder's remote: offline, chats still start (from what was fetched last).
+            if let Err(e) = git(Some(&repo), &["fetch", "--quiet", "origin"]).await {
+                tracing::warn!("worker: couldn't fetch the remote of {src}: {e}");
             }
-            let _ = git(Some(&repo), &["fetch", "--quiet", "upstream"]).await;
         }
     }
-    let _ = fresh;
-    let base = match git(
-        Some(&repo),
-        &[
-            "rev-parse",
-            "--verify",
-            "--quiet",
-            &format!("origin/{}^{{commit}}", ws.branch),
-        ],
-    )
-    .await
-    {
-        Ok(c) if !c.is_empty() => c,
-        _ => git(Some(&repo), &["rev-parse", "HEAD"]).await?,
-    };
+    // What `work_base` takes for the project's default branch: the branch agents pull from.
+    let _ = git(Some(&repo), &["remote", "set-head", "origin", &ws.branch]).await;
+    let base = start_point(&repo, &ws.branch, true).await?;
     let short = session.simple().to_string()[..8].to_string();
     let branch = format!("scraptron/{}/{}", slug(agent), short);
     let path = dir.join("wt").join(&short);
@@ -547,10 +627,14 @@ async fn folder_worktree(ws: &WorkspaceSpec, agent: &str, session: Uuid) -> Resu
     let lock = repo_lock(&repo);
     let _held = lock.lock().await;
     hide_worktrees(&repo)?;
-    let base = match git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{}^{{commit}}", ws.branch)]).await {
-        Ok(c) if !c.is_empty() => c,
-        _ => git(Some(&repo), &["rev-parse", "HEAD"]).await?,
-    };
+    // The remote's branch as it is now (the folder's copy of it may be old); offline, the last one fetched.
+    if !remote_url(&repo, "origin").await.is_empty() {
+        let want = format!("refs/heads/{}:refs/remotes/origin/{}", ws.branch, ws.branch);
+        if let Err(e) = git(Some(&repo), &["fetch", "--quiet", "origin", &want]).await {
+            tracing::warn!("worker: couldn't fetch {} from the remote of {src}: {e}", ws.branch);
+        }
+    }
+    let base = start_point(&repo, &ws.branch, false).await?;
     let short = session.simple().to_string()[..8].to_string();
     let branch = format!("scraptron/{}/{}", slug(agent), short);
     let path = repo.join(FOLDER_WORKTREES).join(format!("{FOLDER_PREFIX}{short}"));
@@ -589,11 +673,21 @@ struct Home {
 }
 
 impl Home {
+    /// The clone's remote that is the project, where merges go: `folder` in a clone of a folder linked to a
+    /// remote, otherwise `origin` (the URL, or the folder itself).
+    async fn project_remote(&self) -> &'static str {
+        if self.clone && !remote_url(&self.repo, FOLDER_REMOTE).await.is_empty() {
+            FOLDER_REMOTE
+        } else {
+            "origin"
+        }
+    }
+
     /// The project's branch `base` as this repository has it: fetched from the project into the clone, or
     /// the folder's own branch.
-    fn base_ref(&self, base: &str) -> String {
+    async fn base_ref(&self, base: &str) -> String {
         if self.clone {
-            format!("refs/remotes/origin/{base}")
+            format!("refs/remotes/{}/{base}", self.project_remote().await)
         } else {
             format!("refs/heads/{base}")
         }
@@ -602,7 +696,7 @@ impl Home {
     /// Brings the clone up to date with the project; the project's own folder is up to date already.
     async fn refresh(&self) -> Result<(), String> {
         if self.clone {
-            git(Some(&self.repo), &["fetch", "--quiet", "origin"]).await?;
+            git(Some(&self.repo), &["fetch", "--quiet", self.project_remote().await]).await?;
         }
         Ok(())
     }
@@ -666,6 +760,9 @@ pub async fn restore_worktree(root: &Path, ws: &WorkspaceSpec, worktree: &Path, 
     let lock = repo_lock(repo);
     let _held = lock.lock().await;
     git(Some(repo), &["worktree", "prune"]).await?;
+    if home.clone {
+        settle_remotes(repo, &expand(ws.repo_url.trim())).await?;
+    }
     if let Some(up) = worktree.parent() {
         tokio::fs::create_dir_all(up).await.map_err(|e| format!("cannot create {}: {e}", up.display()))?;
     }
@@ -674,7 +771,7 @@ pub async fn restore_worktree(root: &Path, ws: &WorkspaceSpec, worktree: &Path, 
     match branches.lines().next() {
         Some(b) => git(Some(repo), &["worktree", "add", "--quiet", &path, b]).await?,
         None => {
-            let base = git(Some(repo), &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", home.base_ref(&ws.branch))]).await?;
+            let base = start_point(repo, &ws.branch, home.clone).await?;
             git(Some(repo), &["worktree", "add", "--quiet", "-b", &format!("scraptron/restored/{name}"), &path, &base]).await?
         }
     };
@@ -722,7 +819,15 @@ pub async fn clean_worktree(root: &Path, worktree: &Path, branch: &str) -> Resul
     if !nothing_to_lose(worktree).await? {
         return Ok(false);
     }
-    if git(Some(worktree), &["merge-base", "--is-ancestor", "HEAD", &home.base_ref(branch)]).await.is_err() {
+    // In the project's branch: the folder's (where merges go) or the remote's (where new chats start).
+    let mut kept = false;
+    for r in [home.base_ref(branch).await, format!("refs/remotes/origin/{branch}")] {
+        if git(Some(worktree), &["merge-base", "--is-ancestor", "HEAD", &r]).await.is_ok() {
+            kept = true;
+            break;
+        }
+    }
+    if !kept {
         return Ok(false);
     }
     // Commits only this worktree's own log knows of (made on no branch, or replaced) go with it.
@@ -820,7 +925,7 @@ pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &Works
         let lock = repo_lock(&repo);
         let _held = lock.lock().await;
         home.refresh().await.map_err(refused)?;
-        let target = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", home.base_ref(base))])
+        let target = git(Some(&repo), &["rev-parse", "--verify", "--quiet", &format!("{}^{{commit}}", home.base_ref(base).await)])
             .await
             .map_err(|_| refused(format!("The project has no branch {base} to merge into.")))?;
         let ahead = git(Some(&repo), &["rev-list", "--count", &format!("{target}..refs/heads/{branch}")]).await.map_err(refused)?;
@@ -914,13 +1019,19 @@ async fn hand_over(root: &Path, repo: &Path, ws: &WorkspaceSpec, mref: &str, com
 /// (or finds the one already open). Returns its address.
 pub async fn open_pull_request(root: &Path, worktree: &Path, branch: &str, ws: &WorkspaceSpec, title: &str, body: &str) -> Result<String, Refused> {
     let home = ready_worktree(root, worktree, branch).await?;
-    let repo = home.repo;
     let base = ws.branch.as_str();
     let src = expand(ws.repo_url.trim());
-    // The clone of a folder has the folder as `origin` and its remote as `upstream`; the folder itself has it as `origin`.
-    let remote = if is_url(&src) || !home.clone { "origin" } else { "upstream" };
+    let folder_clone = home.clone && !is_url(&src);
+    if folder_clone {
+        let lock = repo_lock(&home.repo);
+        let _held = lock.lock().await;
+        settle_remotes(&home.repo, &src).await.map_err(refused)?;
+    }
+    // The project's remote is `origin` everywhere, except in a clone of a folder without one (`origin` is the folder).
+    let remote = "origin";
     // The address as configured (not rewritten), to tell where it is.
-    let url = git(Some(&repo), &["config", "--get", &format!("remote.{remote}.url")]).await.unwrap_or_default();
+    let url = if folder_clone && home.project_remote().await == "origin" { String::new() } else { remote_url(&home.repo, remote).await };
+    let repo = home.repo;
     if url.is_empty() {
         return Err(refused("This project's folder isn't on GitHub yet: give it a GitHub remote (`git remote add origin git@github.com:you/app.git` in the folder, then push), and open the pull request again."));
     }
@@ -1254,6 +1365,121 @@ mod repo_tests {
         let e = create_worktree(&dir, &ws("https://github.com/me/app.git"), "dev", Uuid::new_v4()).await.err().unwrap();
         assert!(e.contains("folder on this machine"), "{e}");
         assert!(protected(&ws(&dir.join("plain").to_string_lossy())).is_none());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A project folder on `main` whose remote (a bare repository) has its first commit, and a second commit
+    /// of the person's that isn't pushed: an unrelated release, as seen live.
+    async fn linked_folder() -> (PathBuf, PathBuf, PathBuf, String) {
+        let dir = std::env::temp_dir().join(format!("scraptron-linked-{}", Uuid::new_v4()));
+        let (folder, remote) = (dir.join("app"), dir.join("remote.git"));
+        std::fs::create_dir_all(&folder).unwrap();
+        git(None, &["init", "-q", "--bare", "-b", "main", &remote.to_string_lossy()]).await.unwrap();
+        git(Some(&folder), &["init", "-q", "-b", "main"]).await.unwrap();
+        commit(&folder, "README.md", "hello\n").await;
+        git(Some(&folder), &["remote", "add", "origin", &remote.to_string_lossy()]).await.unwrap();
+        git(Some(&folder), &["push", "-q", "origin", "main"]).await.unwrap();
+        let pushed = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
+        commit(&folder, "release.txt", "android release\n").await;
+        (dir, folder, remote, pushed)
+    }
+
+    #[tokio::test]
+    async fn a_clone_of_a_linked_folder_pushes_to_its_remote_and_starts_from_it() {
+        let (dir, folder, remote, pushed) = linked_folder().await;
+        let root = dir.join("workspaces");
+        let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        // `origin` is the remote, `folder` the folder, and nothing is left as `upstream`.
+        assert_eq!(remote_url(&wt.path, "origin").await, remote.to_string_lossy());
+        assert_eq!(remote_url(&wt.path, FOLDER_REMOTE).await, folder.to_string_lossy());
+        assert!(remote_url(&wt.path, "upstream").await.is_empty());
+        // The branch starts from the remote's main: the person's unpushed release isn't in it.
+        assert_eq!(wt.base, pushed);
+        assert!(!wt.path.join("release.txt").exists());
+        // `git push origin <branch>` reaches the remote, even with main checked out in the folder.
+        commit(&wt.path, "feature.txt", "new\n").await;
+        git(Some(&wt.path), &["push", "-q", "origin", &wt.branch]).await.unwrap();
+        assert!(git(Some(&remote), &["rev-parse", "--verify", "--quiet", &wt.branch]).await.is_ok());
+        assert!(git(Some(&folder), &["rev-parse", "--verify", "--quiet", &wt.branch]).await.is_err(), "not pushed to the folder");
+        // Its Changes are its own work only.
+        let (stat, _) = diff(&wt.path, &wt.base).await.unwrap();
+        assert!(stat.contains("feature.txt") && !stat.contains("release.txt"), "{stat}");
+        // The agent is told so, and to stay on its own branch.
+        let g = guide(&ws, &wt.path, &wt.branch, true, false).await;
+        assert!(g.contains(&format!("`origin` is the project's remote ({})", remote.display())) && g.contains("`folder` is the project's folder"), "{g}");
+        assert!(g.contains("never push to it") && g.contains("`origin/main`") && g.contains(&format!("git push origin {}", wt.branch)) && !g.contains("upstream"), "{g}");
+        assert!(g.contains(&format!("Stay on `{}`", wt.branch)) && g.contains(&format!("`{}-<what>`", wt.branch)), "{g}");
+        // The Merge button still merges into the folder, on top of the person's release.
+        let (msg, _) = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        assert!(msg.contains("merge commit"), "{msg}");
+        let files = git(Some(&folder), &["ls-tree", "--name-only", "main"]).await.unwrap();
+        assert!(files.contains("feature.txt") && files.contains("release.txt"), "{files}");
+        // A chat that did nothing is cleaned up, though the folder's main is now ahead of where it started.
+        let idle = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        assert_eq!(idle.base, pushed);
+        assert!(clean_worktree(&root, &idle.path, "main").await.unwrap() && !idle.path.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_old_clone_of_a_folder_gets_the_remote_as_origin() {
+        let (dir, folder, remote, pushed) = linked_folder().await;
+        let root = dir.join("workspaces");
+        let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+        // A clone laid out as before: the folder as `origin`, its remote as `upstream`, a chat on the folder's main.
+        let repo = root.join("app-1234abcd/repo");
+        std::fs::create_dir_all(repo.parent().unwrap()).unwrap();
+        git(None, &["clone", "-q", "--", &folder.to_string_lossy(), &repo.to_string_lossy()]).await.unwrap();
+        git(Some(&repo), &["remote", "add", "upstream", &remote.to_string_lossy()]).await.unwrap();
+        git(Some(&repo), &["fetch", "-q", "upstream"]).await.unwrap();
+        let id = Uuid::new_v4();
+        let short = &id.simple().to_string()[..8];
+        let old = root.join("app-1234abcd/wt").join(short);
+        git(Some(&repo), &["worktree", "add", "-q", "-b", &format!("scraptron/dev/{short}"), &old.to_string_lossy(), "origin/main"]).await.unwrap();
+        git(Some(&old), &["push", "-q", "-u", "upstream", "HEAD"]).await.unwrap();
+        // Resumed: renamed in place, its branch tracking the new `origin`; nothing to do the second time.
+        settle_clone(&root, &ws, &old).await.unwrap();
+        assert_eq!(remote_url(&old, "origin").await, remote.to_string_lossy());
+        assert_eq!(remote_url(&old, FOLDER_REMOTE).await, folder.to_string_lossy());
+        assert!(remote_url(&old, "upstream").await.is_empty());
+        assert_eq!(git(Some(&old), &["rev-parse", "--abbrev-ref", "@{u}"]).await.unwrap(), format!("origin/scraptron/dev/{short}"));
+        assert!(git(Some(&repo), &["rev-parse", "--verify", "--quiet", "refs/remotes/folder/main"]).await.is_ok());
+        settle_clone(&root, &ws, &old).await.unwrap();
+        // Its worktree keeps working, and a new chat starts from the remote.
+        assert_eq!(current_branch(&old).await, format!("scraptron/dev/{short}"));
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        assert_eq!(wt.base, pushed);
+        // Removed by hand and made again: no branch of its own left (it was deleted), so from the remote's main.
+        git(Some(&repo), &["worktree", "remove", "--force", &wt.path.to_string_lossy()]).await.unwrap();
+        git(Some(&repo), &["branch", "-q", "-D", &wt.branch]).await.unwrap();
+        let wid = Uuid::parse_str(&format!("{}{}", wt.path.file_name().unwrap().to_string_lossy(), "000000000000000000000000")).unwrap();
+        restore_worktree(&root, &ws, &wt.path, wid).await.unwrap();
+        assert_eq!(git(Some(&wt.path), &["rev-parse", "HEAD"]).await.unwrap(), pushed);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_worktree_in_a_linked_folder_starts_from_its_remote() {
+        let (dir, folder, remote, _) = linked_folder().await;
+        let root = dir.join("workspaces");
+        // The remote moved on since the folder last fetched; the folder's main has the person's release.
+        let other = dir.join("other");
+        git(None, &["clone", "-q", "--", &remote.to_string_lossy(), &other.to_string_lossy()]).await.unwrap();
+        commit(&other, "teammate.txt", "theirs\n").await;
+        git(Some(&other), &["push", "-q", "origin", "main"]).await.unwrap();
+        let now = git(Some(&other), &["rev-parse", "HEAD"]).await.unwrap();
+        let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), worktrees_in_folder: true, ..Default::default() };
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        assert_eq!(wt.base, now);
+        assert!(wt.path.join("teammate.txt").exists() && !wt.path.join("release.txt").exists());
+        // The folder's checkout is left alone.
+        assert_eq!(git(Some(&folder), &["rev-parse", "--abbrev-ref", "HEAD"]).await.unwrap(), "main");
+        assert!(folder.join("release.txt").exists() && !folder.join("teammate.txt").exists());
+        // Without a remote, a folder's chat starts from its own main as before.
+        git(Some(&folder), &["remote", "remove", "origin"]).await.unwrap();
+        let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        assert_eq!(wt.base, git(Some(&folder), &["rev-parse", "main"]).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

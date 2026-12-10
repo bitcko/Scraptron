@@ -652,6 +652,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
         WorkerMsg::Transcribed { request_id, ok, text, error } => s.hub.deliver_speech(request_id, if ok { Ok(text) } else { Err(error) }),
         WorkerMsg::Commented { request_id, ok, error } => s.hub.deliver_comment(request_id, if ok { Ok(()) } else { Err(error) }),
         WorkerMsg::Issues { request_id, ok, repo, issues, error } => s.hub.deliver_issues(request_id, if ok { Ok((repo, issues)) } else { Err(error) }),
+        WorkerMsg::IssueCreated { request_id, ok, repo, number, url, error } => s.hub.deliver_new_issue(request_id, if ok { Ok((repo, number, url)) } else { Err(error) }),
         WorkerMsg::Linked { request_id, ok, url, error } => s.hub.deliver_link(request_id, if ok { Ok(url) } else { Err(error) }),
         WorkerMsg::Diff {
             request_id,

@@ -47,6 +47,8 @@ import type {
   ProjectFiles,
   IssueFilter,
   IssueList,
+  NewIssue,
+  OpenedIssue,
   Imported,
   Moved,
   TaskMove,
@@ -338,6 +340,23 @@ export class LocalProjectRepository implements ProjectRepository {
       .filter((x) => !f.label || x.labels.includes(f.label))
       .map((x) => ({ ...x, imported: taken.includes(`${repo}#${x.number}`) }))
     return ok({ repo, issues: list })
+  }
+  /** Like `gh issue create` on a worker of yours: the new issue joins `db.issues`, with the next number. */
+  createIssue = async (id: string, i: NewIssue): Promise<Result<OpenedIssue>> => {
+    const p = this.db.projects.find((x) => x.id === id)
+    if (!p) return notFound('Project')
+    if (p.workspace_kind !== 'git' || !p.repo_url) return invalid('Only a project with a GitHub repository has issues.')
+    const title = i.title.trim()
+    if (!title) return invalid('Give the issue a title.')
+    if ([...title].length > 256 || [...title].some((c) => c.charCodeAt(0) < 32)) return invalid('The title is one line of 256 characters at most.')
+    const labels = [...new Set(i.labels.map((l) => l.trim()).filter(Boolean))]
+    if (labels.length > 10) return invalid('Keep it to 10 labels at most.')
+    const repo = 'acme/' + p.name.toLowerCase().replace(/\s+/g, '-')
+    const number = Math.max(0, ...this.db.issues.map((x) => x.number)) + 1
+    const url = `https://github.com/${repo}/issues/${number}`
+    this.db.issues.push({ number, title, body: i.body, labels, state: 'open', url, milestone: '', assignees: [] })
+    this.db.log({ project_id: id, kind: 'issue.created', message: `Opened ${repo}#${number}: "${title}"` })
+    return ok({ repo, number, url, message: `Opened ${repo}#${number} on GitHub.` })
   }
   importIssues = async (id: string, i: { repo: string; mode: 'as_is' | 'refine'; issues: Issue[] }): Promise<Result<Imported>> => {
     if (!i.issues.length) return invalid('Import 1 to 50 issues at a time.')
@@ -1021,6 +1040,13 @@ export class LocalManagerRepository implements ManagerRepository {
       const now = this.db.now()
       this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'acceptEdits', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       c.result = `The agent ${a.name} was hired.`
+    }
+    // Like the server for an issue: opened on the project's repository with the CEO's own sign-in.
+    if (approve && c.kind === 'create_issue') {
+      const issue = (c.payload.issue ?? {}) as NewIssue
+      const opened = await new LocalProjectRepository(this.db).createIssue(String(c.payload.project_id ?? ''), { title: issue.title ?? '', body: issue.body ?? '', labels: issue.labels ?? [] })
+      if (!opened.ok) return opened
+      c.result = `Opened ${opened.value.repo}#${opened.value.number} on GitHub: ${opened.value.url}`
     }
     // Like the server for archiving: the project keeps its history and is marked archived.
     if (approve && c.kind === 'archive_project') {

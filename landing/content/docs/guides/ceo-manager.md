@@ -13,6 +13,7 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 - propose a plan of tasks, each with an agent, and an order ("review after the build");
 - ask an agent on a project how its work is going;
 - create a project from a folder or a git URL;
+- write a GitHub issue on a project's repository (it waits for your approval);
 - remember what you tell it about how you like to work;
 - ask you questions as a card when it needs a decision.
 
@@ -43,6 +44,12 @@ A plan waits under **Waiting for you**. Untick tasks you don't want, change who 
 - Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
 - When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.
 - A task that waits for others shows **Waits for …** and starts when they are finished.
+
+## GitHub issues
+
+Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits under **Waiting for you** with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
+
+You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub**. Labels must already exist in the repository.
 
 ## Reports
 

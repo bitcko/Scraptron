@@ -542,7 +542,7 @@ impl Sessions {
             return Err(String::new());
         }
         match tool {
-            Tool::Claude => self.run_claude(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
+            Tool::Claude => self.run_claude(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
             Tool::Codex => self.run_codex(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
             Tool::Gemini => self.run_gemini(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
         }
@@ -551,7 +551,7 @@ impl Sessions {
     /// Claude Code: one `claude -p` per process, resumed by the session's id; Scraptron's tools through
     /// `--mcp-config`.
     #[allow(clippy::too_many_arguments)]
-    async fn run_claude(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+    async fn run_claude(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, workspace: &WorkspaceSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
         let manager = agent.kind != "agent";
         // Resume when the conversation already exists (the worktree was made by an earlier turn).
         let mut resume = !new;
@@ -565,6 +565,7 @@ impl Sessions {
         } else {
             // Scraptron's chat tools (plan, ask), plus git and gh when the agent has git access. Nobody can
             // answer a permission prompt in a headless run, so these are allowed up front.
+            let mut hook = None;
             match write_agent_mcp(&self.root, id, &self.server, &agent.pm_token, &agent.mcp) {
                 Ok(cfg) => {
                     extra.extend(["--mcp-config".into(), cfg.to_string_lossy().into_owned()]);
@@ -579,12 +580,15 @@ impl Sessions {
                     if agent.git_access {
                         extra.extend(GIT_TOOLS.iter().map(|t| t.to_string()));
                         // And whatever other hooks make of a git command: Scraptron's own hook approves it.
-                        if let Some(settings) = std::env::current_exe().ok().and_then(|e| claude::git_hook_settings(&e)) {
-                            extra.extend(["--settings".into(), settings]);
-                        }
+                        hook = std::env::current_exe().ok().and_then(|e| claude::git_hook(&e));
                     }
                 }
                 Err(e) => tracing::warn!("chat tools not available for {id}: {e}"),
+            }
+            // Reading (never writing) the project's checkout and clone beside the worktree.
+            let (reads, sources) = if workspace.is_git() { git::readable(&self.root, workspace) } else { Default::default() };
+            if let Some(settings) = claude::settings(hook, &reads, &sources) {
+                extra.extend(["--settings".into(), settings]);
             }
         }
         loop {

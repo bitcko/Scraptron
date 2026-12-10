@@ -23,7 +23,7 @@ Put it on the project (**Projects → the project → Who works on this project*
 
 Open the agent and write what you want, for example: "Add a README section that explains how to run the tests."
 
-- The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched.
+- The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched. It may still read your checkout for context, but not its `.env` or key files.
 - Its steps and to-do list show as it works. Messages you send while it works wait and go together when its turn ends.
 - **Changes** shows the diff of its branch.
 - **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back). Every chat has them.

@@ -392,6 +392,29 @@ fn slug(s: &str) -> String {
     }
 }
 
+/// Folders an agent may read beside its worktree: the project's workspace (the clone it works from and the
+/// other chats' worktrees) and, when the repository is a folder on this machine, that folder (the second
+/// list), each also as the system spells it (`/tmp` is `/private/tmp` on macOS). Agents look there for
+/// context, and a headless run refuses reads outside its working folder.
+pub fn readable(root: &Path, ws: &WorkspaceSpec) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    fn both(p: PathBuf, out: &mut Vec<PathBuf>) {
+        let real = std::fs::canonicalize(&p).ok().filter(|r| r != &p);
+        out.push(p);
+        out.extend(real);
+    }
+    let mut reads = Vec::new();
+    if !ws.slug.is_empty() && !ws.slug.contains(['/', '\\']) && !ws.slug.contains("..") {
+        both(root.join(&ws.slug), &mut reads);
+    }
+    let mut sources = Vec::new();
+    let src = expand(ws.repo_url.trim());
+    if !is_url(&src) && Path::new(&src).is_absolute() && Path::new(&src).is_dir() {
+        both(PathBuf::from(&src), &mut sources);
+    }
+    reads.extend(sources.iter().cloned());
+    (reads, sources)
+}
+
 /// Clones the project once (or fetches), then adds a worktree on a new branch for this session.
 pub async fn create_worktree(
     root: &Path,
@@ -870,6 +893,30 @@ mod repo_tests {
         assert!(!valid_gh_name("a b"));
         assert!(!valid_gh_name("a/b"));
         assert!(!valid_gh_name(""));
+    }
+
+    #[test]
+    fn readable_folders_beside_the_worktree() {
+        let dir = std::env::temp_dir().join(format!("scraptron-readable-{}", Uuid::new_v4()));
+        let folder = dir.join("app");
+        std::fs::create_dir_all(&folder).unwrap();
+        let root = dir.join("workspaces");
+        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        // A folder on this machine: the workspace and the folder, the folder's secrets kept closed.
+        let ws = WorkspaceSpec { slug: "app-1".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+        let (reads, sources) = readable(&root, &ws);
+        assert!(reads.contains(&root.join("app-1")) && reads.contains(&folder), "{reads:?}");
+        assert!(sources.contains(&folder) && sources.contains(&real(&folder)), "{sources:?}");
+        assert!(!sources.contains(&root.join("app-1")));
+        // A remote repository: its workspace only.
+        let ws = WorkspaceSpec { slug: "app-2".into(), repo_url: "https://github.com/me/app.git".into(), ..Default::default() };
+        let (reads, sources) = readable(&root, &ws);
+        assert_eq!(reads, [root.join("app-2")]);
+        assert!(sources.is_empty());
+        // Nothing for a slug that would leave the workspaces, or a folder that isn't there.
+        let ws = WorkspaceSpec { slug: "../x".into(), repo_url: dir.join("gone").to_string_lossy().into(), ..Default::default() };
+        assert_eq!(readable(&root, &ws), (vec![], vec![]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A fake `gh` that notes the comment it was asked to make.

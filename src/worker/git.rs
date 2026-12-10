@@ -168,9 +168,46 @@ async fn github_repo_of(repo_url: &str) -> Result<String, String> {
     let remote = if is_url(&url) { url } else { git(Some(Path::new(&url)), &["remote", "get-url", "origin"]).await.unwrap_or_default() };
     let slug = github_slug(&remote);
     if slug.is_empty() {
-        return Err("This project's repository isn't on GitHub, so it has no issues to import.".into());
+        return Err("This project's repository isn't on GitHub, so it has no issues.".into());
     }
     Ok(slug)
+}
+
+/// A new issue's title, body and labels, as they may go onto gh's command line: a one-line title, a body
+/// GitHub takes, labels that are short single lines. Each goes as `--flag=value`, so a leading `-` is text.
+fn check_new_issue(title: &str, body: &str, labels: &[String]) -> Result<(), String> {
+    let title = title.trim();
+    if title.is_empty() || title.chars().count() > 256 || title.chars().any(char::is_control) {
+        return Err("An issue needs a one-line title of at most 256 characters.".into());
+    }
+    if body.chars().count() > 60_000 || body.contains('\0') {
+        return Err("The issue's text is too long for GitHub (60 000 characters at most).".into());
+    }
+    if labels.len() > 10 || labels.iter().any(|l| l.trim().is_empty() || l.chars().count() > 50 || l.chars().any(char::is_control) || l.contains(',')) {
+        return Err("Labels are at most 10 short names, without commas.".into());
+    }
+    Ok(())
+}
+
+/// Opens an issue on the repository with this machine's GitHub sign-in (`gh issue create`). Returns the
+/// repository (`owner/name`), the new issue's number and its address.
+pub async fn create_issue(repo_url: &str, title: &str, body: &str, labels: &[String]) -> Result<(String, u64, String), String> {
+    check_new_issue(title, body, labels)?;
+    let slug = github_repo_of(repo_url).await?;
+    let mut args = vec!["issue".to_string(), "create".into(), "--repo".into(), slug.clone(), format!("--title={}", title.trim()), format!("--body={body}")];
+    args.extend(labels.iter().map(|l| format!("--label={}", l.trim())));
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = gh(&refs, None, 60).await.map_err(|e| {
+        if e.contains("auth login") || e.contains("not logged") {
+            "The GitHub CLI isn't signed in on this machine. Run `gh auth login` there, then try again.".to_string()
+        } else {
+            format!("gh couldn't open the issue on {slug}: {e}")
+        }
+    })?;
+    // gh prints the new issue's address last, like https://github.com/me/app/issues/12.
+    let url = out.lines().rev().map(str::trim).find(|l| l.starts_with("https://")).unwrap_or_default().to_string();
+    let number = url.rsplit_once("/issues/").and_then(|(_, n)| n.parse::<u64>().ok()).ok_or_else(|| format!("GitHub opened the issue, but gh answered something unexpected: {out}"))?;
+    Ok((slug, number, url))
 }
 
 /// A filter value that goes onto gh's command line: short, one line, never an option.
@@ -1200,6 +1237,46 @@ mod repo_tests {
         for (repo, n) in [("-x/app", 1), ("me/app/x", 1), ("me", 1), ("me/app", 0)] {
             assert!(comment_issue(repo, n, "x").await.is_err(), "{repo}#{n}");
         }
+        unsafe { std::env::remove_var("SCRAPTRON_GH") };
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A fake `gh` that "opens" issue 7 and notes what it was asked.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn creates_an_issue_with_a_fake_gh() {
+        let _env = GH_ENV.lock().await;
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("scraptron-new-issue-{}", Uuid::new_v4()));
+        let work = dir.join("app");
+        std::fs::create_dir_all(&work).unwrap();
+        git(Some(&work), &["init", "-q", "-b", "main"]).await.unwrap();
+        let (fake, asked) = (dir.join("gh"), dir.join("asked"));
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\ncase \"$1 $2\" in\n  'issue create') printf '%s|' \"$@\" > {asked}; echo 'Creating issue in me/app' >&2; echo 'https://github.com/me/app/issues/7' ;;\n  *) exit 1 ;;\nesac\n",
+                asked = asked.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // SAFETY: the tests that set SCRAPTRON_GH hold GH_ENV.
+        unsafe { std::env::set_var("SCRAPTRON_GH", &fake) };
+        let folder = work.to_string_lossy().to_string();
+        // A folder without a GitHub origin can't have issues.
+        assert!(create_issue(&folder, "Sign up", "", &[]).await.unwrap_err().contains("isn't on GitHub"));
+        git(Some(&work), &["remote", "add", "origin", "git@github.com:me/app.git"]).await.unwrap();
+        let (repo, n, url) = create_issue(&folder, " --web ", "-- Steps; \"quoted\"\nline 2", &["bug".into(), "-x".into()]).await.unwrap();
+        assert_eq!((repo.as_str(), n, url.as_str()), ("me/app", 7, "https://github.com/me/app/issues/7"));
+        // Values that start with `-` go as text after `=`, never as options.
+        assert_eq!(std::fs::read_to_string(&asked).unwrap(), "issue|create|--repo|me/app|--title=--web|--body=-- Steps; \"quoted\"\nline 2|--label=bug|--label=-x|");
+        // Bad input never reaches gh.
+        let _ = std::fs::remove_file(&asked);
+        for (title, labels) in [("", vec![]), ("two\nlines", vec![]), ("ok", vec!["a,b".to_string()]), ("ok", vec![" ".to_string()])] {
+            assert!(create_issue("https://github.com/me/app", title, "", &labels).await.is_err(), "{title:?} {labels:?}");
+        }
+        assert!(!asked.exists());
         unsafe { std::env::remove_var("SCRAPTRON_GH") };
         std::fs::remove_dir_all(dir).unwrap();
     }

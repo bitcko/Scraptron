@@ -1,5 +1,6 @@
-import { ArrowLeft, Orbit, GitBranch, GitPullRequest, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowLeft, CircleDot, Orbit, GitBranch, GitPullRequest, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
 import { ImportIssuesDialog } from './import-issues'
+import { NewIssueDialog } from './new-issue'
 import { WorkspaceLine } from './workspace-line'
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -43,6 +44,7 @@ export function ProjectScreen() {
   const [task, setTask] = useState<Task | 'new' | null>(null)
   const [assigning, setAssigning] = useState(false)
   const [importing, setImporting] = useState(false)
+  const [writingIssue, setWritingIssue] = useState(false)
   const repoCheck = useRepoCheck()
   const [linking, setLinking] = useState(false)
   const repoKey = vm.project ? `${vm.project.repo_url}|${vm.project.default_branch}|${vm.project.preferred_worker_id ?? ''}` : ''
@@ -139,7 +141,12 @@ export function ProjectScreen() {
             <h2 className="flex-1 text-[16px] font-semibold">{t('Projects.tasksTitle')}</h2>
             {canEdit ? (
               <span className="flex flex-wrap gap-2">
-                {p.workspace_kind === 'git' && p.repo_url && <Button size="sm" onClick={() => setImporting(true)}><GitPullRequest size={15} /> {t('Import.button')}</Button>}
+                {p.workspace_kind === 'git' && p.repo_url && (
+                  <>
+                    <Button size="sm" onClick={() => setImporting(true)}><GitPullRequest size={15} /> {t('Import.button')}</Button>
+                    <Button size="sm" onClick={() => setWritingIssue(true)}><CircleDot size={15} /> {t('NewIssue.button')}</Button>
+                  </>
+                )}
                 <Button size="sm" onClick={() => setTask('new')}><Plus size={15} /> {t('Tasks.new')}</Button>
                 <Button size="sm" variant="primary" onClick={() => setAssigning(true)}>{t('Assign.button')}</Button>
               </span>
@@ -177,6 +184,7 @@ export function ProjectScreen() {
           )}
           {assigning && <AssignWizard projectId={p.id} onClose={() => setAssigning(false)} />}
           <ImportIssuesDialog project={p} open={importing} onClose={() => setImporting(false)} />
+          {writingIssue && <NewIssueDialog project={p} onClose={() => setWritingIssue(false)} />}
           <TaskFormDialog
             open={task !== null}
             onOpenChange={(o) => !o && setTask(null)}

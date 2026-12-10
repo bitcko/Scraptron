@@ -208,9 +208,16 @@ function hireDetails(c: ManagerChange) {
   return a
 }
 
+/** What a new GitHub issue would say: shown in full before it goes out under the CEO's name. */
+function issueDetails(c: ManagerChange) {
+  if (c.kind !== 'create_issue') return null
+  return (c.payload.issue ?? {}) as { title?: string; body?: string; labels?: string[] }
+}
+
 function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy: boolean; onDecide: (approve: boolean) => void }) {
   const t = useTranslations('Manager')
   const hire = hireDetails(change)
+  const issue = issueDetails(change)
   return (
     <Card className="border-amber-500/40 p-4">
       <div className="flex items-start gap-2">
@@ -230,6 +237,13 @@ function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy
       {change.kind === 'create_mcp_server' && <p className="mt-2 text-[12.5px] text-muted">{t('mcpServerNote')}</p>}
       {change.kind === 'archive_project' && <p className="mt-2 text-[12.5px] text-muted">{t('archiveNote')}</p>}
       {change.kind === 'update_project' && <p className="mt-2 text-[12.5px] text-muted">{t('repoNote')}</p>}
+      {issue && (
+        <div className="mt-2 flex flex-col gap-1.5 text-[12.5px]">
+          {issue.labels && issue.labels.length > 0 && <p><span className="font-medium">{t('issueLabels')}: </span><span className="text-muted">{issue.labels.join(', ')}</span></p>}
+          {issue.body && <p aria-label={t('issueBody')} className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 px-3 py-2 text-muted">{issue.body}</p>}
+          <p className="text-muted">{t('issueNote')}</p>
+        </div>
+      )}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={() => onDecide(false)}><X size={15} /> {t('rejectChange')}</Button>
         <Button variant="primary" disabled={busy} onClick={() => onDecide(true)}><Check size={15} /> {t('approveChange')}</Button>

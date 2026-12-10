@@ -345,6 +345,17 @@ pub enum ServerMsg {
         number: u64,
         body: String,
     },
+    /// Open a GitHub issue with `gh` on this worker (its own sign-in), on the project's repository.
+    CreateIssue {
+        request_id: Uuid,
+        /// The project's repository: a GitHub URL, or a local folder whose `origin` is on GitHub.
+        repo_url: String,
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        labels: Vec<String>,
+    },
     /// Turn a person's recording (a WAV file, base64) into text with this machine's speech-to-text.
     Transcribe {
         request_id: Uuid,
@@ -620,6 +631,19 @@ pub enum WorkerMsg {
     Commented {
         request_id: Uuid,
         ok: bool,
+        #[serde(default)]
+        error: String,
+    },
+    /// Answer to `CreateIssue`: the repository (`owner/name`), the new issue's number and address, or why not.
+    IssueCreated {
+        request_id: Uuid,
+        ok: bool,
+        #[serde(default)]
+        repo: String,
+        #[serde(default)]
+        number: u64,
+        #[serde(default)]
+        url: String,
         #[serde(default)]
         error: String,
     },

@@ -92,8 +92,9 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 1. **CEO Manager:** ask for a plan on the project. It proposes; approve one task, change another, reject one. Approved tasks start (or queue).
 2. Manager settings: tool, model, extra instructions; save.
 3. Import GitHub issues from `bitcko/scraptron-e2e-demo` (**Issues** on the project): as tasks, and to the Product Owner.
-4. **Product Owner** in the project's chat: proposes stories; approve them: they go to the backlog.
-5. **Scrum Master:** propose a sprint, start it, add a stand-up schedule; close the sprint: the retro starts; save its outcome.
+4. **Write an issue** on the project's page: title, body, a label; it opens on `bitcko/scraptron-e2e-demo`. Then ask the CEO Manager to write one: it uses its `create_issue` tool and replies with the link.
+5. **Product Owner** in the project's chat: proposes stories; approve them: they go to the backlog.
+6. **Scrum Master:** propose a sprint, start it, add a stand-up schedule; close the sprint: the retro starts; save its outcome.
 
 ## 10. Office, dashboard, usage, notes, files, notifications
 

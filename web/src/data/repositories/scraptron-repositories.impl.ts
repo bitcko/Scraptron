@@ -48,6 +48,7 @@ import {
   TaskSchema,
   ReviewedSchema,
   IssueListSchema,
+  OpenedIssueSchema,
   RetroSchema,
   SprintSchema,
   ScheduleSchema,
@@ -56,6 +57,7 @@ import {
   ImportedSchema,
   type Issue,
   type IssueFilter,
+  type NewIssue,
   MovedSchema,
   type TaskMove,
   TeamSchema,
@@ -100,6 +102,7 @@ export class ProjectRepositoryImpl implements ProjectRepository {
   issues = async (id: string, f: IssueFilter) => parseWith(await this.s.issues(id, { ...f }), IssueListSchema)
   importIssues = async (id: string, i: { repo: string; mode: 'as_is' | 'refine'; issues: Issue[] }) =>
     parseWith(await this.s.importIssues(id, { ...i, issues: i.issues.map(({ imported: _, ...x }) => x) }), ImportedSchema)
+  createIssue = async (id: string, i: NewIssue) => parseWith(await this.s.createIssue(id, i), OpenedIssueSchema)
 }
 
 export class TeamRepositoryImpl implements TeamRepository {

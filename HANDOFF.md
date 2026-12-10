@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): question cards for every assistant, copy on replies
+
+Branch `feat/agent-questions-copy`.
+- **Why:** the owner: in every chat (CEO Manager, Product Owner, Scrum Master) the assistant should be able to ask questions with checkboxes, radio buttons or a custom answer, and each reply should have a copy-to-clipboard button. Agents already had `ask_user`; the three assistants didn't.
+- **Tools** (`src/mcp.rs`): `ask_user_tool()` (one definition, description now names radio / multiSelect / own words), `with_ask_user` adds it to the manager, PO and SM lists, `ask_user_call` answers it offline in `answer` (before attachments). No server route: the worker already maps `mcp__scraptron__ask_user` (Claude, Gemini via `tool_name`) and `scraptron/ask_user` (Codex) to `SessionEvent::Question`, for any chat kind; manager-kind Claude chats allow all of `mcp__scraptron`.
+- **Instructions** (`MANAGER_INSTRUCTIONS`, `PO_INSTRUCTIONS`, `SM_INSTRUCTIONS`): an `ask_user` line in the tool list; the manager asks for an unclear project with it, the PO asks its up-to-3 questions with it, the SM asks for choices with it. Rewritten at server start.
+- **Web** (`features/chat/components/rich-messages.tsx`, `chat-panel.tsx`): `CopyButton` under every assistant reply (copies the Markdown; "Copied" for 1.4 s). `QuestionCard` gets `answered` (a later message of yours exists), so an answered card stays locked after a reload; for a one-choice question your own words clear the picked radio and the other way round.
+- **Tests:** `cargo test --lib tool_lists` (every assistant has `ask_user` once; `assistants_ask_questions_offline` calls it in manager, PO and SM mode with no server); `plain_words` checks the `- ask_user:` line; web `people.test.tsx` "Rich chat" (checkboxes + own words + radio replaced by own words; answered card locked; copy).
+- **Checked:** cargo build, clippy, cargo test, tsc, lint, vitest, vite build, landing typecheck/test/build.
+- **Not checked:** a live assistant calling `ask_user` on each tool (needs a real run: `live-check`).
+
 ## Latest (2026-12-10): CEO page plans and chat size, plain-spoken assistants, starter library
 
 Branch `feat/ceo-page-ux-plain-agents-library`.

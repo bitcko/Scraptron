@@ -9,7 +9,7 @@ import { SecurityScreen } from '@/features/people/security-screen'
 import { TeamsScreen } from '@/features/teams/components/teams-screen'
 import { usableWorkers, workerTools } from '@/domain/services'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
-import { AgentMessageCard, QuestionCard, TodosCard, ToolStep } from '@/features/chat/components/rich-messages'
+import { AgentMessageCard, CopyButton, QuestionCard, TodosCard, ToolStep } from '@/features/chat/components/rich-messages'
 import { AgentTasks } from '@/features/office/components/agent-tasks'
 import { Markdown } from '@/ui/markdown'
 import { ProjectScreen } from '@/features/projects/components/project-screen'
@@ -377,6 +377,47 @@ describe('Rich chat', () => {
     await user.click(screen.getByRole('checkbox', { name: 'Settings page' }))
     await user.click(screen.getByRole('button', { name: /Send my choices/ }))
     expect(sent[1]).toBe('My answer:\n- [x] Settings page\n- [ ] Login screen')
+  })
+
+  it('asks with checkboxes, radios and your own words, and locks a card already answered', async () => {
+    const user = userEvent.setup()
+    const sent: string[] = []
+    renderApp(
+      <QuestionCard
+        disabled={false}
+        onAnswer={(r) => sent.push(r)}
+        data={[
+          { question: 'Which platforms?', multiSelect: true, options: [{ label: 'Web' }, { label: 'iOS' }, { label: 'Android' }] },
+          { question: 'When?', options: [{ label: 'This sprint' }, { label: 'Next sprint' }] },
+        ]}
+      />,
+    )
+    await user.click(screen.getByRole('checkbox', { name: 'Web' }))
+    await user.click(screen.getByRole('checkbox', { name: 'Android' }))
+    const own = screen.getAllByRole('textbox', { name: 'Or write your own answer' })
+    await user.type(own[0]!, 'Desktop')
+    await user.click(screen.getByRole('radio', { name: 'This sprint' }))
+    // A single choice: your own words replace the option you picked.
+    await user.type(own[1]!, 'In January')
+    expect(screen.getByRole('radio', { name: 'This sprint' })).not.toBeChecked()
+    await user.click(screen.getByRole('button', { name: /Send answers/ }))
+    expect(sent[0]).toBe('Which platforms?\n→ Web, Android, Desktop\n\nWhen?\n→ In January')
+    expect(screen.getByText('Answer sent.')).toBeInTheDocument()
+  })
+
+  it('shows an answered question as sent, and copies an answer', async () => {
+    const user = userEvent.setup()
+    renderApp(
+      <div>
+        <QuestionCard disabled={false} answered onAnswer={() => {}} data={[{ question: 'Which database?', options: [{ label: 'Postgres' }] }]} />
+        <CopyButton text={'## Done\n- tests pass'} />
+      </div>,
+    )
+    expect(screen.getByRole('radio', { name: 'Postgres' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /Send answers/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Copy answer' }))
+    expect(await navigator.clipboard.readText()).toBe('## Done\n- tests pass')
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument()
   })
 
   it('renders tables, code with copy, links, and asks before loading web images', async () => {

@@ -1,6 +1,7 @@
 // Pure domain rules (no React, no I/O): board grouping, form checks, display helpers.
 import { PROVIDERS, TOOL_INFO, type Provider } from '../models'
 import type { Agent, LiveEvent, LocalServer, Worker, Priority, Project, Session, SessionDetail, Task, TaskStatus, Team } from '../models'
+import { matchesSearch } from './search'
 
 // ----- tasks -----
 
@@ -276,6 +277,17 @@ export function planOutcome(p: { status: string; tasks: readonly { status: strin
     : waiting ? 'startedWaiting'
     : 'started'
   return { key, started, waiting, after } as const
+}
+
+/** Whether a plan fits what was typed in the CEO page's search: its summary, request, project, who asked, and its
+ *  tasks (title, brief, agent). */
+export function planMatches(query: string, p: { summary: string; request: string; project_name: string; user_name?: string | null; tasks: readonly { title: string; description: string; assignee_name: string | null }[] }): boolean {
+  return matchesSearch(query, p.summary, p.request, p.project_name, p.user_name, ...p.tasks.flatMap((t) => [t.title, t.description, t.assignee_name]))
+}
+
+/** How far a plan got: its finished tasks out of all of them. */
+export function planProgress(p: { tasks: readonly { status: string }[] }): { done: number; total: number } {
+  return { done: p.tasks.filter((t) => t.status === 'done').length, total: p.tasks.length }
 }
 
 export type WorkerTool = Provider | 'git'

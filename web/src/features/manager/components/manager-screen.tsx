@@ -1,10 +1,10 @@
-import { Building2, Check, ClipboardList, Crown, Settings2, X } from 'lucide-react'
-import { useState } from 'react'
+import { Building2, Check, ChevronRight, ClipboardList, Crown, Settings2, X } from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { quoted } from '@/domain/services'
 import type { Agent, ManagerChange, Plan } from '@/domain/models'
-import { displayName } from '@/domain/services'
+import { displayName, planProgress } from '@/domain/services'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
@@ -13,14 +13,20 @@ import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { Badge, Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
-import { Card, Combobox, Empty, PageHeader } from '@/ui/molecules'
+import { Card, Combobox, Empty, PageHeader, SearchInput } from '@/ui/molecules'
 import { useManagerViewModel } from '../use-manager-view-model'
 import { ManagerSettingsDialog } from './manager-settings'
+
+/** Earlier plans shown at first, and how many more each "Show more" adds. */
+const PAGE = 8
 
 export function ManagerScreen() {
   const t = useTranslations('Manager')
   const vm = useManagerViewModel()
   const [settings, setSettings] = useState(false)
+  const [shown, setShown] = useState(PAGE)
+  const waiting = vm.pending.length + vm.pendingChanges.length
+  const searching = vm.query.trim() !== ''
   return (
     <>
       <PageHeader
@@ -30,8 +36,9 @@ export function ManagerScreen() {
       />
       <ManagerSettingsDialog open={settings} onOpenChange={setSettings} />
       <QueryState skeleton="chat" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_440px]">
-          <Card className="flex h-[calc(100dvh-190px)] min-h-[420px] flex-col overflow-hidden max-sm:h-[calc(100dvh-130px)]">
+        <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+          {/* The chat takes the room; minimized, its card folds down to the chat's top bar. */}
+          <Card className="flex h-[calc(100dvh-190px)] min-h-[420px] flex-col overflow-hidden max-sm:h-[calc(100dvh-130px)] has-[[data-chat-size=min]]:h-auto has-[[data-chat-size=min]]:min-h-0 has-[[data-chat-size=min]]:self-start">
             {vm.agent && (
               <>
                 <div className="flex items-center gap-3 border-b border-line px-4 py-3">
@@ -45,17 +52,32 @@ export function ManagerScreen() {
               </>
             )}
           </Card>
-          <section aria-label={t('plans')} className="flex flex-col gap-4">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ClipboardList size={17} /> {t('waiting')} <Badge tone={vm.pending.length + vm.pendingChanges.length ? 'amber' : 'slate'}>{vm.pending.length + vm.pendingChanges.length}</Badge></h2>
-            {vm.pendingChanges.map((c) => <PendingChange key={c.id} change={c} busy={vm.decideChange.isRunning} onDecide={(approve) => vm.decideChange.execute(c.id, approve)} />)}
-            {vm.pending.length === 0 && vm.pendingChanges.length === 0 && (
-              <Card><Empty title={t('noPlans')}>{t('noPlansBody')}</Empty></Card>
-            )}
-            {vm.pending.map((p) => <PendingPlan key={p.id} plan={p} agents={vm.agents} busy={vm.decide.isRunning} onDecide={(d) => vm.decide.execute(p.id, d)} />)}
-            {vm.others.length > 0 && <h2 className="mt-2 text-[15px] font-semibold">{t('history')}</h2>}
-            {vm.others.map((p) => <PlanSummary key={p.id} plan={p} />)}
-            {vm.decidedChanges.length > 0 && <h2 className="mt-2 text-[15px] font-semibold">{t('changesHistory')}</h2>}
-            {vm.decidedChanges.map((c) => <ChangeSummary key={c.id} change={c} />)}
+          {/* Plans scroll on their own next to the chat, so a long list never pushes the chat away. */}
+          <section aria-label={t('plans')} className="flex min-h-0 flex-col gap-3 xl:h-[calc(100dvh-190px)] xl:min-h-[420px]">
+            <div className="flex flex-col gap-2">
+              <h2 className="flex items-center gap-2 text-[15px] font-semibold"><ClipboardList size={17} aria-hidden /> {t('plans')}</h2>
+              {vm.anything && <SearchInput value={vm.query} onChange={vm.setQuery} label={t('searchPlans')} placeholder={t('searchPlaceholder')} />}
+            </div>
+            <div className="flex min-h-0 flex-col gap-3 xl:-mr-2 xl:overflow-y-auto xl:pr-2 xl:pb-2">
+              <Group title={t('waiting')} count={waiting} tone={waiting ? 'amber' : 'slate'}>
+                {vm.pendingChanges.map((c) => <PendingChange key={c.id} change={c} busy={vm.decideChange.isRunning} onDecide={(approve) => vm.decideChange.execute(c.id, approve)} />)}
+                {waiting === 0 && (searching ? <p className="px-1 text-[13px] text-muted">{t('noMatches', { query: vm.query })}</p> : <Card><Empty title={t('noPlans')}>{t('noPlansBody')}</Empty></Card>)}
+                {vm.pending.map((p, i) => <PendingPlan key={p.id} plan={p} agents={vm.agents} busy={vm.decide.isRunning} defaultOpen={i === 0} searching={searching} onDecide={(d) => vm.decide.execute(p.id, d)} />)}
+              </Group>
+              {vm.others.length > 0 && (
+                <Group title={t('history')} count={vm.others.length}>
+                  {vm.others.slice(0, shown).map((p) => <PlanSummary key={p.id} plan={p} searching={searching} />)}
+                  {vm.others.length > shown && (
+                    <Button size="sm" variant="ghost" className="self-center" onClick={() => setShown((n) => n + PAGE)}>{t('showMore', { n: Math.min(PAGE, vm.others.length - shown) })}</Button>
+                  )}
+                </Group>
+              )}
+              {vm.decidedChanges.length > 0 && (
+                <Group title={t('changesHistory')} count={vm.decidedChanges.length}>
+                  {vm.decidedChanges.map((c) => <ChangeSummary key={c.id} change={c} />)}
+                </Group>
+              )}
+            </div>
           </section>
         </div>
       </QueryState>
@@ -63,13 +85,46 @@ export function ManagerScreen() {
   )
 }
 
-function PendingPlan({ plan, agents, busy, onDecide }: { plan: Plan; agents: readonly Agent[]; busy: boolean; onDecide: (d: { task_id: string; approve: boolean; assignee_id?: string }[]) => void }) {
+/** A part of the plans list that folds away: waiting plans, earlier plans, earlier changes. */
+function Group({ title, count, tone = 'slate', children }: { title: string; count: number; tone?: 'amber' | 'slate'; children: ReactNode }) {
+  const [open, setOpen] = useState(true)
+  const id = useId()
+  return (
+    <div className="flex flex-col gap-3">
+      <h3 className="text-[14px] font-semibold">
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex w-full cursor-pointer items-center gap-2 rounded-md py-0.5 text-left hover:text-accent">
+          <ChevronRight size={15} aria-hidden className={cn('shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+          <span>{title}</span> <Badge tone={tone}>{count}</Badge>
+        </button>
+      </h3>
+      {open && <div id={id} className="flex flex-col gap-3">{children}</div>}
+    </div>
+  )
+}
+
+/** A plan's title that opens and closes its task list. */
+function PlanToggle({ open, onToggle, controls, children }: { open: boolean; onToggle: () => void; controls: string; children: ReactNode }) {
+  return (
+    <h4 className="font-semibold">
+      <button type="button" aria-expanded={open} aria-controls={controls} onClick={onToggle} className="flex w-full cursor-pointer items-start gap-1.5 text-left hover:text-accent">
+        <ChevronRight size={15} aria-hidden className={cn('mt-[3px] shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
+        <span className="min-w-0">{children}</span>
+      </button>
+    </h4>
+  )
+}
+
+function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDecide }: { plan: Plan; agents: readonly Agent[]; busy: boolean; defaultOpen: boolean; searching: boolean; onDecide: (d: { task_id: string; approve: boolean; assignee_id?: string }[]) => void }) {
   const t = useTranslations('Manager')
   const [approve, setApprove] = useState<Record<string, boolean>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, true])))
   const [assignee, setAssignee] = useState<Record<string, string>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, x.assignee_id ?? ''])))
   const chosen = plan.tasks.filter((x) => approve[x.id])
   const missing = chosen.some((x) => !assignee[x.id])
   const canDecide = plan.can_decide !== false
+  // Until you open or close it yourself: the first plan is open, and a search opens what it found.
+  const [opened, setOpened] = useState<boolean | null>(null)
+  const open = opened ?? (defaultOpen || searching)
+  const list = useId()
   const submit = (all: boolean) =>
     onDecide(plan.tasks.map((x) => ({ task_id: x.id, approve: all && !!approve[x.id], assignee_id: assignee[x.id] || undefined })))
   return (
@@ -77,12 +132,14 @@ function PendingPlan({ plan, agents, busy, onDecide }: { plan: Plan; agents: rea
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-medium text-muted">{plan.project_name}{plan.user_name ? ` · ${t('askedBy', { name: plan.user_name })}` : ''} · {timeAgo(plan.created_at)}</p>
-          <h3 className="font-semibold">{plan.summary}</h3>
-          {plan.request && <p className="mt-0.5 text-[12.5px] text-muted">“{plan.request}”</p>}
+          <PlanToggle open={open} onToggle={() => setOpened(!open)} controls={list}>{plan.summary}</PlanToggle>
+          {plan.request && <p className={cn('mt-0.5 text-[12.5px] text-muted', !open && 'line-clamp-2')}>“{plan.request}”</p>}
+          {!open && <p className="mt-1 text-[12px] text-muted">{t('chosen', { chosen: chosen.length, n: plan.tasks.length })}</p>}
         </div>
         <Badge tone="amber">{t('needsApproval')}</Badge>
       </div>
-      <ul className="mt-3 flex flex-col gap-2">
+      {open && (
+      <ul id={list} className="mt-3 flex flex-col gap-2">
         {plan.tasks.map((x) => (
           <li key={x.id} className={cn('rounded-lg border border-line p-2.5', !approve[x.id] && 'border-dashed bg-surface-2')}>
             <label className="flex cursor-pointer items-start gap-2">
@@ -97,6 +154,7 @@ function PendingPlan({ plan, agents, busy, onDecide }: { plan: Plan; agents: rea
           </li>
         ))}
       </ul>
+      )}
       {missing && <p className="mt-2 text-[12px] text-danger">{t('missingAgent')}</p>}
       <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
         {!canDecide && <p className="mr-auto text-[12px] text-muted">{t('managersOnly')}</p>}
@@ -109,12 +167,24 @@ function PendingPlan({ plan, agents, busy, onDecide }: { plan: Plan; agents: rea
   )
 }
 
-function PlanSummary({ plan }: { plan: Plan }) {
+function PlanSummary({ plan, searching }: { plan: Plan; searching: boolean }) {
   const t = useTranslations('Manager')
+  const [opened, setOpened] = useState<boolean | null>(null)
+  const open = opened ?? searching
+  const list = useId()
+  const { done, total } = planProgress(plan)
   return (
     <Card className="p-4">
       <p className="text-[12px] font-medium text-muted">{plan.project_name} · {timeAgo(plan.created_at)} · {t(`status.${plan.status}`)}</p>
-      <h3 className="font-semibold">{plan.summary}</h3>
+      <PlanToggle open={open} onToggle={() => setOpened(!open)} controls={list}>{plan.summary}</PlanToggle>
+      {!open && total > 0 && (
+        <div className="mt-2 flex items-center gap-2 text-[12px] text-muted">
+          <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2" aria-hidden><span className="block h-full rounded-full bg-ok" style={{ width: `${(done / total) * 100}%` }} /></span>
+          <span>{t('progress', { done, n: total })}</span>
+        </div>
+      )}
+      {open && (
+      <div id={list}>
       <ul className="mt-2 divide-y divide-line">
         {plan.tasks.map((x) => (
           <li key={x.id} className="flex items-center gap-2 py-1.5 text-[13px]">
@@ -125,6 +195,8 @@ function PlanSummary({ plan }: { plan: Plan }) {
         ))}
       </ul>
       <Link to={routes.projectOffice(plan.project_id)} className="mt-2 inline-block text-[12.5px] text-accent hover:underline">{t('watch')}</Link>
+      </div>
+      )}
     </Card>
   )
 }
@@ -144,7 +216,7 @@ function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-[12px] font-medium text-muted"><Building2 size={13} /> {t('changeKind')} · {timeAgo(change.created_at)}</p>
-          <h3 className="font-semibold">{change.summary}</h3>
+          <h4 className="font-semibold">{change.summary}</h4>
         </div>
         <Badge tone="amber">{t('needsApproval')}</Badge>
       </div>
@@ -171,7 +243,7 @@ function ChangeSummary({ change }: { change: ManagerChange }) {
   return (
     <Card className="p-4">
       <p className="text-[12px] font-medium text-muted">{t('changeKind')} · {timeAgo(change.decided_at ?? change.created_at)} · {t(`status.${change.status}`)}</p>
-      <h3 className="font-semibold">{change.summary}</h3>
+      <h4 className="font-semibold">{change.summary}</h4>
       {change.result && <p className="mt-1 line-clamp-3 text-[12.5px] text-muted">{change.result}</p>}
     </Card>
   )

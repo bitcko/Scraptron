@@ -1,4 +1,4 @@
-import { ArrowDown, Clock, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, KeyRound, Mic, Paperclip, Plus, Send, Server, Square, Undo2, Volume2, VolumeX, X, ListChecks } from 'lucide-react'
+import { ArrowDown, ChevronDown, ChevronUp, Clock, ExternalLink, FileDiff, GitBranch, GitCommitHorizontal, GitMerge, GitPullRequest, KeyRound, Maximize2, Mic, Minimize2, Paperclip, Plus, Send, Server, Square, Undo2, Volume2, VolumeX, X, ListChecks } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { useTranslations } from 'use-intl'
@@ -27,6 +27,9 @@ import { useVoice } from '../voice/use-voice'
 type Side = 'me' | 'agent' | 'other'
 const sideOf = (m: SessionMessage): Side => (m.role === 'user' ? 'me' : m.role === 'agent' || m.role === 'meta' ? 'other' : 'agent')
 
+/** How big the chat window is: as its page lays it out, folded down to its top bar, or over the whole screen. */
+type ChatSize = 'normal' | 'min' | 'max'
+
 const STATUS_DOT: Record<string, string> = { starting: 'bg-warn', running: 'bg-ok scraptron-live', idle: 'bg-ok', stopped: 'bg-muted', failed: 'bg-danger' }
 
 /** Chat with one agent: messages stream in live; each new chat is a Claude Code session in its own worktree. */
@@ -37,6 +40,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
   const [text, setText] = useState('')
   const [diffOpen, setDiffOpen] = useState(false)
   const [atBottom, setAtBottom] = useState(true)
+  const [size, setSize] = useState<ChatSize>('normal')
   const scroller = useRef<HTMLDivElement>(null)
   const box = useRef<HTMLTextAreaElement>(null)
   const s = vm.session
@@ -84,6 +88,18 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
     if (atBottom) toBottom()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [s?.messages.length, s?.live, vm.working])
+  // Full screen: the page behind it doesn't scroll.
+  useEffect(() => {
+    if (size !== 'max') return
+    const before = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { document.body.style.overflow = before }
+  }, [size])
+  // Folding the chat away or making it bigger keeps you at the newest message.
+  const resize = (next: ChatSize) => {
+    setSize(next)
+    if (next !== 'min') requestAnimationFrame(() => { setAtBottom(true); toBottom(); focusBox() })
+  }
   // The message box grows with what you type, up to a limit.
   useLayoutEffect(() => {
     const el = box.current
@@ -162,8 +178,32 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
   const agentHeaderForLive = (s?.live || vm.working) && lastSide !== 'agent'
 
   return (
-    <div className={cn('flex min-h-0 flex-col', className)}>
+    <div
+      data-chat-size={size}
+      role={size === 'max' ? 'dialog' : undefined}
+      aria-modal={size === 'max' ? true : undefined}
+      aria-label={size === 'max' ? t('Chat.log', { name }) : undefined}
+      onKeyDown={(e) => {
+        // Escape leaves full screen, unless it closed a list or a dialog opened from the chat (those sit elsewhere in the page).
+        if (e.key === 'Escape' && size === 'max' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) {
+          e.preventDefault()
+          resize('normal')
+        }
+      }}
+      className={cn(
+        'flex min-h-0 flex-col',
+        className,
+        size === 'min' && 'h-auto! max-h-none! min-h-0! flex-none!',
+        size === 'max' && 'fixed! inset-0 z-40 h-dvh! max-h-none! min-h-0! w-auto! border-0! bg-surface shadow-2xl',
+      )}
+    >
       <div className="flex items-center gap-2 border-b border-line px-3 py-2">
+        {size === 'max' && (
+          <span className="flex min-w-0 shrink items-center gap-2 pr-1">
+            <AgentAvatar agent={agent} size={26} />
+            <span className="truncate text-[14px] font-semibold max-sm:hidden">{name}</span>
+          </span>
+        )}
         {vm.setProjectId && (
           <Combobox aria-label={t('Chat.project')} size="sm" className="w-36 shrink-0" value={vm.projectId ?? ''} onChange={(v) => vm.setProjectId!(v)} options={projectOptions(vm.projects)} />
         )}
@@ -176,8 +216,28 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
           searchable={vm.sessions.length > 5}
           options={[{ value: '', label: t('Chat.newChat') }, ...vm.sessions.map((x) => ({ value: x.id, label: x.title || t('Chat.untitled'), hint: timeAgo(x.updated_at) }))]}
         />
-        <Button size="icon" variant="ghost" onClick={() => { vm.newChat(); focusBox() }} title={t('Chat.newChat')} aria-label={t('Chat.newChat')}><Plus size={16} /></Button>
+        <Button size="icon" variant="ghost" onClick={() => { vm.newChat(); if (size === 'min') resize('normal'); else focusBox() }} title={t('Chat.newChat')} aria-label={t('Chat.newChat')}><Plus size={16} /></Button>
+        <span className="flex shrink-0 items-center" role="group" aria-label={t('Chat.window')}>
+          {size === 'min' ? (
+            <Button size="icon" variant="ghost" onClick={() => resize('normal')} title={t('Chat.restore')} aria-label={t('Chat.restore')}><ChevronDown size={16} /></Button>
+          ) : (
+            <Button size="icon" variant="ghost" onClick={() => resize('min')} title={t('Chat.minimize')} aria-label={t('Chat.minimize')}><ChevronUp size={16} /></Button>
+          )}
+          {size === 'max' ? (
+            <Button size="icon" variant="ghost" onClick={() => resize('normal')} title={t('Chat.exitFullScreen')} aria-label={t('Chat.exitFullScreen')}><Minimize2 size={15} /></Button>
+          ) : (
+            <Button size="icon" variant="ghost" onClick={() => resize('max')} title={t('Chat.fullScreen')} aria-label={t('Chat.fullScreen')}><Maximize2 size={15} /></Button>
+          )}
+        </span>
       </div>
+
+      {size === 'min' ? (
+        <button type="button" onClick={() => resize('normal')} className="flex cursor-pointer items-center gap-2 px-3 py-2 text-left text-[12.5px] text-muted hover:bg-surface-2 hover:text-fg">
+          {s && <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', STATUS_DOT[s.status] ?? 'bg-muted')} />}
+          <span className="min-w-0 flex-1 truncate">{vm.working ? t('Chat.minimizedWorking', { name }) : s?.title ? t('Chat.minimizedChat', { title: s.title }) : t('Chat.minimizedHint')}</span>
+        </button>
+      ) : (
+      <>
 
       {s && (
         <div className="flex min-w-0 items-center gap-x-3 overflow-hidden border-b border-line bg-surface-2/50 px-3 py-1 text-[12px] text-muted">
@@ -435,6 +495,8 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
           </div>
         </div>
       </form>
+      )}
+      </>
       )}
 
       <Dialog open={diffOpen} onOpenChange={setDiffOpen} title={t('Chat.changesTitle', { name })} description={git ? s?.branch : t('Chat.sinceLastTurn')} closeLabel={t('Common.close')} wide>

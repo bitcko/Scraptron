@@ -1,5 +1,17 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): CEO page plans and chat size, plain-spoken assistants, starter library
+
+Branch `feat/ceo-page-ux-plain-agents-library`.
+- **Why:** the owner: on the CEO page the plans list is very long and the chat small; chats need minimize and full screen; plans should fold and be searchable; the CEO Manager, Product Owner and Scrum Master should talk in simple words for beginner developers; and the Tools page should offer more well-known skills and MCP servers.
+- **Chat window** (`features/chat/components/chat-panel.tsx`): `size` normal / min / max. Min keeps only the top bar and a line to bring it back; max is `fixed inset-0` over the page (a `dialog`, page scroll locked, Esc leaves it when the key came from inside the chat, so Esc in a list or the Changes dialog doesn't). The panel stays mounted, so the draft and scroll survive. `data-chat-size` lets a host react: the CEO page's card folds with it (`has-[[data-chat-size=min]]`).
+- **CEO page** (`features/manager/components/manager-screen.tsx`, `use-manager-view-model.ts`): plans column 400px, its own scroll on xl; `SearchInput` over plans and changes (`planMatches` in `domain/services`); `Group`s that fold; `PendingPlan` (first open, others show "n of m tasks picked") and `PlanSummary` (progress bar, `planProgress`) open on their title; a search opens what it finds; earlier plans 8 at a time.
+- **Plain words** (`routes/mod.rs` `plain_words!`, used with `concat!` in `MANAGER_INSTRUCTIONS`, `PO_INSTRUCTIONS`, `SM_INSTRUCTIONS`): how to talk to people; agents' briefs stay technical. Built-in instructions are rewritten at server start, so a restart brings it to existing assistants (running processes keep the old text until their next chat).
+- **Starter library** (`features/tools/starter-library.ts`, `library-dialog.tsx`, **Add from library** on Tools): 13 skills (added at once) and 12 MCP servers (open the server dialog filled in; keys typed there). Package names and env vars were checked on npm/PyPI on 2026-12-10. Web only; no server change.
+- **Tests:** `cargo test --lib plain_words`; web `ceo-page.test.tsx` (search, folding, progress, full screen + Esc, minimize), `tools.test.tsx` (library adds a skill and a server with its key).
+- **Checked:** clippy, cargo build, cargo test, tsc, lint, vitest (all), vite build. In the browser (in-memory demo, 1440x900): the page has no scroll; full screen covers the viewport and Esc leaves; minimized card shrinks to 149px; the library lists 12 servers.
+- **Not checked:** a real assistant's answers in the new tone (needs a live run), and the library's servers running for real on a worker.
+
 ## Latest (2026-12-09): the CEO Manager's worker; assistants prefer the project's
 
 Branch `feat/manager-worker`.

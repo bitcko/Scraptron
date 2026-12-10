@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Pencil, Plug, Plus, Trash2, X } from 'lucide-react'
+import { Library, Pencil, Plug, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
@@ -10,7 +10,9 @@ import { Badge, Button, Input, PasswordInput, Textarea } from '@/ui/atoms'
 import { Card, CardHeader, Empty, Field, PageHeader, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { LibraryDialog } from './library-dialog'
 import { SkillsCard } from './skills-card'
+import type { McpPreset } from './starter-library'
 import { UsesPicker } from './uses-picker'
 
 /**
@@ -21,14 +23,15 @@ export function ToolsScreen() {
   const t = useTranslations('Tools')
   const { agents } = useRepositories()
   const q = useQuery({ queryKey: ['mcp-servers'], queryFn: async () => unwrap(await agents.mcpServers()) })
-  const [editing, setEditing] = useState<McpServer | 'new' | null>(null)
+  const [editing, setEditing] = useState<Editing>(null)
+  const [library, setLibrary] = useState(false)
   const confirm = useConfirm()
   const tc = useTranslations('Common')
   const remove = useAction(async (id: string) => unwrap(await agents.deleteMcpServer(id)), () => t('deleted'))
   const servers = q.data ?? []
   return (
     <>
-      <PageHeader title={t('title')} sub={t('sub')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('add')}</Button>} />
+      <PageHeader title={t('title')} sub={t('sub')} actions={<><Button onClick={() => setLibrary(true)}><Library size={16} /> {t('library')}</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('add')}</Button></>} />
       <Card className="mb-4">
         <CardHeader title={<span className="flex items-center gap-2"><Plug size={16} aria-hidden /> {t('mcpTitle')}</span>} sub={t('mcpSub')} />
         {servers.length === 0 ? (
@@ -56,18 +59,22 @@ export function ToolsScreen() {
         )}
       </Card>
       <SkillsCard />
+      <LibraryDialog open={library} onOpenChange={setLibrary} onPickServer={(preset) => { setLibrary(false); setEditing({ preset }) }} />
       <McpServerDialog server={editing} onClose={() => setEditing(null)} />
     </>
   )
 }
 
 type Secret = { name: string; value: string; kept: boolean }
+/** What the server dialog is open on: a server of yours, a new one, or one from the starter library. */
+type Editing = McpServer | 'new' | { preset: McpPreset } | null
 
-function McpServerDialog({ server, onClose }: { server: McpServer | 'new' | null; onClose: () => void }) {
+function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => void }) {
   const t = useTranslations('Tools')
   const tc = useTranslations('Common')
   const { agents } = useRepositories()
-  const old = server && server !== 'new' ? server : null
+  const old = server && server !== 'new' && !('preset' in server) ? server : null
+  const preset = server && server !== 'new' && 'preset' in server ? server.preset : null
   const [name, setName] = useState('')
   const [transport, setTransport] = useState<McpServer['transport']>('stdio')
   const [command, setCommand] = useState('')
@@ -81,13 +88,13 @@ function McpServerDialog({ server, onClose }: { server: McpServer | 'new' | null
   if (loaded !== server) {
     setLoaded(server)
     if (server) {
-      setName(old?.name ?? '')
-      setTransport(old?.transport ?? 'stdio')
-      setCommand(old?.command ?? '')
-      setArgs((old?.args ?? []).join('\n'))
-      setUrl(old?.url ?? '')
-      setNotes(old?.notes ?? '')
-      setSecrets((old?.secret_names ?? []).map((n) => ({ name: n, value: '', kept: true })))
+      setName(old?.name ?? preset?.name ?? '')
+      setTransport(old?.transport ?? preset?.transport ?? 'stdio')
+      setCommand(old?.command ?? preset?.command ?? '')
+      setArgs((old?.args ?? preset?.args ?? []).join('\n'))
+      setUrl(old?.url ?? preset?.url ?? '')
+      setNotes(old?.notes ?? preset?.notes ?? '')
+      setSecrets(old ? old.secret_names.map((n) => ({ name: n, value: '', kept: true })) : (preset?.secrets ?? []).map((n) => ({ name: n, value: '', kept: false })))
       setUses({ agent_ids: old?.agent_ids ?? [], team_ids: old?.team_ids ?? [], project_ids: old?.project_ids ?? [] })
     }
   }

@@ -98,6 +98,10 @@ The model fields of agents work the same way: a list for the agent's tool (or it
 
 Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start working on the authentication system for MyApp".
 
+**The page:** the chat on the left, plans on the right in their own scrolling column, so a long list never pushes the chat away. **Search plans** finds a plan by its summary, request, project, who asked, or any task's title, brief or agent. **Waiting for you**, **Earlier plans** and **Earlier changes** each fold away; the first waiting plan is open and the others show how many tasks are picked; an earlier plan shows how many of its tasks are done, and opens on a click. Earlier plans come 8 at a time (**Show more**).
+
+**Plain words:** the CEO Manager, the Product Owner and the Scrum Master are told that many people are new to software: they write short, everyday sentences, explain a technical word the first time, and end with the one thing to do next. The task briefs and stories they write for agents stay exact.
+
 - **The manager:** a Claude Code session on this Mac that can use only these Scraptron tools, served by `scraptron mcp`:
   - `get_company`: projects, teams and agents;
   - `propose_plan`;
@@ -172,6 +176,7 @@ Set an agent's **Runs on** to Codex.
 - **MCP servers:** a program (`npx -y @modelcontextprotocol/server-github`) or a remote `https://` address, with environment variables or headers kept encrypted and never shown again. Agents use their tools without asking in **Accept edits** and **Full auto**; in **Ask first** and **Plan only** they can't (nobody could approve). On a machine someone shared with you, they run only when its owner ticked **Let their agents use their own MCP servers**. The agent can read its own server settings, so give it only keys you'd give it anyway.
 - **Skills:** write one (a name, when to use it, the instructions) or **Bring in a SKILL.md**. Each save is a new version. Claude Code gets them as a plugin for the chat, Codex as an extra skills folder, Gemini CLI in the chat folder's `.agents/skills/` for the message (hidden from git).
 - A change reaches an agent at its next message.
+- **Add from library:** a starter library of well-known MCP servers (GitHub, Context7, Playwright, Chrome DevTools, Sequential thinking, Fetch, Postgres, Sentry, Notion, Brave Search, Firecrawl, AWS docs) and skills (explain like to a beginner, code review, test-driven development, systematic debugging, commits and pull requests, security check, accessibility, docs, refactoring, API design, database migrations, performance, release checklist). A skill is added at once; a server opens its dialog filled in, for you to type its key (if it needs one) and pick who gets it. Servers that run on the worker need Node.js (`npx`) or uv (`uvx`) there. Once added, each is yours to edit or delete.
 
 ## Use Scraptron from your own agent apps
 
@@ -375,6 +380,8 @@ A chat keeps its full context (Claude Code and Codex resume their own sessions).
 ## Chat with agents
 
 **Reading a chat:** each reply shows who wrote it and when; the agent's steps and to-do list sit under its name. The line at the top says whether it is ready or working, where it runs, its branch and cost, with **Changes** for the diff. Scroll up to read and new messages wait below a **Jump to latest** button. The box grows as you type: **Enter** sends, **Shift Enter** adds a line.
+
+**Window size** (every chat: CEO Manager, agents, the office, Product Owner, Scrum Master): the buttons at the right of the chat's top bar **Minimize** it to that bar (click the line under it, or **Show chat**, to bring it back) or make it **Full screen** (**Exit full screen** or **Esc** to go back). What you typed stays.
 
 **Talk instead of typing, and hear replies** (agents and the CEO Manager alike):
 - **Speak:** the mic button left of the hints in the message box. Click it, talk, click the square to stop. Your words land in the box, where you edit them before **Send**; nothing is sent on its own. A recording stops itself after 5 minutes.

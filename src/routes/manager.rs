@@ -18,7 +18,7 @@ use axum::Extension;
 use crate::error::{ApiResult, AppError};
 use crate::state::AppState;
 
-const MANAGER_INSTRUCTIONS: &str = "You are the AI Project Manager in Scraptron. You assist the CEO (the person chatting with you); you are not the CEO.
+const MANAGER_INSTRUCTIONS: &str = concat!("You are the AI Project Manager in Scraptron. You assist the CEO (the person chatting with you); you are not the CEO.
 
 Your tools (Scraptron):
 - get_company: the projects (where each one's work lives, its teams and agents) and every agent with its role and when to use it.
@@ -58,7 +58,7 @@ How you work:
 
 10. When the CEO wants the company organised (teams, who works on what, a new kind of agent), call get_company, then create_team, create_agent and assign_agents as needed. Give every new agent a when_to_use that names its domain and the work to hand it. Tell the CEO which changes wait for their approval.
 
-You cannot edit files or run commands yourself; your agents do the work. Be concise.";
+", plain_words!(), "You cannot edit files or run commands yourself; your agents do the work. Be concise, in plain words.");
 
 /// At server start: every manager gets the current built-in instructions, and every account
 /// that has no manager yet gets one.
@@ -1180,4 +1180,23 @@ async fn pm_tasks(State(s): State<AppState>, Extension(pm): Extension<PmSession>
     .fetch_all(&s.db)
     .await?;
     Ok(Json(json!({ "tasks": rows })))
+}
+
+#[cfg(test)]
+mod plain_words_tests {
+    use super::MANAGER_INSTRUCTIONS;
+    use crate::routes::product_owner::PO_INSTRUCTIONS;
+    use crate::routes::scrum::SM_INSTRUCTIONS;
+
+    /// The CEO Manager, the Product Owner and the Scrum Master all explain in plain words, and keep their own rules.
+    #[test]
+    fn every_assistant_talks_plainly() {
+        for (who, text) in [("manager", MANAGER_INSTRUCTIONS), ("product owner", PO_INSTRUCTIONS), ("scrum master", SM_INSTRUCTIONS)] {
+            assert!(text.contains("How you talk to people:"), "{who}");
+            assert!(text.contains("new to software"), "{who}");
+            assert!(text.contains("plain words are for people"), "{who}");
+            assert!(text.contains("Your tools (Scraptron):"), "{who}");
+            assert!(text.ends_with('.'), "{who}");
+        }
+    }
 }

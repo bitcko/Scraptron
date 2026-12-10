@@ -16,6 +16,38 @@ async function world() {
 }
 
 describe('Tools', () => {
+  it('adds skills and MCP servers from the starter library', async () => {
+    const { db } = await world()
+    const user = userEvent.setup()
+    renderApp(<ToolsScreen />, { db })
+    await user.click(await screen.findByRole('button', { name: 'Add from library' }))
+    let lib = await screen.findByRole('dialog', { name: 'Starter library' })
+
+    // A skill is added at once, and then shows as added.
+    await user.click(within(lib).getByRole('tab', { name: /^Skills/ }))
+    await user.type(within(lib).getByRole('searchbox', { name: 'Search the library' }), 'beginner')
+    await user.click(within(lib).getByRole('button', { name: 'Add explain-like-a-beginner' }))
+    expect(await within(lib).findByText('Added')).toBeInTheDocument()
+    expect(db.skills.map((k) => k.name)).toEqual(['explain-like-a-beginner'])
+
+    // A server opens its dialog filled in, with its key to type.
+    await user.click(within(lib).getByRole('tab', { name: /^MCP servers/ }))
+    await user.clear(within(lib).getByRole('searchbox', { name: 'Search the library' }))
+    await user.click(within(lib).getByRole('button', { name: 'Add github' }))
+    const d = await screen.findByRole('dialog', { name: 'Add an MCP server' })
+    expect(within(d).getAllByLabelText('Name')[0]).toHaveValue('github')
+    expect(within(d).getByLabelText('Address')).toHaveValue('https://api.githubcopilot.com/mcp/')
+    await user.type(within(d).getByLabelText('Value of Authorization'), 'Bearer ghp_secret')
+    await user.click(within(d).getByRole('button', { name: 'Save' }))
+    const list = await screen.findByRole('list', { name: 'MCP servers' })
+    expect(within(list).getByText('github')).toBeInTheDocument()
+    expect(db.mcp[0]).toMatchObject({ name: 'github', transport: 'http', secrets: { Authorization: 'Bearer ghp_secret' } })
+
+    await user.click(screen.getByRole('button', { name: 'Add from library' }))
+    lib = await screen.findByRole('dialog', { name: 'Starter library' })
+    expect(within(within(lib).getByRole('list', { name: 'MCP servers in the library' })).getAllByText('Added')).toHaveLength(1)
+  })
+
   it('adds an MCP server with a key kept secret, and gives it to an agent', async () => {
     const { db, sara } = await world()
     const user = userEvent.setup()

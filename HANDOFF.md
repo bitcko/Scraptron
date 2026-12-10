@@ -1,5 +1,20 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): agents push to the project's remote, and start from it
+
+Branch `fix/worktree-origin-remote`.
+- **Why:** seen live on a project whose repository is a local folder linked to GitHub. (1) In the agent's clone `origin` was the folder and GitHub only `upstream`, so `git push origin <branch>` went to the Mac (refused for a branch checked out there) and agents thought their work was published. (2) Worktrees started from the folder's `main`, which had the person's unpushed "new android release" commit, so an agent's pull request carried it and had to be redone. The folder layout (#42) had (2) too.
+- **Chosen:** both renaming and the new start point. Renaming alone keeps polluted branches; the start point alone keeps pushes on the Mac.
+- **Remotes** (`worker/git.rs` `settle_remotes`): in Scraptron's clone of a folder with a remote, `origin` = that remote and `folder` (`FOLDER_REMOTE`) = the folder. A folder with no remote keeps `origin` = the folder. Old clones are renamed in place (`git remote rename`, which moves tracking refs and branches' upstreams) under the clone's lock: in `create_worktree`, `restore_worktree`, `open_pull_request`, and `settle_clone` (called by `Sessions` when a chat's existing worktree starts an agent). Nothing to do once settled.
+- **Start point** (`start_point`): `origin/<branch>`, then the folder's branch (`folder/<branch>` in a clone, `refs/heads/<branch>` in the folder layout), then HEAD. The clone fetches the folder (must work) and the remote (offline only warns); the folder layout fetches `<branch>` from its `origin` into `refs/remotes/origin/<branch>` (offline only warns). `origin/HEAD` is set to the base branch for `work_base`.
+- **Merges** still go into the folder: `Home::project_remote` is `folder` when that remote exists, so `base_ref`/`refresh` follow it. `clean_worktree` counts a worktree as kept when it is in the folder's branch or the remote's (an idle chat started from the remote's main is cleaned even when the folder's main is elsewhere).
+- **Pull requests** always push to `origin`; a clone of a folder without a remote still says "isn't on GitHub yet".
+- **Guide:** `origin` is the remote, `folder` the person's copy (read, never push, never base work on it); branch starts from `origin/<base>`, new branches too; stay on `scraptron/<agent>/<n>` and name any other branch `<it>-<what>` (chats share one repository; git refuses a branch checked out twice; Merge and Pull request use the chat's branch).
+- **Tests:** `cargo test --lib worker::git`: `a_clone_of_a_linked_folder_pushes_to_its_remote_and_starts_from_it` (remotes, base without the unpushed commit, push reaches the remote and not the folder, Changes, guide, Merge into the folder on top of the person's commit, cleaning), `an_old_clone_of_a_folder_gets_the_remote_as_origin` (rename in place, branch upstream follows, idempotent, restore from the remote's main), `a_worktree_in_a_linked_folder_starts_from_its_remote` (folder layout fetches the remote's newer main, the folder's checkout untouched; no remote → folder's main). `opens_a_pull_request_with_a_fake_gh` now also covers an old clone with `upstream`.
+- **Trade-off:** agents no longer see commits the person hasn't pushed. Push them first.
+- **Not checked:** live on a real project (needs a restart of `scraptron serve`; the next chat of afandi_app renames its clone), Codex and Gemini agents with the new guide, Windows.
+- **E2E checklist:** `docs/E2E.md`, every action in the app by hand in Chrome on a throwaway server with `bitcko/scraptron-e2e-demo` (the owner asked for `scraptron-repo`, which doesn't exist); sections 6 and 7 check this fix. Not run yet.
+
 ## Latest (2026-12-10): the CEO and the CEO Manager write GitHub issues
 
 Branch `claude/ceo-create-issues-275975`.

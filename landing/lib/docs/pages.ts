@@ -11,6 +11,7 @@ export interface DocSection {
 export const DOC_SECTIONS: readonly DocSection[] = [
   { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine', 'get-started/more-accounts'] },
   { title: 'Planning and review', pages: ['guides/ceo-manager', 'guides/sprints', 'guides/board', 'guides/review'] },
+  { title: 'Agents’ tools', pages: ['guides/tools'] },
   { title: 'Running it for a team', pages: ['running/hosting'] },
   { title: 'Security', pages: ['security/overview'] },
 ]
@@ -65,6 +66,11 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
     name: 'Review and merge',
     title: 'Review and merge agents’ work · Scraptron docs',
     description: 'A finished task waits in Review. Accept it and merge its branch, send it back with what to change, or let a reviewer agent look first. You decide last.',
+  },
+  'guides/tools': {
+    name: 'Skills and MCP servers',
+    title: 'Skills and MCP servers for agents · Scraptron docs',
+    description: 'Give agents skills and MCP servers once and use them on Claude Code, Codex or Gemini CLI. Start from a library of well-known ones, keys kept encrypted.',
   },
   'running/hosting': {
     name: 'One server, workers anywhere',

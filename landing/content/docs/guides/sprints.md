@@ -10,6 +10,8 @@ On a project's page, **Describe a feature** opens a chat with your Product Owner
 
 The proposal waits on the project page. Untick what you don't want, then **Add to the backlog**. Nothing starts yet.
 
+The Product Owner and the Scrum Master talk in plain words, like the CEO Manager: short sentences, technical words explained the first time, no Scrum jargon to look up. Stories are written so a beginner can tell what will change.
+
 ::shot po-stories | The Product Owner's proposed stories waiting to be added to the backlog
 
 > **Tip:** **Import from GitHub** brings a repository's issues in, as they are or refined into stories by the Product Owner.

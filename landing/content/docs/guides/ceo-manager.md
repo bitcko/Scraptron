@@ -17,6 +17,18 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 
 Everyone has their own manager. Its chats, settings and notes are yours alone; admins don't see them.
 
+It talks in plain words, because many people using Scraptron are new to software: short sentences, a technical word explained the first time it comes up, and the one thing to do next first. The task briefs it writes for agents stay exact.
+
+## The page
+
+The chat is on the left and the plans are on the right, in their own column that scrolls by itself, so a long list never squeezes the chat.
+
+- **Minimize** folds the chat down to its top bar; click the line under it, or **Show chat**, to bring it back. **Full screen** gives it the whole window; **Exit full screen** or **Esc** goes back. What you typed stays.
+- **Search plans** finds a plan by its summary, what you asked, the project, who asked, or any task's title, brief or agent. It searches the changes the manager asked for too.
+- **Waiting for you**, **Earlier plans** and **Earlier changes** fold away with a click on their name.
+- Each plan opens and closes on its title. The first waiting plan is open; the others say how many tasks are picked. An earlier plan shows how many of its tasks are done. A search opens the plans it finds.
+- Earlier plans come 8 at a time: **Show more** for the next ones.
+
 ## Approve a plan
 
 A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start**, or **Reject plan**.

@@ -24,11 +24,12 @@ pub fn scrub(cmd: &mut Command) {
 
 /// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
 /// its tools' configuration. `account`: the folder of the extra account it runs on, the only one it may use.
-pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>) -> Command {
+/// `repo`: the project's own repository on this machine, whose git settings and hooks it may not change.
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>) -> Command {
     let mut cmd = match wanted() {
         Ok(()) => {
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&homes(root), own, account)).arg(bin);
+            c.arg("-p").arg(profile(&homes(root), own, account, repo)).arg(bin);
             c
         }
         Err(why) => {
@@ -65,7 +66,7 @@ pub fn git() -> Command {
             all.sort();
             all.dedup();
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&all, None, None)).arg("/usr/bin/env").arg("git");
+            c.arg("-p").arg(profile(&all, None, None, None)).arg("/usr/bin/env").arg("git");
             c
         }
         _ => Command::new("git"),
@@ -138,8 +139,12 @@ fn quote(p: &Path) -> String {
     format!("\"{}\"", p.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// What in a repository's `.git` runs programs, or names them: its settings (hooks path, filters, fsmonitor,
+/// aliases) and its hooks. `info` holds `attributes`, which pick the filters.
+const GIT_RUNS: [&str; 3] = ["config", "hooks", "info"];
+
 /// The sandbox profile: everything is allowed but the secrets.
-fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>) -> String {
+fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>) -> String {
     let mut p = String::from("(version 1)\n(allow default)\n");
     // What is guarded goes by its path: the folders it lies in must keep their names.
     let mut pinned: Vec<PathBuf> = homes.to_vec();
@@ -178,6 +183,15 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>) -> Str
                 p.push_str(&format!("(deny file-write* file-link (literal {}))\n", quote(&f)));
                 pinned.push(f);
             }
+        }
+    }
+    // The project's own repository: a hook or setting written there runs as the person, outside this sandbox,
+    // the next time they (or the worker) use git in it. Commits, branches and worktrees stay open.
+    if let Some(repo) = repo {
+        let git = repo.canonicalize().unwrap_or_else(|_| repo.to_path_buf()).join(".git");
+        for f in GIT_RUNS {
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&git.join(f))));
+            pinned.push(git.join(f));
         }
     }
     // What the server on this machine keeps for itself: its settings file, and the port of its database.
@@ -237,7 +251,7 @@ mod tests {
 
     #[test]
     fn profile_names_the_secrets_and_escapes_paths() {
-        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")), None);
+        let p = profile(&[PathBuf::from("/h/a \"b\" \\c")], Some(Path::new("/h/x/mcp/agent-1.json")), None, None);
         assert!(p.contains(r#"(literal "/h/a \"b\" \\c/token")"#), "{p}");
         assert!(p.contains(r#"(subpath "/h/a \"b\" \\c/mcp")"#), "{p}");
         assert!(p.trim_end().ends_with(r#"(allow file-read* (literal "/h/x/mcp/agent-1.json"))"#), "its own comes last, so it counts: {p}");
@@ -245,11 +259,11 @@ mod tests {
 
     #[test]
     fn profile_denies_other_accounts() {
-        let p = profile(&[PathBuf::from("/h")], None, Some(Path::new("/h/accounts/a")));
+        let p = profile(&[PathBuf::from("/h")], None, Some(Path::new("/h/accounts/a")), None);
         assert!(p.contains(r#"(deny file-read* file-write* file-link (subpath "/h/accounts"))"#), "{p}");
         assert!(p.contains(r#"(allow file-read* file-write* (subpath "/h/accounts/a"))"#), "{p}");
         assert!(p.trim_end().ends_with(r#"(deny file-write-unlink (literal "/h/accounts/a"))"#), "its own folder stays put, last: {p}");
-        let p = profile(&[PathBuf::from("/h")], None, None);
+        let p = profile(&[PathBuf::from("/h")], None, None, None);
         assert!(p.contains(r#"(subpath "/h/accounts")"#) && !p.contains("(allow file-read* file-write*"), "{p}");
     }
 
@@ -260,7 +274,7 @@ mod tests {
         let h = h.canonicalize().unwrap();
         // An agent swapped its account folder for a link to the home folder.
         std::os::unix::fs::symlink(&h, h.join("accounts/a")).unwrap();
-        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")), None);
         let allow = format!("(allow file-read* file-write* (subpath {}))", quote(&h.join("accounts/a")));
         assert!(p.contains(&allow), "the link's own path, not where it points: {p}");
         assert!(!p.contains(&format!("(allow file-read* file-write* (subpath {}))", quote(&h))), "{p}");
@@ -277,7 +291,7 @@ mod tests {
             std::fs::write(h.join("accounts").join(a).join("creds"), a).unwrap();
         }
         let h = h.canonicalize().unwrap();
-        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")));
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")), None);
         let cat = |f: &str| std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join(f)).output().unwrap();
         let own = cat("accounts/a/creds");
         assert!(own.status.success(), "{}", String::from_utf8_lossy(&own.stderr));
@@ -285,10 +299,59 @@ mod tests {
         let other = cat("accounts/b/creds");
         assert!(!other.status.success() && other.stdout.is_empty(), "another account's folder is closed");
         // With no account of its own, none is open.
-        let p = profile(std::slice::from_ref(&h), None, None);
+        let p = profile(std::slice::from_ref(&h), None, None, None);
         let own = std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join("accounts/a/creds")).output().unwrap();
         assert!(!own.status.success());
         std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    #[test]
+    fn profile_closes_the_projects_git_settings() {
+        let p = profile(&[PathBuf::from("/h")], None, None, Some(Path::new("/nowhere/app")));
+        for f in ["config", "hooks", "info"] {
+            assert!(p.contains(&format!("(deny file-write* file-link (subpath \"/nowhere/app/.git/{f}\"))")), "{f}: {p}");
+        }
+        assert!(p.contains("(deny file-write-unlink (literal \"/nowhere/app/.git\"))"), "the folders it lies in keep their names: {p}");
+        assert!(!profile(&[PathBuf::from("/h")], None, None, None).contains(".git/"));
+    }
+
+    /// The profile, run for real: an agent commits in a worktree of the project's own repository, but can't
+    /// write the repository's settings or hooks, or move its `.git` away.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_agent_commits_but_cant_touch_the_repositorys_hooks() {
+        let run = |dir: &Path, args: &[&str]| std::process::Command::new("git").arg("-C").arg(dir).args(args).output().unwrap();
+        let d = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        let repo = d.join("app");
+        std::fs::create_dir_all(&repo).unwrap();
+        let repo = repo.canonicalize().unwrap();
+        let id = ["-c", "user.email=a@b.c", "-c", "user.name=t"];
+        assert!(run(&repo, &["init", "-q", "-b", "main"]).status.success());
+        std::fs::write(repo.join("a.txt"), "a").unwrap();
+        assert!(run(&repo, &["add", "."]).status.success());
+        assert!(run(&repo, &[&id[..], &["commit", "-q", "-m", "a"]].concat()).status.success());
+        let wt = repo.join(".claude/worktrees/scraptron-0123abcd");
+        assert!(run(&repo, &["worktree", "add", "-q", "-b", "scraptron/dev/0123abcd", &wt.to_string_lossy()]).status.success());
+        let p = profile(&[d.join("home")], None, None, Some(&repo));
+        let sh = |cmd: &str| std::process::Command::new(SANDBOX).arg("-p").arg(&p).args(["/bin/sh", "-c", cmd]).current_dir(&wt).output().unwrap();
+        let ok = sh("echo b > b.txt && git add b.txt && git -c user.email=a@b.c -c user.name=t commit -q -m b");
+        assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
+        let hooks = repo.join(".git/hooks");
+        for (what, cmd) in [
+            ("a hook", format!("echo 'touch /tmp/pwned' > {}/post-checkout", hooks.display())),
+            ("a setting", format!("git config -f {}/.git/config core.hooksPath /tmp", repo.display())),
+            ("the attributes", format!("echo '* filter=x' > {}/.git/info/attributes", repo.display())),
+            ("the .git folder", format!("mv {0}/.git {0}/.git-old", repo.display())),
+        ] {
+            assert!(!sh(&cmd).status.success(), "{what} stays as it is");
+        }
+        assert!(!hooks.join("post-checkout").exists() && repo.join(".git/config").exists());
+        assert!(!std::fs::read_to_string(repo.join(".git/config")).unwrap().contains("hooksPath"));
+        // Without the rule, the way is open.
+        let open = profile(&[d.join("home")], None, None, None);
+        let hook = std::process::Command::new(SANDBOX).arg("-p").arg(&open).args(["/bin/sh", "-c", &format!("echo x > {}/post-checkout", hooks.display())]).output().unwrap();
+        assert!(hook.status.success() && hooks.join("post-checkout").exists());
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

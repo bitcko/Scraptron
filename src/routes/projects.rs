@@ -83,6 +83,7 @@ struct Clean {
     default_branch: Option<String>,
     workspace_kind: Option<String>,
     folder: Option<String>,
+    worktrees_in_folder: Option<bool>,
     reviewer_id: Option<Option<Uuid>>,
     wip_limits: Option<serde_json::Value>,
     issue_writeback: Option<bool>,
@@ -115,6 +116,7 @@ fn clean(i: ProjectInput) -> ApiResult<Clean> {
             .transpose()?,
         workspace_kind: i.workspace_kind.as_deref().map(|v| validate::one_of("Workspace", v, validate::WORKSPACE_KINDS)).transpose()?,
         folder: i.folder.as_deref().map(validate::folder).transpose()?,
+        worktrees_in_folder: i.worktrees_in_folder,
         reviewer_id: i.reviewer_id,
         wip_limits: i.wip_limits.as_ref().map(validate::wip_limits).transpose()?,
         issue_writeback: i.issue_writeback,
@@ -170,6 +172,17 @@ async fn check_local_repo(db: &sqlx::PgPool, actor: &Actor, repo: &str, worker: 
     Ok(())
 }
 
+/// Worktrees in the project's folder need a git repository given as a folder path: a clone has no folder of
+/// the person's to put them in.
+fn check_worktrees_in_folder(on: bool, kind: &str, repo: &str) -> ApiResult<()> {
+    if on && (kind != "git" || repo.trim().is_empty() || !validate::is_local_path(repo)) {
+        return Err(AppError::bad(
+            "Worktrees in the project folder need a git repository that is a folder on your machine (like ~/code/app). Set the repository to a folder, or turn this off.",
+        ));
+    }
+    Ok(())
+}
+
 /// The machines a git project's repository folder path may be read on: its owner's own (an ownerless machine
 /// is the admins'). `None` when the repository is a URL any worker can clone.
 pub async fn local_repo_machines(db: &sqlx::PgPool, project: Uuid) -> ApiResult<Option<Vec<Uuid>>> {
@@ -215,12 +228,14 @@ pub async fn create_project(s: &AppState, actor: &Actor, input: ProjectInput) ->
     if kind == "git" {
         check_local_repo(&s.db, actor, c.repo_url.as_deref().unwrap_or_default(), c.preferred_worker_id.flatten(), Some(actor.id)).await?;
     }
+    let in_folder = c.worktrees_in_folder.unwrap_or(false);
+    check_worktrees_in_folder(in_folder, &kind, c.repo_url.as_deref().unwrap_or_default())?;
     check_reviewer(&s.db, actor, c.reviewer_id.flatten()).await?;
     let mut tx = s.db.begin().await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO projects (name, description, status, repo_url, default_branch, preferred_worker_id, owner_id, workspace_kind, folder, reviewer_id,
-                               template, wip_limits, issue_writeback)
-         VALUES ($1, $2, COALESCE($3, 'active'), $4, COALESCE($5, 'main'), $6, $7, $8, $9, $10, COALESCE($11, ''), COALESCE($12, '{}'), COALESCE($13, false)) RETURNING id",
+                               template, wip_limits, issue_writeback, worktrees_in_folder)
+         VALUES ($1, $2, COALESCE($3, 'active'), $4, COALESCE($5, 'main'), $6, $7, $8, $9, $10, COALESCE($11, ''), COALESCE($12, '{}'), COALESCE($13, false), $14) RETURNING id",
     )
     .bind(&name)
     .bind(c.description.unwrap_or_default())
@@ -235,6 +250,7 @@ pub async fn create_project(s: &AppState, actor: &Actor, input: ProjectInput) ->
     .bind(&c.template)
     .bind(&c.wip_limits)
     .bind(c.issue_writeback)
+    .bind(in_folder)
     .fetch_one(&mut *tx)
     .await?;
     activity::log(
@@ -279,9 +295,17 @@ pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: Projec
         None => before.preferred_worker_id,
     };
     let repo = c.repo_url.clone().unwrap_or_else(|| before.repo_url.clone());
-    if kind == "git" && (kind != before.workspace_kind || repo != before.repo_url || worker != before.preferred_worker_id) {
+    // Asked for, it needs a folder path; kept from before, it goes off when the repository stops being one.
+    let in_folder = match c.worktrees_in_folder {
+        Some(on) => on,
+        None => before.worktrees_in_folder && kind == "git" && !repo.trim().is_empty() && validate::is_local_path(&repo),
+    };
+    // Turned on, agents work in the repository's own folder: as for the folder path itself, its owner decides.
+    let turned_on = in_folder && !before.worktrees_in_folder;
+    if kind == "git" && (kind != before.workspace_kind || repo != before.repo_url || worker != before.preferred_worker_id || turned_on) {
         check_local_repo(&s.db, actor, &repo, worker, before.owner_id).await?;
     }
+    check_worktrees_in_folder(in_folder, &kind, &repo)?;
     let moved = kind != before.workspace_kind || folder != before.folder || (kind != "git" && worker != before.preferred_worker_id);
     if moved {
         check_workspace(&s.db, actor, &kind, &folder, worker).await?;
@@ -298,7 +322,8 @@ pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: Projec
              default_branch = COALESCE($6, default_branch),
              preferred_worker_id = CASE WHEN $7 THEN $8 ELSE preferred_worker_id END,
              workspace_kind = $9, folder = $10, reviewer_id = CASE WHEN $11 THEN $12 ELSE reviewer_id END,
-             wip_limits = COALESCE($13, wip_limits), issue_writeback = COALESCE($14, issue_writeback), updated_at = now()
+             wip_limits = COALESCE($13, wip_limits), issue_writeback = COALESCE($14, issue_writeback),
+             worktrees_in_folder = $15, updated_at = now()
          WHERE id = $1",
     )
     .bind(id)
@@ -315,6 +340,7 @@ pub async fn update_project(s: &AppState, actor: &Actor, id: Uuid, input: Projec
     .bind(c.reviewer_id.flatten())
     .bind(&c.wip_limits)
     .bind(c.issue_writeback)
+    .bind(in_folder)
     .execute(&mut *tx)
     .await?;
     if let Some(status) = c.status.as_ref().filter(|st| **st != before.status) {

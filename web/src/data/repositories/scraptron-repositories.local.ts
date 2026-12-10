@@ -58,7 +58,7 @@ import type {
 import { MAX_ATTACHMENT_BYTES, TOOL_INFO, type AssistantKind, type Provider } from '@/domain/models'
 import type { AgentRepository, DashboardRepository, ProjectRepository, SessionRepository, TaskRepository, TeamRepository, WorkerRepository, ManagerRepository, MemoryRepository } from '@/domain/repositories'
 import { err, ok, type Result } from '@/domain/result'
-import { checkLocalModel, mayHold } from '@/domain/services'
+import { checkLocalModel, isLocalRepo, mayHold } from '@/domain/services'
 
 const LOCAL_MODEL = 'Pick the local model this agent runs on, by its name in Ollama or LM Studio (like qwen3:8b).'
 const TOOL_NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
@@ -185,9 +185,9 @@ export class LocalProjectRepository implements ProjectRepository {
     if (this.db.projects.some((p) => p.name === name)) return conflict()
     const now = this.db.now()
     const kind = i.workspace_kind ?? 'git'
-    const bad = this.checkWorkspace(kind, i.folder ?? '', i.preferred_worker_id ?? null)
+    const bad = this.checkWorkspace(kind, i.folder ?? '', i.preferred_worker_id ?? null) ?? this.checkInFolder(!!i.worktrees_in_folder, kind, i.repo_url ?? '')
     if (bad) return bad
-    const row = { id: this.db.id(), name, description: i.description ?? '', status: i.status ?? 'active', repo_url: i.repo_url ?? '', default_branch: i.default_branch ?? 'main', workspace_kind: kind, folder: kind === 'folder' ? (i.folder ?? '').trim().replace(/\/+$/, '') : '', reviewer_id: i.reviewer_id ?? null, wip_limits: i.wip_limits ?? {}, issue_writeback: i.issue_writeback ?? false, template: i.template ?? '', preferred_worker_id: i.preferred_worker_id ?? null, created_at: now, updated_at: now } as Row<Project>
+    const row = { id: this.db.id(), name, description: i.description ?? '', status: i.status ?? 'active', repo_url: i.repo_url ?? '', default_branch: i.default_branch ?? 'main', workspace_kind: kind, folder: kind === 'folder' ? (i.folder ?? '').trim().replace(/\/+$/, '') : '', reviewer_id: i.reviewer_id ?? null, wip_limits: i.wip_limits ?? {}, issue_writeback: i.issue_writeback ?? false, worktrees_in_folder: i.worktrees_in_folder ?? false, template: i.template ?? '', preferred_worker_id: i.preferred_worker_id ?? null, created_at: now, updated_at: now } as Row<Project>
     this.db.projects.unshift(row)
     this.db.log({ project_id: row.id, kind: 'project.created', message: `Project ${name} created` })
     return ok(this.db.project(row))
@@ -196,12 +196,17 @@ export class LocalProjectRepository implements ProjectRepository {
     const p = this.db.projects.find((x) => x.id === id)
     if (!p) return notFound('Project')
     const kind = i.workspace_kind ?? p.workspace_kind
-    const bad = this.checkWorkspace(kind, i.folder ?? p.folder, i.preferred_worker_id === undefined ? p.preferred_worker_id : i.preferred_worker_id)
+    const repo = i.repo_url ?? p.repo_url
+    const inFolder = i.worktrees_in_folder ?? (p.worktrees_in_folder && kind === 'git' && !!repo.trim() && isLocalRepo(repo))
+    const bad = this.checkWorkspace(kind, i.folder ?? p.folder, i.preferred_worker_id === undefined ? p.preferred_worker_id : i.preferred_worker_id) ?? this.checkInFolder(inFolder, kind, repo)
     if (bad) return bad
-    Object.assign(p, Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined)), { updated_at: this.db.now() })
+    Object.assign(p, Object.fromEntries(Object.entries(i).filter(([, v]) => v !== undefined)), { worktrees_in_folder: inFolder, updated_at: this.db.now() })
     if (kind !== 'folder') p.folder = ''
     return ok(this.db.project(p))
   }
+  /** The server's rule: worktrees in the project folder need a repository that is a folder. */
+  private checkInFolder = (on: boolean, kind: string, repo: string) =>
+    on && (kind !== 'git' || !repo.trim() || !isLocalRepo(repo)) ? invalid('Worktrees in the project folder need a git repository that is a folder on your machine (like ~/code/app). Set the repository to a folder, or turn this off.') : null
   /** The server's rules for a project without git: it lives on one machine, and a folder needs its path. */
   private checkWorkspace = (kind: string, folder: string, worker: string | null) => {
     if (kind === 'git') return null

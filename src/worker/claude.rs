@@ -115,6 +115,9 @@ pub fn git_hook(exe: &Path) -> Option<Value> {
 /// clone never carries (a teammate's chat can run on the owner's machine).
 const SECRETS: [&str; 4] = [".env", ".env.*", "*.pem", "*.key"];
 
+/// A project folder's git settings and hooks, closed to Claude Code's own file tools.
+const GIT_RUNS: [&str; 5] = ["config", "hooks", "hooks/**", "info", "info/**"];
+
 /// `dir` as a permission rule's path. Claude Code reads `//` as the filesystem root (a single `/` is
 /// relative to the settings) and a Windows path as `/c/…`. `None` for a path a rule can't hold as it is
 /// (glob characters, parentheses) or the root: no rule rather than a wider one.
@@ -134,7 +137,8 @@ pub fn rule_path(dir: &str) -> Option<String> {
 /// The `--settings` of an agent's process: the git hook, and Read rules for the folders it may read beside
 /// its worktree (`reads`). A headless run refuses every read outside its working folder, so an agent couldn't
 /// look at its project's checkout or the clone it works from. `sources` (folders among `reads` that are a
-/// person's own project folder) keep their secret files closed. `None` when there is nothing to set.
+/// person's own project folder) keep their secret files closed, and their git settings and hooks unedited (they
+/// would run as the person; `repo_guard` puts back what a turn changed anyway). `None` when there is nothing to set.
 pub fn settings(hook: Option<Value>, reads: &[PathBuf], sources: &[PathBuf]) -> Option<String> {
     let mut s = json!({});
     if let Some(hook) = hook {
@@ -142,7 +146,8 @@ pub fn settings(hook: Option<Value>, reads: &[PathBuf], sources: &[PathBuf]) -> 
     }
     let path = |d: &PathBuf| d.to_str().and_then(rule_path);
     let allow: Vec<String> = reads.iter().filter_map(path).map(|p| format!("Read({p}/**)")).collect();
-    let deny: Vec<String> = sources.iter().filter_map(path).flat_map(|p| SECRETS.map(|f| format!("Read({p}/**/{f})"))).collect();
+    let mut deny: Vec<String> = sources.iter().filter_map(path).flat_map(|p| SECRETS.map(|f| format!("Read({p}/**/{f})"))).collect();
+    deny.extend(sources.iter().filter_map(path).flat_map(|p| GIT_RUNS.map(|f| format!("Edit({p}/.git/{f})"))));
     if !allow.is_empty() {
         s["permissions"] = json!({"allow": allow, "deny": deny});
     }
@@ -357,9 +362,10 @@ mod tests {
         assert_eq!(allow, ["Read(//home/me/.scraptron/workspaces/app-1/**)", "Read(//home/me/code/app/**)"]);
         let deny: Vec<&str> = s["permissions"]["deny"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
         assert!(deny.contains(&"Read(//home/me/code/app/**/.env)") && deny.contains(&"Read(//home/me/code/app/**/*.pem)"), "{deny:?}");
-        assert!(deny.iter().all(|d| d.starts_with("Read(//home/me/code/app/")), "{deny:?}");
-        // Reading only: never an Edit or Bash rule.
-        assert!(!s.to_string().contains("Edit(") && !s.to_string().contains("Bash("));
+        assert!(deny.iter().all(|d| d.starts_with("Read(//home/me/code/app/") || d.starts_with("Edit(//home/me/code/app/.git/")), "{deny:?}");
+        assert!(deny.contains(&"Edit(//home/me/code/app/.git/config)") && deny.contains(&"Edit(//home/me/code/app/.git/hooks/**)"), "{deny:?}");
+        // Reading only: never an Edit or Bash rule that allows.
+        assert!(!s["permissions"]["allow"].to_string().contains("Edit(") && !s.to_string().contains("Bash("));
     }
     use super::*;
 

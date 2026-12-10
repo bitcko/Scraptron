@@ -498,6 +498,7 @@ struct ProjectRow {
     default_branch: String,
     workspace_kind: String,
     folder: String,
+    worktrees_in_folder: bool,
 }
 
 fn slug(s: &str) -> String {
@@ -1034,7 +1035,7 @@ struct AgentKindRow {
 
 /// A project's workspace on a worker: its repository and base branch, checked before they reach a command line.
 pub(crate) async fn project_workspace(s: &AppState, project_id: Uuid) -> ApiResult<WorkspaceSpec> {
-    let p: ProjectRow = sqlx::query_as("SELECT name, repo_url, default_branch, workspace_kind, folder FROM projects WHERE id = $1")
+    let p: ProjectRow = sqlx::query_as("SELECT name, repo_url, default_branch, workspace_kind, folder, worktrees_in_folder FROM projects WHERE id = $1")
         .bind(project_id)
         .fetch_optional(&s.db)
         .await?
@@ -1045,14 +1046,15 @@ pub(crate) async fn project_workspace(s: &AppState, project_id: Uuid) -> ApiResu
         if p.workspace_kind == "folder" && folder.is_empty() {
             return Err(AppError::bad(format!("Pick the folder of {} first (Projects → Edit).", p.name)));
         }
-        return Ok(WorkspaceSpec { slug, repo_url: String::new(), branch: String::new(), kind: p.workspace_kind, folder });
+        return Ok(WorkspaceSpec { slug, repo_url: String::new(), branch: String::new(), kind: p.workspace_kind, folder, ..Default::default() });
     }
     if p.repo_url.is_empty() {
         return Err(AppError::bad(format!("Set the repository of {} first (Projects → Edit).", p.name)));
     }
     validate::repo(&p.repo_url)?;
     validate::branch(&p.default_branch)?;
-    Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new() })
+    let worktrees_in_folder = p.worktrees_in_folder && validate::is_local_path(&p.repo_url);
+    Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new(), worktrees_in_folder })
 }
 
 /// What the worker needs to run a session: the agent and its workspace (the project, or the manager's folder).

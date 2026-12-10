@@ -57,7 +57,7 @@ describe('Changes the manager asks for', () => {
 
   it('archives a project only when approved, and says what stays', async () => {
     const db = new LocalDb()
-    db.projects.push({ id: 'p1', name: 'Shop', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '' })
+    db.projects.push({ id: 'p1', name: 'Shop', description: '', status: 'active', repo_url: '', default_branch: 'main', workspace_kind: 'git', folder: '', reviewer_id: null, wip_limits: {}, issue_writeback: false, worktrees_in_folder: false, template: '', preferred_worker_id: null, created_at: '', updated_at: '' })
     const project = db.projects[0]!
     db.managerChanges.push(ManagerChangeSchema.parse({
       id: 'c4', kind: 'archive_project', summary: `Archive the project ${project.name}`, payload: { project_id: project.id }, created_at: new Date().toISOString(),

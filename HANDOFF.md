@@ -1,5 +1,27 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): worktrees in the project folder
+
+Branch `feat/folder-worktrees`.
+- **Why:** the owner asked for Scraptron to make worktrees in each project's folder under `.claude/worktrees`, and for it to work on Linux and Windows too. Agents then share that repository's `.git`, so a setting or hook an agent writes there would run as the person, outside any sandbox. That's why it's opt-in per project and guarded on every system.
+- **Setting:** `projects.worktrees_in_folder` (migration `0057`), off by default. It is only allowed for a git project whose repository is a folder path (`check_worktrees_in_folder`). Turning it on goes through `check_local_repo`, so only the project's owner can, on their own machines. If the repository changes to a URL, it turns off. `project_workspace` sends `WorkspaceSpec.worktrees_in_folder` to workers (serde default false; older workers ignore it and use a clone).
+- **Worker layout** (`worker/git.rs`): `folder_worktree` puts the worktree at `<folder>/.claude/worktrees/scraptron-<8hex>` on `scraptron/<agent>/<8hex>`, based on the folder's own `refs/heads/<branch>`. Nothing is cloned or fetched. `hide_worktrees` adds `/.claude/worktrees/` to `.git/info/exclude`. `clone_of` now returns a `Home` and tells the two layouts apart by the path (`folder_home`: absolute, no `..`, the `scraptron-` prefix), so old chats keep their clone worktrees. `Home::base_ref` is `refs/remotes/origin/<b>` in the clone and `refs/heads/<b>` in the folder; `refresh` fetches only the clone; `scratch` puts the merge worktree beside the chats'. `genuine` checks the folder's `.git/worktrees`. Pull requests push to the folder's `origin`. `guide` tells agents their branch is already in the folder, that its git settings are read-only, and to push without `-u`.
+- **Guard, every system:** `worker/repo_guard.rs` `Watch` notes `.git/config`, `hooks` and `info` (files, modes, links; no more than 8 MB) when an agent's turn begins (`Sessions::watch_git`, after the worker's own exclude line is written). When the status ends (`status_at` → `put_back_git`), whatever changed is put back and the chat gets a Tool line. It watches the project's local folder (`git::protected`) in both layouts.
+- **Guard, macOS:** `guard::profile` takes `repo` and denies writes to `.git/{config,hooks,info}` and pins `.git` (Claude Code and Gemini).
+- **Guard, Claude Code:** `claude::settings` adds `Edit(//<folder>/.git/{config,hooks/**,info/**})` deny rules.
+- **Web:** the "Worktrees in the project folder" checkbox in the project form, shown only for a folder repository. Model field, `isLocalRepo`, and the local repository's rules.
+- **Tests:**
+  - `cargo test --lib`: `keeps_worktrees_in_the_project_folder` (layout, exclude, diff, restore, merge into a checked-out main, clean), `a_folder_without_its_own_git_gets_no_worktree_in_it`, `tells_agents_their_branch_is_in_the_folder`, `only_this_workers_worktrees` (folder paths, good and bad), `repo_guard::*` (put back settings, hooks, attributes and a hooks folder made a link), `profile_closes_the_projects_git_settings`, and `an_agent_commits_but_cant_touch_the_repositorys_hooks` (real `sandbox-exec`: commit OK; hook, config, attributes and renaming `.git` refused; open without the rule).
+  - API test `worktrees_in_the_project_folder_are_its_owners_choice`.
+  - Web test `worktrees-in-folder.test.tsx`.
+- **Checked live:** on a throwaway server with real `claude` (Haiku):
+  - With the macOS sandbox, the agent committed in `app/.claude/worktrees/scraptron-…` on a branch of the folder's repository, and `git config core.hooksPath` was refused ("Operation not permitted").
+  - With `SCRAPTRON_AGENT_SANDBOX=off` (as on Linux and Windows), the agent's `git config core.hooksPath` succeeded, and at the end of the turn the worker put `.git/config` back and told the chat. The exclude line stayed, and the folder's `git status` was clean.
+  - Merge from the API fast-forwarded the folder's checked-out `main` and removed the worktree.
+  - A screenshot of the form showed the switch.
+  - The first live run found that the watch had put back the worker's own exclude line; that is fixed (the line goes in before the watch).
+- **Not checked:** a real Linux or Windows worker (only `cargo check --target x86_64-pc-windows-gnu`, and the no-sandbox path on macOS); Codex and Gemini agents in the folder layout; Pull request in the folder layout against real GitHub.
+- **Limits:** a change the person makes to `.git/config` or hooks during an agent's turn is put back too (the chat says so). Agents can't run `git push -u` or `git remote add` there. Claude Code agents also load the folder's own CLAUDE.md files above the worktree, as `claude --worktree` does.
 ## Latest (2026-12-10): new agents may edit files (Accept edits by default)
 
 Branch `fix/agents-accept-edits-default`.

@@ -7382,3 +7382,47 @@ async fn a_queued_task_waits_for_its_accounts_machine(db: PgPool) {
     assert_eq!(w.task_status(t[0]).await, "running");
     assert!(rx_mac.try_recv().is_err());
 }
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn worktrees_in_the_project_folder_are_its_owners_choice(db: PgPool) {
+    let w = world(db).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (wid, mut rx) = w.worker("Alice Mac", w.owner, 8).await;
+
+    // Off unless asked for, and only for a repository that is a folder.
+    let (s, v) = by(&w.cookie, "POST", "/api/projects").json(json!({"name": "App", "repo_url": "~/code/app", "preferred_worker_id": wid})).send(&w.app).await;
+    assert_eq!((s, &v["worktrees_in_folder"]), (StatusCode::CREATED, &json!(false)), "{v}");
+    let project = id_of(&v);
+    let path = format!("/api/projects/{project}");
+    let (s, e) = by(&w.cookie, "POST", "/api/projects").json(json!({"name": "Cloned", "repo_url": "git@github.com:me/x.git", "worktrees_in_folder": true})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("folder on your machine"), "{e}");
+    let (s, e) = by(&w.cookie, "POST", "/api/projects").json(json!({"name": "Notes", "workspace_kind": "scratch", "worktrees_in_folder": true})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+
+    // A manager of the project who isn't its owner can't turn it on: it is about the owner's own folder.
+    w.member_of(project, bob, "manager").await;
+    let (s, e) = by(&bob_cookie, "PATCH", &path).json(json!({"worktrees_in_folder": true})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, v) = by(&w.cookie, "PATCH", &path).json(json!({"worktrees_in_folder": true})).send(&w.app).await;
+    assert_eq!((s, &v["worktrees_in_folder"]), (StatusCode::OK, &json!(true)), "{v}");
+
+    // The worker hears of it with the workspace.
+    let agent = w.agent(json!({"name": "sara"})).await;
+    sqlx::query("INSERT INTO project_agents (project_id, agent_id) VALUES ($1, $2) ON CONFLICT DO NOTHING").bind(project).bind(agent).execute(&w.db).await.unwrap();
+    let (s, v) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": agent, "project_id": project, "prompt": "hi", "worker_id": wid})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let workspace = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|m| match m {
+        ServerMsg::Run { workspace, .. } => Some(workspace),
+        _ => None,
+    });
+    let workspace = workspace.expect("a turn was sent");
+    assert!(workspace.worktrees_in_folder && workspace.repo_url == "~/code/app", "{workspace:?}");
+
+    // A repository changed to a URL takes it off; asking for it with a URL is refused.
+    sqlx::query("UPDATE sessions SET status = 'idle' WHERE project_id = $1").bind(project).execute(&w.db).await.unwrap();
+    let (s, v) = by(&w.cookie, "PATCH", &path).json(json!({"repo_url": "git@github.com:me/app.git"})).send(&w.app).await;
+    assert_eq!((s, &v["worktrees_in_folder"]), (StatusCode::OK, &json!(false)), "{v}");
+    let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({"worktrees_in_folder": true})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+}

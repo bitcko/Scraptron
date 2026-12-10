@@ -14,6 +14,7 @@ pub mod local;
 pub mod mcp_servers;
 pub mod models;
 pub mod notifier;
+pub mod repo_guard;
 pub mod skills;
 pub mod speech;
 pub mod uploads;

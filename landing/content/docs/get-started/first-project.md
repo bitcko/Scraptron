@@ -24,6 +24,7 @@ Put it on the project (**Projects → the project → Who works on this project*
 Open the agent and write what you want, for example: "Add a README section that explains how to run the tests."
 
 - The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched. It may still read your checkout for context, but not its `.env` or key files.
+- For a project whose repository is a folder on your machine, **Worktrees in the project folder** (Projects → Edit) puts each chat's worktree in that folder's `.claude/worktrees/`, on a branch of its own repository, so you see the agent's branch and files right there. Agents can't change that repository's git settings or hooks: on a Mac they are blocked, and on Mac, Linux and Windows whatever a turn changed there is put back when it ends.
 - Its steps and to-do list show as it works. When it needs a decision it asks with a question card: pick one option, tick several, or write your own answer. **Copy answer** under each reply copies it. Messages you send while it works wait and go together when its turn ends.
 - **Changes** shows the diff of its branch.
 - **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back). Every chat has them.

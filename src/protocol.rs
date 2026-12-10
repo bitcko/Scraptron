@@ -198,6 +198,10 @@ pub struct WorkspaceSpec {
     /// The folder of a `folder` project, on the worker that runs it.
     #[serde(default)]
     pub folder: String,
+    /// A `git` project whose repository is a folder: chats' worktrees go in `<that folder>/.claude/worktrees/`,
+    /// on branches of its own repository, instead of in a clone under the workspaces folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub worktrees_in_folder: bool,
 }
 
 impl WorkspaceSpec {

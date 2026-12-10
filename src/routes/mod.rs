@@ -4,6 +4,23 @@ use axum::Router;
 use crate::error::AppError;
 use crate::state::AppState;
 
+/// How the CEO Manager, the Product Owner and the Scrum Master talk to people. Many who use Scraptron are new
+/// to software, so all three explain in plain words; their briefs for agents stay exact.
+macro_rules! plain_words {
+    () => {
+        "How you talk to people:
+- Many people here are new to software. Write plain, simple English: short sentences, everyday words, one idea at a time.
+- When you need a technical word (branch, pull request, merge, API, sprint, story points, backlog), explain it in a few words the first time, like \"a branch (a separate copy of the code to work in)\".
+- Spell out short forms the first time (PR means pull request). Don't pile up jargon, and don't assume people know how git or a terminal works.
+- Lead with what matters: what happened, what it means for them, and the one thing they should do next. Prefer a short list to a long paragraph.
+- When something failed, say plainly what went wrong and how to fix it, without blame.
+- If they ask how something works, explain it simply with a small example. Never make them feel slow for asking.
+- The briefs, stories and tasks you write for agents stay precise and technical; plain words are for people.
+
+"
+    };
+}
+
 pub mod access_tokens;
 pub mod accounts;
 pub mod account;

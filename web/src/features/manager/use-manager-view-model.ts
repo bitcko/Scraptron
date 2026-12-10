@@ -1,9 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import type { PlanDecision } from '@/domain/models'
 import { unwrap } from '@/domain/result'
-import { planOutcome } from '@/domain/services'
+import { matchesSearch, planMatches, planOutcome } from '@/domain/services'
 import { useAction, useCatalog } from '@/features/shared/use-action'
 
 /** The CEO Manager: chat with the AI project manager, and approve or reject the plans and company changes it proposes. */
@@ -30,8 +31,12 @@ export function useManagerViewModel() {
     async (id: string, approve: boolean) => unwrap(await manager.decideChange(id, approve)),
     (c) => (c.status === 'approved' ? c.result || t('changeApproved') : t('changeRejected')),
   )
+  // What the search box narrows the plans and changes to.
+  const [query, setQuery] = useState('')
   // The Product Owner's stories wait on their project's page.
   const all = (plans.data ?? []).filter((p) => p.kind !== 'stories')
+  const plansFound = all.filter((p) => planMatches(query, p))
+  const changesFound = (changes.data ?? []).filter((c) => matchesSearch(query, c.summary, c.result))
   return {
     loading: info.isPending || agent.isPending || catalog.loading,
     error: info.error ?? agent.error ?? catalog.error ?? plans.error ?? changes.error,
@@ -39,11 +44,15 @@ export function useManagerViewModel() {
     agent: agent.data,
     projects: catalog.projects,
     agents: catalog.agents,
-    pending: all.filter((p) => p.status === 'pending'),
-    others: all.filter((p) => p.status !== 'pending'),
+    query,
+    setQuery,
+    /** Something waits or was decided before: worth a search box. */
+    anything: all.length + (changes.data ?? []).length > 0,
+    pending: plansFound.filter((p) => p.status === 'pending'),
+    others: plansFound.filter((p) => p.status !== 'pending'),
     decide,
-    pendingChanges: (changes.data ?? []).filter((c) => c.status === 'pending'),
-    decidedChanges: (changes.data ?? []).filter((c) => c.status !== 'pending').slice(0, 10),
+    pendingChanges: changesFound.filter((c) => c.status === 'pending'),
+    decidedChanges: changesFound.filter((c) => c.status !== 'pending').slice(0, 10),
     decideChange,
   } as const
 }

@@ -817,7 +817,15 @@
     "merged": "Merged into {base}",
     "openPullRequest": "Open pull request",
     "pullRequestAgain": "Update pull request",
-    "pullRequest": "Pull request"
+    "pullRequest": "Pull request",
+    "window": "Chat window",
+    "minimize": "Minimize chat",
+    "restore": "Show chat",
+    "fullScreen": "Full screen",
+    "exitFullScreen": "Exit full screen (Esc)",
+    "minimizedHint": "Chat minimized. Click to show it again.",
+    "minimizedChat": "Minimized: {title}",
+    "minimizedWorking": "{name} is working. Click to show the chat."
   },
   "Office": {
     "phoneNote": "The office is made for a bigger screen. Tap a robot to chat, or use the list.",
@@ -1028,7 +1036,13 @@
     "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
     "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
     "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
-    "settings": "Settings"
+    "settings": "Settings",
+    "searchPlans": "Search plans",
+    "searchPlaceholder": "Search by plan, project, task or agent",
+    "noMatches": "Nothing waiting matches “{query}”.",
+    "showMore": "Show {n} more",
+    "chosen": "{chosen} of {n, plural, one {# task} other {# tasks}} picked. Open it to check who does what.",
+    "progress": "{done} of {n} done"
   },
   "Roles": {
     "viewer": "Viewer",
@@ -1361,7 +1375,8 @@
     "usesHint": "Your chats with these agents, with agents of these teams, or on these projects get it. Teammates' chats use their own.",
     "agents": "Agents",
     "teams": "Teams",
-    "projects": "Projects"
+    "projects": "Projects",
+    "library": "Add from library"
   },
   "Skills": {
     "title": "Skills",
@@ -1864,5 +1879,40 @@
     "projectToolHint": "Default: the tool's usual login, on any worker.",
     "default": "Default",
     "saved": "Saved"
+  },
+  "Library": {
+    "title": "Starter library",
+    "sub": "Well-known MCP servers and skills, ready in one click. Once added they are yours: edit them, give them to agents, teams or projects, or delete them.",
+    "mcpTab": "MCP servers ({n})",
+    "skillsTab": "Skills ({n})",
+    "search": "Search the library",
+    "mcpList": "MCP servers in the library",
+    "skillsList": "Skills in the library",
+    "add": "Add",
+    "addOne": "Add {name}",
+    "added": "Added",
+    "needsKey": "Needs a key",
+    "nothing": "Nothing in the library matches “{query}”.",
+    "skillAdded": "Skill {name} added. Edit it to give it to agents, teams or projects.",
+    "mcpHint": "Adding a server opens it so you can type its key (if it needs one) and pick who gets it. Servers run with npx or uvx on the worker, so Node.js or uv must be installed there.",
+    "skillsHint": "Agents load a skill when its description fits the task. Give it to agents, teams or projects with Edit on the Tools page.",
+    "transport": {
+      "stdio": "Runs on the worker",
+      "http": "Remote"
+    },
+    "mcp": {
+      "github": "Read and change GitHub: repositories, issues, pull requests and Actions. Needs a GitHub token.",
+      "context7": "Up-to-date docs and code examples for thousands of libraries, so agents don't guess old APIs.",
+      "playwright": "Drive a real browser: open pages, click, type, take snapshots. Good for testing web apps.",
+      "chrome-devtools": "Chrome DevTools for agents: console, network, performance traces and screenshots.",
+      "sequential-thinking": "Helps an agent think through hard problems step by step, and revise its plan.",
+      "fetch": "Fetch a web page and read it as text or Markdown.",
+      "postgres": "Look at a PostgreSQL database: tables, queries, indexes and health, read-only by default.",
+      "sentry": "Read Sentry errors and issues, so agents can find and fix what broke in production.",
+      "notion": "Read and write Notion pages and databases (specs, notes, roadmaps).",
+      "brave-search": "Search the web with Brave Search.",
+      "firecrawl": "Crawl and scrape websites into clean Markdown.",
+      "aws-docs": "Search and read the AWS documentation."
+    }
   }
 }

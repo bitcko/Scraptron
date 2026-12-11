@@ -95,12 +95,12 @@ impl Tool {
         }
     }
 
-    /// Can sign in to more accounts on one machine, each in a folder of its own. Antigravity CLI keeps its login in
-    /// the system's keychain, one per machine.
+    /// Can sign in to more accounts on one machine, each in a folder of its own. All of them can: Antigravity CLI's
+    /// usual login is in the system's keychain, but run with the account's folder as its home it keeps that
+    /// account's login in a file there instead.
     pub fn extra_accounts(self) -> bool {
         match self {
-            Tool::Claude | Tool::Codex | Tool::Gemini => true,
-            Tool::Antigravity => false,
+            Tool::Claude | Tool::Codex | Tool::Gemini | Tool::Antigravity => true,
         }
     }
 

@@ -27,10 +27,10 @@ export const TOOL_INFO: Record<Provider, {
   claude: { modelExample: 'sonnet', models: ['fable', 'opus', 'sonnet', 'haiku'], importSource: 'claude-agents', localModels: true, expected: true, assistants: true, extraAccounts: true },
   codex: { modelExample: 'gpt-5-codex', models: [], importSource: 'codex-agents', localModels: true, expected: true, assistants: true, extraAccounts: true },
   gemini: { modelExample: 'gemini-2.5-pro', models: [], importSource: null, localModels: false, expected: false, assistants: true, extraAccounts: true },
-  antigravity: { modelExample: 'gemini-4-neon-high', models: [], importSource: null, localModels: false, expected: false, assistants: false, extraAccounts: false },
+  antigravity: { modelExample: 'gemini-4-neon-high', models: [], importSource: null, localModels: false, expected: false, assistants: false, extraAccounts: true },
 }
 /** A tool that can have more accounts on a machine (`TOOL_INFO[p].extraAccounts`). */
-export type AccountProvider = Exclude<Provider, 'antigravity'>
+export type AccountProvider = Provider
 /** The tools that can have more accounts on a machine, in order. */
 export const ACCOUNT_PROVIDERS = PROVIDERS.filter((p): p is AccountProvider => TOOL_INFO[p].extraAccounts)
 /** Nobody can answer a permission prompt in a headless run, so the mode decides what an agent may do. No bypass mode. */
@@ -876,7 +876,8 @@ export const WorkerAccountSchema = z.object({
 })
 export type WorkerAccount = z.infer<typeof WorkerAccountSchema>
 
-/** What the person needs to finish a sign-in: the tool's page, and Codex's device code. */
+/** What the person needs to finish a sign-in: the tool's page, and Codex's device code (Claude Code and
+ * Antigravity CLI take a code the page shows instead, pasted back). */
 export const AccountPromptSchema = z.object({ url: z.string().default(''), code: z.string().default(''), error: z.string().default('') })
 export type AccountPrompt = z.infer<typeof AccountPromptSchema>
 
@@ -885,5 +886,6 @@ export const ProjectAccountsSchema = z.object({
   claude: WorkerAccountSchema.nullable().default(null),
   codex: WorkerAccountSchema.nullable().default(null),
   gemini: WorkerAccountSchema.nullable().default(null),
+  antigravity: WorkerAccountSchema.nullable().default(null),
 })
 export type ProjectAccounts = z.infer<typeof ProjectAccountsSchema>

@@ -258,7 +258,8 @@ pub struct CodeInput {
     code: Secret,
 }
 
-/// Claude Code's code, pasted by the person, for the sign-in waiting on the worker.
+/// The code the sign-in page shows (Claude Code, Antigravity CLI), pasted by the person, for the sign-in waiting
+/// on the worker.
 async fn send_code(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<CodeInput>) -> ApiResult<StatusCode> {
     let a = own_account(&s.db, &actor, id).await?;
     let code = i.code.0.trim();

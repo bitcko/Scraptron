@@ -953,7 +953,10 @@ impl Sessions {
             return Err(format!("{} can't run the CEO Manager, the Product Owner or the Scrum Master: pick another tool for it.", Tool::Antigravity));
         }
         let home = self.root.parent().unwrap_or(&self.root).to_path_buf();
-        antigravity::allow_scraptron(&antigravity::settings_file(&crate::os::home().unwrap_or_default()))?;
+        // On an extra account, the account's folder is Antigravity's home: its settings are there too.
+        let (account, account_env) = self.account(Tool::Antigravity, agent)?;
+        let own_home = account.clone().unwrap_or_else(|| crate::os::home().unwrap_or_default());
+        antigravity::allow_scraptron(&antigravity::settings_file(&own_home))?;
         let exe = std::env::current_exe().map_err(|e| format!("Could not find Scraptron's own program for the chat tools: {e}"))?;
         let mut servers = serde_json::Map::new();
         servers.insert("scraptron".into(), antigravity::mcp_entry(&exe, &self.server, &agent.pm_token, &id.to_string()));
@@ -966,20 +969,22 @@ impl Sessions {
             }
         };
         let protect = git::protected(spec);
-        let ran = self.antigravity_turn(id, turn, bin, agent, &home, protect.as_deref(), cwd, new, prompt, launch).await;
+        let on = (account.as_deref(), account_env.as_slice());
+        let ran = self.antigravity_turn(id, turn, bin, agent, &home, on, protect.as_deref(), cwd, new, prompt, launch).await;
         placed.remove();
         workspace.leave();
         ran
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn antigravity_turn(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, home: &Path, protect: Option<&Path>, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+    async fn antigravity_turn(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, home: &Path, account: (Option<&Path>, &[(String, String)]), protect: Option<&Path>, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
         let file = antigravity::conversation_file(home, &id.to_string());
         // The conversation to go on with: none on a chat's first turn, or when its id was lost.
         let mut conversation = if new { None } else { std::fs::read_to_string(&file).ok().map(|c| c.trim().to_string()).filter(|c| antigravity::valid_id(c)) };
         let mut tried = false;
         loop {
-            let cmd = guard::command(bin, &self.root, None, None, protect);
+            let mut cmd = guard::command(bin, &self.root, None, account.0, protect);
+            super::accounts::apply(&mut cmd, account.1);
             let mut child = antigravity::spawn(cmd, agent, conversation.as_deref(), cwd).map_err(|e| format!("Could not start {}: {e}", Tool::Antigravity))?;
             if !self.born(id, &child) {
                 return Err(String::new());

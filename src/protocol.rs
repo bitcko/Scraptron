@@ -386,7 +386,7 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         api_key: Option<Secret>,
     },
-    /// The code the person pasted, for Claude Code's waiting sign-in.
+    /// The code the person pasted, for a waiting Claude Code or Antigravity CLI sign-in.
     AccountCode {
         account: Uuid,
         code: Secret,

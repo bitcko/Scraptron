@@ -1,5 +1,17 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): Antigravity CLI accounts, and docs search that reads the pages
+
+Branch `feat/antigravity-accounts`.
+- **Why:** people wanted more than one account per tool on any worker, as Claude Code has. `agy` 1.5.29 has `agy login --no-browser` (prints a Google link, reads the pasted code or callback URL on stdin, 5 minutes), `agy login --status` (0 signed in: `Signed in as <email> (Google OAuth).`; 1 not) and `agy logout`. Its usual login is in the macOS keychain (`gemini` / `antigravity`). Checked on this Mac: run with `HOME` set to another folder it reports signed out there, and a sign-in made there (keychain save timed out after 5 s, so it fell back) is kept in `<home>/.gemini/antigravity-cli/antigravity-oauth-token` (owner-only), with the usual login untouched.
+- **Worker** (`worker/accounts.rs`): an Antigravity account's folder is `agy`'s `HOME` (`USERPROFILE` too on Windows); sign-in is `agy login --no-browser` with stdin piped, so the code pasted in the app reaches it as Claude Code's does (`give_code`); status is `agy login --status`, parsed for the email; sign-out `agy logout`. `sessions.rs` runs Antigravity chats on the project's account (guard told about its folder) and writes the `mcp(scraptron/*)` rule into that account's own settings.
+- **Server:** `Tool::extra_accounts` is true for every tool; migration `0060_antigravity_accounts.sql` widens the `tool` checks of `worker_accounts` and `project_accounts`.
+- **Web:** Antigravity CLI in **Sign in with another account** (link, then **Code from the sign-in page**) and in project **Accounts**.
+- **Docs search** (`landing/lib/docs/search.ts`, `load.ts`, `app/docs/doc-search.tsx`): it only looked at titles, headings and summaries, so "gemini" or "api key" found nothing. Now each page's text is indexed by part (under each heading); a hit goes to the part with most of the words (`…#heading`), shows a few words around the match and the part's heading; query words split on anything but letters and digits; Enter opens the first, Escape clears.
+- **Tests:** `accounts::tests` (status parsing), API `antigravity_runs_agents_and_has_accounts_but_no_assistants` (link, code, project pick, the run carries the account), worker `an_antigravity_account_signs_in_and_its_chats_run_on_it` (fake `agy` with `login --status/--no-browser`, logout; the chat runs with the account's folder as `HOME`), web `worker-accounts.test.tsx`, landing `docs search` (page text, anchors, punctuation).
+- **Checks:** cargo build and clippy clean; Rust 179 + 2 + 151 + 46 (`words_streamed_before_a_restart_are_not_lost` failed once in the full run under load and passed 3 of 3 alone, with and without this change); web 270, tsc, lint, build; landing 117, typecheck, build.
+- **Not checked live:** a sign-in through the app with the real `agy` on a worker, and a chat on such an account. The manual `HOME=~/agy-second agy login --no-browser` run worked.
+
 ## Latest (2026-12-11): Antigravity plans and questions show in the chat
 
 Branch `fix/antigravity-mcp-calls`.

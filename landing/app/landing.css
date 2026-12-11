@@ -641,6 +641,10 @@ html.menu-open { overflow: hidden; }
 .doc-search-hits { list-style: none; margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); display: grid; gap: 2px; }
 .doc-search-hits a { display: grid; gap: 2px; }
 .doc-search-title { color: var(--fg); }
+.doc-search-hits a { padding: 6px 8px; border-radius: 6px; text-decoration: none; }
+.doc-search-hits a:hover, .doc-search-hits a:focus-visible { background: var(--surface-2, rgba(127,127,127,.12)); }
+.doc-search-where { color: var(--muted); }
+.doc-search-snippet { color: var(--fg); opacity: .8; font-size: 13px; line-height: 1.4; }
 .doc-search-section, .doc-search-none { color: var(--muted); font-size: 13px; }
 .doc-search-none { padding: 6px 10px; }
 .docs-main { min-width: 0; }

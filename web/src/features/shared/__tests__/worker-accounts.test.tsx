@@ -49,17 +49,22 @@ describe('Worker accounts', () => {
     expect(accountsOf(r.container).accounts[0]!.status).toBe('ready')
   })
 
-  it("doesn't offer Antigravity CLI, whose login is one per machine", async () => {
+  it('signs in to another Antigravity CLI account with the code from the Google page', async () => {
     const user = userEvent.setup()
     const r = renderApp(<WorkersScreen />)
-    Object.assign((r.container.workers as LocalWorkerRepository).workers[0]!.tools, { antigravity: '1.6.0', gemini: '0.9' })
+    Object.assign((r.container.workers as LocalWorkerRepository).workers[0]!.tools, { antigravity: '1.5.29' })
     await user.click(await screen.findByRole('button', { name: 'Sign in with another account on This Mac' }))
     const dialog = await screen.findByRole('dialog', { name: 'Sign in with another account' })
-    const tools = Array.from(dialog.querySelector<HTMLSelectElement>('select[name="tool"]')!.options).map((o) => o.textContent)
-    expect(tools).toContain('Gemini CLI')
-    expect(tools).not.toContain('Antigravity CLI')
-    const refused = await accountsOf(r.container).add('w1', { tool: 'antigravity', label: 'Work' })
-    expect(!refused.ok && refused.error.userMessage).toMatch(/one login per machine/)
+    await choose(user, within(dialog).getByLabelText('Tool'), 'antigravity')
+    expect(within(dialog).queryByLabelText('API key')).not.toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('Name'), 'Work')
+    await user.click(within(dialog).getByRole('button', { name: 'Start sign-in' }))
+    const link = await within(dialog).findByRole('link', { name: /Open sign-in page/ })
+    expect(link).toHaveAttribute('href', 'https://accounts.google.com/o/oauth2/auth?x=1')
+    await user.type(within(dialog).getByLabelText('Code from the sign-in page'), '4/0Abc')
+    await user.click(within(dialog).getByRole('button', { name: 'Send code' }))
+    expect(await within(dialog).findByText('Signed in as work@example.com.')).toBeInTheDocument()
+    expect(accountsOf(r.container).accounts[0]!.tool).toBe('antigravity')
   })
 
   it('shows Codex its device code and asks Gemini for an API key', async () => {

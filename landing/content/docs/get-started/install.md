@@ -6,7 +6,7 @@ One line installs Scraptron and starts it: the server, the web app and this mach
 
 ## Before you start
 
-- **An agent tool, signed in:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex or Gemini CLI. Agents use the tool's own sign-in on each machine.
+- **An agent tool, signed in:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, Gemini CLI (with an API key) or Antigravity CLI (`agy`, with a Google sign-in). Agents use the tool's own sign-in on each machine.
 - **git**, signed in to where your repositories are (an SSH key or a credential helper).
 
 ## macOS and Linux

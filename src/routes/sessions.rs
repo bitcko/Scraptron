@@ -627,7 +627,7 @@ pub struct Picked {
 /// The tool Scraptron picks for an assistant on a worker with these `tools`: Claude Code when it is there,
 /// then Codex, then Gemini CLI.
 pub fn first_tool(tools: &serde_json::Value) -> Option<crate::tools::Tool> {
-    crate::tools::Tool::ALL.iter().copied().find(|t| tools.get(t.id()).is_some_and(serde_json::Value::is_string))
+    crate::tools::Tool::ALL.iter().copied().filter(|t| t.runs_assistants()).find(|t| tools.get(t.id()).is_some_and(serde_json::Value::is_string))
 }
 
 /// An assistant's name as people know it, for messages.

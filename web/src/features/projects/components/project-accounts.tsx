@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
-import { PROVIDERS, type Project } from '@/domain/models'
+import { ACCOUNT_PROVIDERS, type Project } from '@/domain/models'
 import { routes } from '@/lib/routes'
 import { Button } from '@/ui/atoms'
 import { Combobox, Field } from '@/ui/molecules'
@@ -15,7 +15,7 @@ export function ProjectAccountsDialog({ project, open, onOpenChange }: { project
   const tc = useTranslations('Common')
   const vm = useProjectAccounts(project.id)
   // A tool is offered when you have an account for it, or the project still uses one.
-  const tools = PROVIDERS.filter((p) => vm.mine.some((a) => a.tool === p) || vm.chosen?.[p])
+  const tools = ACCOUNT_PROVIDERS.filter((p) => vm.mine.some((a) => a.tool === p) || vm.chosen?.[p])
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t('projectTitle')} description={t('projectBody')} closeLabel={tc('close')}>
       <div className="flex flex-col gap-4">

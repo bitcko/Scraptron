@@ -20,7 +20,7 @@ import { AgentMemoryCard } from '@/features/memory/memory-cards'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 
 /** The badge of an agent imported from a tool's own agent files. */
-const IMPORTED_FROM = { claude: 'fromClaude', codex: 'fromCodex', gemini: null } as const satisfies Record<Provider, string | null>
+const IMPORTED_FROM = { claude: 'fromClaude', codex: 'fromCodex', gemini: null, antigravity: null } as const satisfies Record<Provider, string | null>
 
 export function AgentScreen() {
   const { id = '' } = useParams()

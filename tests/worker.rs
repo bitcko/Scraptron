@@ -3,7 +3,7 @@
 #![cfg(unix)]
 
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -122,6 +122,32 @@ printf '{"type":"tool_use","tool_name":"update_plan","tool_id":"1","parameters":
 printf '{"type":"result","status":"success","stats":{}}\n'
 "#;
 
+/// Reads one stream-json message from stdin like `agy --input-format stream-json`, and says what it found:
+/// Scraptron's tools in the chat folder's `.agents/mcp_config.json` (owner-only, hidden from git), the allow rule
+/// in its settings, and the instructions in the prompt. It notes each start in `agy-starts`; a conversation it
+/// doesn't know is an error on stderr.
+const FAKE_AGY: &str = r#"#!/bin/sh
+[ "$1" = "--version" ] && { echo "1.6.0"; exit 0; }
+conv=""
+for a in "$@"; do case "$a" in --conversation=*) conv="${a#--conversation=}" ;; esac; done
+line=$(cat)
+printf '%s|%s\n' "$PWD" "$*" >> "$SCRAPTRON_FAKE_DIR/agy-starts"
+if [ -n "$conv" ] && [ ! -f "$SCRAPTRON_FAKE_DIR/agy-known-$conv" ]; then echo "Error: conversation $conv not found" >&2; exit 1; fi
+[ -z "$conv" ] && conv=$(printf '%08x-0000-4000-8000-%012x' $$ "$(date +%s)")
+: > "$SCRAPTRON_FAKE_DIR/agy-known-$conv"
+tools=no; grep -q '"SCRAPTRON_PM_SESSION"' .agents/mcp_config.json 2>/dev/null && tools=yes
+private=no; [ "$(stat -f %Lp .agents/mcp_config.json 2>/dev/null || stat -c %a .agents/mcp_config.json 2>/dev/null)" = "600" ] && private=yes
+hidden=yes; git status --porcelain | grep -q agents && hidden=no
+allowed=no; grep -q 'mcp(scraptron/\*)' "$SCRAPTRON_ANTIGRAVITY_SETTINGS" 2>/dev/null && allowed=yes
+inst=no; case "$line" in *"<instructions>"*) inst=yes ;; esac
+printf '{"event":"init","conversation_id":"%s","init":{"cwd":"%s"}}\n' "$conv" "$PWD"
+printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"tools=%s private=%s "}}\n' "$tools" "$private"
+printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"hidden=%s allowed=%s instructions=%s"}}\n' "$hidden" "$allowed" "$inst"
+printf '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"(whole)"}}\n'
+printf '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Look","status":"in_progress"}]}}}}\n'
+printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"x"}}\n' "$conv"
+"#;
+
 fn fake_dir() -> &'static PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -135,6 +161,7 @@ fn fake_dir() -> &'static PathBuf {
         };
         exec("claude", FAKE);
         exec("gemini", FAKE_GEMINI);
+        exec("agy", FAKE_AGY);
         // Notifications this machine would show, one line each.
         exec("notifier", "#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> \"$SCRAPTRON_FAKE_DIR/shown\"\n");
         // Making a worktree of a project whose branch is called `slow` takes a while.
@@ -143,6 +170,8 @@ fn fake_dir() -> &'static PathBuf {
         unsafe {
             std::env::set_var("SCRAPTRON_CLAUDE", dir.join("claude"));
             std::env::set_var("SCRAPTRON_GEMINI", dir.join("gemini"));
+            std::env::set_var("SCRAPTRON_ANTIGRAVITY", dir.join("agy"));
+            std::env::set_var("SCRAPTRON_ANTIGRAVITY_SETTINGS", dir.join("agy-settings.json"));
             std::env::set_var("SCRAPTRON_NOTIFIER", dir.join("notifier"));
             std::env::set_var("SCRAPTRON_FAKE_DIR", &dir);
             std::env::set_var("GIT_TEMPLATE_DIR", dir.join("template"));
@@ -1166,6 +1195,49 @@ async fn a_gemini_agent_works_a_turn_at_a_time(db: PgPool) {
     o.becomes(chat, "idle").await;
     assert!(gemini_starts(chat)[3].contains("--session-id"), "{:?}", gemini_starts(chat));
     assert_eq!(o.said(chat, "assistant").await.iter().filter(|m| m.as_str() == "tools=yes hidden=yes instructions=yes").count(), 2);
+    assert!(o.said(chat, "error").await.is_empty(), "{:?}", o.said(chat, "error").await);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn an_antigravity_agent_works_a_turn_at_a_time(db: PgPool) {
+    let o = Office::new(db).await;
+    o.until("the worker has Antigravity CLI", 20, || async { sqlx::query_scalar::<_, Option<String>>("SELECT tools ->> 'antigravity' FROM workers WHERE id = $1").bind(o.worker).fetch_one(&o.db).await.unwrap().is_some() }).await;
+    sqlx::query("UPDATE agents SET provider = 'antigravity' WHERE id = $1").bind(o.agent).execute(&o.db).await.unwrap();
+    let worktree = |chat: Uuid| {
+        let db = o.db.clone();
+        async move { PathBuf::from(sqlx::query_scalar::<_, String>("SELECT worktree FROM sessions WHERE id = $1").bind(chat).fetch_one(&db).await.unwrap()) }
+    };
+    let starts = |dir: &Path| -> Vec<String> {
+        let dir = dir.to_string_lossy().into_owned();
+        std::fs::read_to_string(fake_dir().join("agy-starts")).unwrap_or_default().lines().filter_map(|l| l.strip_prefix(&format!("{dir}|")).map(String::from)).collect()
+    };
+
+    // First turn: a new conversation, with the instructions, Scraptron's tools (allowed) and nothing for git to see.
+    let chat = o.chat("hello").await;
+    o.has_said(chat, "tools=yes private=yes hidden=yes allowed=yes instructions=yes").await;
+    o.becomes(chat, "idle").await;
+    let dir = worktree(chat).await;
+    assert!(!starts(&dir)[0].contains("--conversation"), "{:?}", starts(&dir));
+    assert!(starts(&dir)[0].contains("--mode=accept-edits"), "Accept edits, the default: {:?}", starts(&dir));
+    assert!(!starts(&dir)[0].contains("hello"), "the prompt never goes on the command line");
+    o.until("the tools file is put back", 10, || async { !dir.join(".agents").exists() }).await;
+    assert!(o.said(chat, "assistant").await.iter().all(|m| !m.contains("(whole)")), "streamed text isn't repeated");
+
+    // Next turn: the same conversation, without the instructions again.
+    o.say(chat, "again").await;
+    o.has_said(chat, "tools=yes private=yes hidden=yes allowed=yes instructions=no").await;
+    o.becomes(chat, "idle").await;
+    assert!(starts(&dir)[1].contains("--conversation="), "{:?}", starts(&dir));
+
+    // Antigravity lost the conversation: it starts again, once, with the instructions.
+    for f in std::fs::read_dir(fake_dir()).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().starts_with("agy-known-")) {
+        let _ = std::fs::remove_file(f.path());
+    }
+    o.say(chat, "third").await;
+    o.until("a new start after the failed resume", 20, || async { starts(&dir).len() == 4 }).await;
+    o.becomes(chat, "idle").await;
+    assert!(!starts(&dir)[3].contains("--conversation"), "{:?}", starts(&dir));
+    assert_eq!(o.said(chat, "assistant").await.iter().filter(|m| m.contains("instructions=yes")).count(), 2);
     assert!(o.said(chat, "error").await.is_empty(), "{:?}", o.said(chat, "error").await);
 }
 

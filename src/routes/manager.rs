@@ -213,7 +213,7 @@ async fn runs_on(s: &AppState, actor: &Actor, chosen: Option<crate::tools::Tool>
     let has = |t: crate::tools::Tool| tools.iter().any(|w| w.get(t.id()).is_some_and(Value::is_string));
     Ok(match chosen {
         Some(t) => has(t).then_some(t),
-        None => crate::tools::Tool::ALL.iter().copied().find(|t| has(*t)),
+        None => crate::tools::Tool::ALL.iter().copied().filter(|t| t.runs_assistants()).find(|t| has(*t)),
     })
 }
 
@@ -245,7 +245,14 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
     };
     let (auto_tool, provider) = match b.tool.as_deref() {
         Some("auto") => (true, r.provider.clone()),
-        Some(t) => (false, crate::validate::one_of("Tool", t, crate::validate::PROVIDERS)?.to_string()),
+        Some(t) => {
+            let t = crate::validate::one_of("Tool", t, crate::validate::PROVIDERS)?;
+            let tool = crate::tools::Tool::of(&t);
+            if !tool.runs_assistants() {
+                return Err(AppError::bad(format!("{tool} can't run an assistant (it can't be held to Scraptron's tools only). Pick another tool.")));
+            }
+            (false, t.to_string())
+        }
         // Before there was a choice, a model alone was a Claude model: it still picks Claude Code.
         None if r.auto_tool && b.model.as_deref().is_some_and(|m| !m.trim().is_empty()) => (false, crate::tools::Tool::Claude.id().to_string()),
         None => (r.auto_tool, r.provider.clone()),

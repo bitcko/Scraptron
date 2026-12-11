@@ -43,6 +43,11 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
     })
     const mgr = await r.container.manager.settings()
     expect(mgr.ok && mgr.value).toMatchObject({ tool: 'auto', model: '' })
+    // Antigravity CLI can't be held to Scraptron's tools, so no assistant runs on it.
+    const tools = Array.from(document.querySelector<HTMLSelectElement>('select[name="tool"]')!.options).map((o) => o.value)
+    expect(tools).toEqual(['auto', 'claude', 'codex', 'gemini'])
+    const refused = await r.container.manager.updateSettings({ tool: 'antigravity' }, 'product_owner')
+    expect(!refused.ok && refused.error.userMessage).toMatch(/can't run an assistant/)
   })
 
   it('opens the Scrum Master settings from its card, for viewers too', async () => {

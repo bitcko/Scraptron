@@ -66,7 +66,11 @@ pub struct ProjectAccountInput {
 }
 
 fn tool_of(id: &str) -> ApiResult<Tool> {
-    Tool::parse(id).ok_or_else(|| AppError::bad(format!("Pick {}.", Tool::names_or())))
+    let tool = Tool::parse(id).ok_or_else(|| AppError::bad(format!("Pick {}.", Tool::names_or())))?;
+    if !tool.extra_accounts() {
+        return Err(AppError::bad(format!("{tool} keeps one login per machine (in the system's keychain), so it can't have more accounts. Its chats use the machine's own sign-in.")));
+    }
+    Ok(tool)
 }
 
 /// Is this worker `actor`'s own machine? Anything else is "not found", admins included.
@@ -160,7 +164,7 @@ pub async fn project_account(db: &PgPool, project: Uuid, tool: &str) -> sqlx::Re
 
 async fn accounts_of(db: &PgPool, actor: &Actor, project: Uuid) -> ApiResult<serde_json::Value> {
     let mut out = serde_json::Map::new();
-    for t in Tool::ALL {
+    for t in Tool::ALL.iter().filter(|t| t.extra_accounts()) {
         let mut a = project_account(db, project, t.id()).await?;
         // Which account is the project's to see; whose email it is, only its owner's.
         if let Some(a) = a.as_mut() {

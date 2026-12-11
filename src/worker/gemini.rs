@@ -135,30 +135,40 @@ impl Workspace {
     /// `extra`: the person's own servers (`super::mcp_servers::gemini`), beside Scraptron's. `mode`: which of
     /// Scraptron's tool lists (`mcp_entry`).
     pub fn enter(cwd: &Path, exe: &Path, extra: &serde_json::Map<String, Value>, mode: &str) -> Result<Workspace, String> {
-        let dir = cwd.join(".gemini");
-        let file = dir.join("settings.json");
-        let before = std::fs::read_to_string(&file).ok();
+        let mut servers = serde_json::Map::new();
+        servers.insert("scraptron".into(), mcp_entry(exe, mode));
+        servers.extend(extra.clone());
+        Workspace::place(cwd, ".gemini", "settings.json", servers, "Gemini CLI")
+    }
+
+    /// `servers` in the `mcpServers` of `<cwd>/<dir>/<file>` for one turn, beside what the project has there.
+    /// `tool`: its name, for the message when the file can't be read.
+    pub fn place(cwd: &Path, dir: &str, file: &str, servers: serde_json::Map<String, Value>, tool: &str) -> Result<Workspace, String> {
+        let dir_path = cwd.join(dir);
+        let file_path = dir_path.join(file);
+        let before = std::fs::read_to_string(&file_path).ok();
         let mut settings = match &before {
             Some(text) => serde_json::from_str::<Value>(text)
                 .ok()
                 .filter(Value::is_object)
-                .ok_or_else(|| format!("{} isn't plain JSON (comments?), so Scraptron can't add its tools to it for Gemini CLI. Remove the comments, or move the file.", file.display()))?,
+                .ok_or_else(|| format!("{} isn't plain JSON (comments?), so Scraptron can't add its tools to it for {tool}. Remove the comments, or move the file.", file_path.display()))?,
             None => json!({}),
         };
         if !settings["mcpServers"].is_object() {
             settings["mcpServers"] = json!({});
         }
-        settings["mcpServers"]["scraptron"] = mcp_entry(exe, mode);
-        for (name, entry) in extra {
-            settings["mcpServers"][name] = entry.clone();
+        let ours = servers.keys().cloned().collect();
+        for (name, entry) in servers {
+            settings["mcpServers"][name] = entry;
         }
-        let made_dir = !dir.is_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+        let made_dir = !dir_path.is_dir();
+        std::fs::create_dir_all(&dir_path).map_err(|e| format!("Could not create {}: {e}", dir_path.display()))?;
         let wrote = serde_json::to_string_pretty(&settings).unwrap_or_default();
-        std::fs::write(&file, &wrote).map_err(|e| format!("Could not write {}: {e}", file.display()))?;
-        hide_from_git(cwd, "/.gemini/settings.json");
-        let ours = std::iter::once("scraptron".to_string()).chain(extra.keys().cloned()).collect();
-        Ok(Workspace { file, before, wrote, made_dir, ours })
+        crate::os::private_file(&file_path, false)
+            .and_then(|mut f| std::io::Write::write_all(&mut f, wrote.as_bytes()))
+            .map_err(|e| format!("Could not write {}: {e}", file_path.display()))?;
+        hide_from_git(cwd, &format!("/{dir}/{file}"));
+        Ok(Workspace { file: file_path, before, wrote, made_dir, ours })
     }
 
     pub fn leave(self) {

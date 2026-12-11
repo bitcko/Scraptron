@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { CircleCheck, ExternalLink } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { PROVIDERS, type Provider, type Worker, type WorkerAccount } from '@/domain/models'
+import { ACCOUNT_PROVIDERS, type Provider, type Worker, type WorkerAccount } from '@/domain/models'
 import { Button, Input, Spinner } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
@@ -51,7 +51,7 @@ export function AccountSignInDialog({ worker, again, open, onOpenChange }: { wor
             <>
               <Field label={t('tool')}>
                 <Select {...register('tool')}>
-                  {PROVIDERS.filter((p) => !!worker.tools[p]).map((p) => (
+                  {ACCOUNT_PROVIDERS.filter((p) => !!worker.tools[p]).map((p) => (
                     <option key={p} value={p}>{tw(`tool.${p}`)}</option>
                   ))}
                 </Select>

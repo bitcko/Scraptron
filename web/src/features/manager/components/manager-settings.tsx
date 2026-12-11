@@ -125,7 +125,7 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
               )}
               <Field label={t('tool')} hint={t('toolHint', { who: name })} className="sm:col-span-2">
                 <Select {...register('tool')}>
-                  {MANAGER_TOOLS.map((m) => (<option key={m} value={m}>{m === 'auto' ? t('toolAuto') : ts(m)}</option>))}
+                  {MANAGER_TOOLS.filter((m) => m === 'auto' || TOOL_INFO[m].assistants).map((m) => (<option key={m} value={m}>{m === 'auto' ? t('toolAuto') : ts(m)}</option>))}
                 </Select>
               </Field>
               {tool && TOOL_INFO[tool].localModels && (

@@ -106,7 +106,7 @@ fn homes(root: &Path) -> Vec<PathBuf> {
 /// The secrets in a Scraptron folder that no agent reads: the server's files, other chats' tokens and
 /// configurations, and the tools' extra accounts.
 const SECRET_FILES: [&str; 5] = ["token", "secret.key", "setup-code", "worker.env", "access-token"];
-const SECRET_DIRS: [&str; 5] = ["mcp", "codex-threads", "agents", "postgres", "accounts"];
+const SECRET_DIRS: [&str; 6] = ["mcp", "codex-threads", "antigravity-conversations", "agents", "postgres", "accounts"];
 
 /// Codex's sandbox, for the commands it runs (`sandbox`: `read-only` or `workspace-write`), with the same
 /// secrets closed: a permission profile on its command line. A thread started with its own `sandbox` would

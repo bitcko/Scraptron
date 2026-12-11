@@ -9,7 +9,7 @@ import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useImportAgents } from '../use-agents-view-model'
 
 /** Where each tool keeps its agents, said under the picker. */
-const IMPORT_HINT = { claude: 'importClaudeHint', codex: 'importCodexHint', gemini: null } as const satisfies Record<Provider, string | null>
+const IMPORT_HINT = { claude: 'importClaudeHint', codex: 'importCodexHint', gemini: null, antigravity: null } as const satisfies Record<Provider, string | null>
 
 /** Import the agents you already use in Claude Code or Codex, from one of your own machines. */
 export function ImportAgentsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {

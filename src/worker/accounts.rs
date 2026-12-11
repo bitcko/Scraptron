@@ -38,6 +38,8 @@ pub fn env_for(tool: Tool, folder: &Path) -> Vec<(String, String)> {
             }
             v
         }
+        // No extra accounts (`Tool::extra_accounts`): its login is in the system's keychain.
+        Tool::Antigravity => Vec::new(),
     }
 }
 
@@ -48,6 +50,7 @@ fn hidden(tool: Tool) -> &'static [&'static str] {
         Tool::Claude => &["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"],
         Tool::Codex => &["OPENAI_API_KEY", "CODEX_API_KEY"],
         Tool::Gemini => &["GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_GENAI_USE_VERTEXAI", "GOOGLE_GENAI_USE_GCA"],
+        Tool::Antigravity => &[],
     }
 }
 
@@ -119,7 +122,7 @@ pub fn parse_status(tool: Tool, out: &str) -> (bool, String) {
             let out = plain(out).to_ascii_lowercase();
             (out.contains("logged in") && !out.contains("not logged in"), String::new())
         }
-        Tool::Gemini => (false, String::new()),
+        Tool::Gemini | Tool::Antigravity => (false, String::new()),
     }
 }
 

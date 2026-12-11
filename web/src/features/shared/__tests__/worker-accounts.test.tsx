@@ -49,6 +49,19 @@ describe('Worker accounts', () => {
     expect(accountsOf(r.container).accounts[0]!.status).toBe('ready')
   })
 
+  it("doesn't offer Antigravity CLI, whose login is one per machine", async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<WorkersScreen />)
+    Object.assign((r.container.workers as LocalWorkerRepository).workers[0]!.tools, { antigravity: '1.6.0', gemini: '0.9' })
+    await user.click(await screen.findByRole('button', { name: 'Sign in with another account on This Mac' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Sign in with another account' })
+    const tools = Array.from(dialog.querySelector<HTMLSelectElement>('select[name="tool"]')!.options).map((o) => o.textContent)
+    expect(tools).toContain('Gemini CLI')
+    expect(tools).not.toContain('Antigravity CLI')
+    const refused = await accountsOf(r.container).add('w1', { tool: 'antigravity', label: 'Work' })
+    expect(!refused.ok && refused.error.userMessage).toMatch(/one login per machine/)
+  })
+
   it('shows Codex its device code and asks Gemini for an API key', async () => {
     const user = userEvent.setup()
     const r = renderApp(<WorkersScreen />)

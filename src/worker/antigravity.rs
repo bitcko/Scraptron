@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Antigravity CLI (`agy`, Google's successor to Gemini CLI for Google sign-in): one headless run per turn, its
+//! prompt on stdin as one stream-json message, resumed by the conversation id it gave on the first turn
+//! (`--conversation`). Facts from antigravity.google/docs (cli/headless, cli/reference, mcp, permissions, rules).
+//!
+//! It takes MCP servers only from config files: per run, the workspace's `.agents/mcp_config.json`, which
+//! [`super::gemini::Workspace`] fills for the turn and puts back after it. That file has no variables, so the
+//! chat's own token is written in it for the turn (owner-only, hidden from git, gone after). MCP calls ask for
+//! approval unless an allow rule covers them, and a headless run quietly refuses what would ask, so
+//! [`allow_scraptron`] keeps `mcp(scraptron/*)` in its settings' allow list.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use serde_json::{json, Value};
+use tokio::process::{Child, Command};
+
+use crate::protocol::{AgentSpec, SessionEvent};
+
+pub fn find_antigravity() -> Option<PathBuf> {
+    let home = crate::os::home().unwrap_or_default();
+    let mut cands: Vec<PathBuf> = std::env::var("SCRAPTRON_ANTIGRAVITY").ok().map(PathBuf::from).into_iter().collect();
+    cands.extend(crate::os::program_names("agy").into_iter().map(|n| home.join(".local/bin").join(n)));
+    if cfg!(windows) {
+        cands.extend(crate::os::program_names("agy").into_iter().map(|n| home.join("AppData/Local/agy/bin").join(n)));
+    }
+    if cfg!(unix) {
+        cands.extend(["/usr/local/bin/agy", "/opt/homebrew/bin/agy"].map(PathBuf::from));
+    }
+    crate::os::find_program("agy", cands)
+}
+
+/// Antigravity's mode for a Scraptron permission mode. Nobody can approve anything in a headless run, so what
+/// would ask is refused. Its `auto` needs its own sandbox, which can't start inside the worker's guard: full auto
+/// works as Accept edits (file edits, no commands). Empty: its default mode, which asks for edits too.
+pub fn mode(permission: &str) -> &'static str {
+    match permission {
+        "plan" => "plan",
+        "acceptEdits" | "auto" => "accept-edits",
+        _ => "", // manual
+    }
+}
+
+/// The command line. The prompt goes to stdin, so nothing a person typed reaches the command line. The mode is
+/// always given: unset, a headless run would pick `auto`.
+pub fn args(agent: &AgentSpec, conversation: Option<&str>) -> Vec<String> {
+    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode))];
+    if let Some(c) = conversation.filter(|c| valid_id(c)) {
+        a.push(format!("--conversation={c}"));
+    }
+    if !agent.model.is_empty() {
+        a.push(format!("--model={}", agent.model));
+    }
+    a
+}
+
+/// A conversation id as Antigravity gives them (a UUID): read from a file an agent could have written, so
+/// nothing else reaches the command line.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_hexdigit() || c == '-') && !id.starts_with('-')
+}
+
+/// What goes to stdin: one user message, then the end of input (the run ends after this turn). Antigravity has no
+/// way to add to its system prompt, so the agent's instructions open the first turn of a chat.
+pub fn stdin_line(agent: &AgentSpec, prompt: &str, first: bool) -> String {
+    let text = if first { format!("<instructions>\n{}\n</instructions>\n\n{prompt}", super::claude::system_prompt(agent)) } else { prompt.to_string() };
+    format!("{}\n", json!({ "event": "user", "message": { "content": text } }))
+}
+
+/// `cmd`: the program, guarded (`super::guard::command`).
+pub fn spawn(mut cmd: Command, agent: &AgentSpec, conversation: Option<&str>, cwd: &Path) -> std::io::Result<Child> {
+    cmd.args(args(agent, conversation))
+        .current_dir(cwd)
+        // Its terminal progress bar: never wanted in a pipe.
+        .env("AGY_CLI_OSC94", "off")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    crate::os::own_group(&mut cmd);
+    cmd.spawn()
+}
+
+/// The `scraptron` entry of `.agents/mcp_config.json`: `scraptron mcp` with the agents' tool list, for this
+/// chat. Antigravity expands no variables in it, so the values are written as they are.
+pub fn mcp_entry(exe: &Path, server: &str, token: &str, session: &str) -> Value {
+    json!({
+        "command": exe.to_string_lossy(),
+        "args": ["mcp"],
+        "env": {
+            "SCRAPTRON_MCP_MODE": "agent",
+            "SCRAPTRON_SERVER": server,
+            "SCRAPTRON_PM_TOKEN": token,
+            "SCRAPTRON_PM_SESSION": session
+        }
+    })
+}
+
+/// The allow rule for Scraptron's own tools: the server checks who may do what, so Antigravity needn't ask
+/// (nobody could answer, and a headless run would refuse them).
+pub const ALLOW_SCRAPTRON: &str = "mcp(scraptron/*)";
+
+/// Antigravity's settings file: `~/.gemini/antigravity-cli/settings.json` (`SCRAPTRON_ANTIGRAVITY_SETTINGS`
+/// names another, for tests that must not touch the person's own).
+pub fn settings_file(home: &Path) -> PathBuf {
+    match std::env::var_os("SCRAPTRON_ANTIGRAVITY_SETTINGS").map(PathBuf::from).filter(|p| p.is_absolute()) {
+        Some(p) => p,
+        None => home.join(".gemini").join("antigravity-cli").join("settings.json"),
+    }
+}
+
+/// Keeps [`ALLOW_SCRAPTRON`] in the `permissions.allow` of Antigravity's settings, and changes nothing else in
+/// them. A deny or ask rule the person wrote still wins (Antigravity's order). Unreadable settings (not JSON)
+/// are left alone, and the chat is told why.
+pub fn allow_scraptron(file: &Path) -> Result<(), String> {
+    let before = std::fs::read_to_string(file).ok();
+    let mut settings = match &before {
+        Some(text) => serde_json::from_str::<Value>(text)
+            .ok()
+            .filter(Value::is_object)
+            .ok_or_else(|| format!("{} isn't plain JSON, so Scraptron can't allow its tools there for Antigravity CLI. Fix the file, or add \"{ALLOW_SCRAPTRON}\" to permissions.allow yourself.", file.display()))?,
+        None => json!({}),
+    };
+    if !settings["permissions"].is_object() {
+        settings["permissions"] = json!({});
+    }
+    if !settings["permissions"]["allow"].is_array() {
+        settings["permissions"]["allow"] = json!([]);
+    }
+    let allow = settings["permissions"]["allow"].as_array_mut().expect("an array");
+    if allow.iter().any(|r| r == ALLOW_SCRAPTRON) {
+        return Ok(());
+    }
+    allow.push(json!(ALLOW_SCRAPTRON));
+    if let Some(dir) = file.parent() {
+        crate::os::make_private_dir(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    }
+    let text = serde_json::to_string_pretty(&settings).unwrap_or_default();
+    crate::os::private_file(file, false).and_then(|mut f| std::io::Write::write_all(&mut f, format!("{text}\n").as_bytes())).map_err(|e| format!("Could not write {}: {e}", file.display()))
+}
+
+/// Antigravity's name for one of its tools, or for one of Scraptron's, as Claude Code names it, so the chat shows
+/// plans, questions and steps the same way. Other names are kept.
+fn tool_name(name: &str) -> String {
+    for prefix in ["mcp__scraptron__", "mcp_scraptron_", "scraptron__", "scraptron/", "scraptron."] {
+        if let Some(bare) = name.strip_prefix(prefix) {
+            return format!("mcp__scraptron__{bare}");
+        }
+    }
+    match name {
+        "update_plan" | "ask_user" | "list_teammates" | "ask_agent" | "remember" | "recall" | "forget" | "review_task" | "list_attachments" | "read_attachment" => format!("mcp__scraptron__{name}"),
+        "run_command" => "Bash".into(),
+        "read_file" | "view_file" => "Read".into(),
+        "write_file" | "write_to_file" => "Write".into(),
+        "replace_file_content" | "multi_replace_file_content" | "edit_file" => "Edit".into(),
+        "find_by_name" | "glob" => "Glob".into(),
+        "grep_search" | "grep" => "Grep".into(),
+        "list_dir" | "list_directory" => "LS".into(),
+        "read_url_content" | "read_url" => "WebFetch".into(),
+        "search_web" => "WebSearch".into(),
+        other => other.to_string(),
+    }
+}
+
+/// What one run has shown so far: the conversation it is in, and its steps.
+#[derive(Default)]
+pub struct Reader {
+    /// From the run's first event: what the next turn resumes.
+    pub conversation: Option<String>,
+    /// A text block is open in the chat.
+    in_text: bool,
+    /// Steps whose text came in pieces (their last, whole update adds nothing).
+    streamed: std::collections::HashSet<u64>,
+    /// Tool steps already shown.
+    shown: std::collections::HashSet<u64>,
+}
+
+impl Reader {
+    fn close(&mut self) -> Vec<SessionEvent> {
+        if std::mem::take(&mut self.in_text) {
+            vec![SessionEvent::TextDone { text: String::new() }]
+        } else {
+            vec![]
+        }
+    }
+
+    /// Turns one stdout line (one stream-json event) into session events.
+    pub fn line(&mut self, line: &str) -> Vec<SessionEvent> {
+        let Ok(j) = serde_json::from_str::<Value>(line) else {
+            return vec![];
+        };
+        if let Some(c) = j["conversation_id"].as_str().or(j["step_update"]["conversation_id"].as_str()).or(j["result"]["conversation_id"].as_str()) {
+            if self.conversation.is_none() && valid_id(c) {
+                self.conversation = Some(c.to_string());
+            }
+        }
+        match j["event"].as_str() {
+            Some("step_update") => self.step(&j["step_update"]),
+            Some("result") => {
+                let r = &j["result"];
+                let mut out = self.close();
+                let failed = r["status"].as_str().is_some_and(|s| s != "SUCCESS");
+                let why = r["error"].as_str().or(r["error"]["message"].as_str()).filter(|e| !e.is_empty());
+                out.push(SessionEvent::Result {
+                    cost_usd: 0.0,
+                    is_error: failed,
+                    text: if failed { why.map(str::to_string).unwrap_or_else(|| format!("Antigravity CLI stopped ({}).", r["status"].as_str().unwrap_or("no status"))) } else { String::new() },
+                });
+                out
+            }
+            _ => vec![],
+        }
+    }
+
+    fn step(&mut self, s: &Value) -> Vec<SessionEvent> {
+        let index = s["step_index"].as_u64().unwrap_or(u64::MAX);
+        let done = s["state"] == "DONE";
+        match s["step_type"].as_str() {
+            Some("agent_response") => {
+                let text = s["text_delta"].as_str().unwrap_or("");
+                // Pieces while it streams; the last update repeats nothing new once pieces came.
+                if !done {
+                    self.streamed.insert(index);
+                } else if self.streamed.contains(&index) {
+                    return vec![];
+                }
+                if text.is_empty() {
+                    return vec![];
+                }
+                self.in_text = true;
+                vec![SessionEvent::TextDelta { text: text.to_string() }]
+            }
+            Some("tool") if !self.shown.contains(&index) => {
+                let info = &s["tool_info"];
+                let raw = info["name"].as_str().or(s["tool_name"].as_str()).unwrap_or("tool");
+                // Shown once, as soon as its input is known.
+                if info["parameters"].is_null() && !done {
+                    return vec![];
+                }
+                self.shown.insert(index);
+                let mut out = self.close();
+                let name = tool_name(raw);
+                // Asking a teammate shows as the message it sends, not as a step.
+                if name != "mcp__scraptron__ask_agent" {
+                    let input = match &info["parameters"] {
+                        Value::String(t) => serde_json::from_str(t).unwrap_or(Value::Null),
+                        v => v.clone(),
+                    };
+                    out.push(super::claude::tool_event(&name, &input));
+                }
+                out
+            }
+            _ => vec![],
+        }
+    }
+}
+
+/// Antigravity couldn't find the conversation to resume (a first answer was cut off, or it was cleaned).
+pub fn no_such_conversation(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    t.contains("conversation") && (t.contains("not found") || t.contains("no conversation") || t.contains("does not exist") || t.contains("unknown") || t.contains("invalid"))
+}
+
+/// Where a chat's conversation id is kept between turns: `<home>/antigravity-conversations/<session>` (a secret
+/// folder to agents, like Codex's threads: another chat's id would resume its conversation).
+pub fn conversation_file(home: &Path, session: &str) -> PathBuf {
+    home.join("antigravity-conversations").join(session)
+}
+
+/// The models `agy models` prints: the first word of each line that looks like a model slug
+/// (`gemini-4-neon-xhigh   Gemini 4 Neon (XHigh)`). Bullets and headings are skipped.
+pub fn parse_models(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.trim().trim_start_matches(['-', '*', '•']).split_whitespace().next())
+        .filter(|w| w.contains('-') && w.chars().next().is_some_and(|c| c.is_ascii_lowercase()) && w.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '-' | '.' | '_')))
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn agent(mode: &str) -> AgentSpec {
+        AgentSpec { name: "writer".into(), display_name: "Ana".into(), provider: "antigravity".into(), instructions: "Write clearly.".into(), model: "gemini-4-neon-high".into(), permission_mode: mode.into(), kind: "agent".into(), pm_token: "tok".into(), git_access: false, local: String::new(), mcp: Vec::new(), skills: Vec::new(), account: None }
+    }
+
+    #[test]
+    fn command_line_has_no_prompt_and_maps_modes() {
+        let a = args(&agent("acceptEdits"), None);
+        assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode=accept-edits", "--model=gemini-4-neon-high"]);
+        let id = "0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d";
+        assert!(args(&agent("plan"), Some(id)).contains(&format!("--conversation={id}")));
+        assert!(!args(&agent("plan"), Some("--evil")).iter().any(|x| x.contains("evil")), "only ids go on the command line");
+        assert_eq!(mode("manual"), "", "its default: asks, so refused headless");
+        assert_eq!(mode("auto"), "accept-edits", "never its own auto");
+        assert_eq!(mode("bypassPermissions"), "");
+        assert!(args(&agent("manual"), None).contains(&"--mode=".to_string()), "always pinned");
+        let first: Value = serde_json::from_str(stdin_line(&agent("plan"), "Hello", true).trim()).unwrap();
+        assert_eq!(first["event"], "user");
+        let text = first["message"]["content"].as_str().unwrap();
+        assert!(text.starts_with("<instructions>\n") && text.contains("Write clearly.") && text.ends_with("</instructions>\n\nHello"));
+        let next: Value = serde_json::from_str(stdin_line(&agent("plan"), "Hi \"there\"\nok", false).trim()).unwrap();
+        assert_eq!(next["message"]["content"], "Hi \"there\"\nok");
+        assert!(stdin_line(&agent("plan"), "a\nb", false).ends_with("}\n") && stdin_line(&agent("plan"), "a\nb", false).lines().count() == 1, "one line");
+    }
+
+    #[test]
+    fn events_become_chat_events() {
+        let mut r = Reader::default();
+        let mut all = vec![];
+        for l in [
+            r#"{"event":"init","conversation_id":"0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d","init":{"cwd":"/w","tools":["run_command"],"permission_mode":"request-review"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":0,"state":"DONE","step_type":"user_input","text_delta":"hi"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"Let me "}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"look."}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"Let me look."}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"ACTIVE","step_type":"tool","tool_name":"run_command"}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_name":"run_command","tool_info":{"name":"run_command","parameters":{"command":"ls -la"},"output":"x"}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Read","status":"in_progress"}]}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Read","status":"in_progress"}]}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":4,"state":"DONE","step_type":"tool","tool_info":{"name":"mcp_scraptron_ask_agent","parameters":{"to":"x"}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":5,"state":"DONE","step_type":"agent_response","text_delta":"Done."}}"#,
+            r#"{"event":"result","result":{"conversation_id":"0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d","status":"SUCCESS","response":"Done.","num_turns":1}}"#,
+            "not json",
+        ] {
+            all.extend(r.line(l));
+        }
+        assert_eq!(r.conversation.as_deref(), Some("0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d"));
+        let kinds: Vec<String> = all.iter().map(|e| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+        assert_eq!(kinds, ["text_delta", "text_delta", "text_done", "tool", "todos", "text_delta", "text_done", "result"]);
+        match &all[3] {
+            SessionEvent::Tool { summary, .. } => assert_eq!(summary, "Bash · ls -la"),
+            e => panic!("{e:?}"),
+        }
+        let failed = Reader::default().line(r#"{"event":"result","result":{"status":"ERROR","error":"Quota exceeded"}}"#);
+        assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text == "Quota exceeded"));
+        let failed = Reader::default().line(r#"{"event":"result","result":{"status":"CANCELED"}}"#);
+        assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text.contains("CANCELED")));
+    }
+
+    #[test]
+    fn scraptrons_tools_are_allowed_and_nothing_else_changes() {
+        let dir = std::env::temp_dir().join(format!("scraptron-agy-{}", uuid::Uuid::new_v4()));
+        let file = dir.join(".gemini/antigravity-cli/settings.json");
+        // None yet: made with the rule only.
+        allow_scraptron(&file).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v, json!({ "permissions": { "allow": [ALLOW_SCRAPTRON] } }));
+        // The person's own: kept, the rule added once.
+        std::fs::write(&file, r#"{"model":"x","permissions":{"allow":["command(git)"],"deny":["mcp(scraptron/forget)"]}}"#).unwrap();
+        allow_scraptron(&file).unwrap();
+        allow_scraptron(&file).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v["model"], "x");
+        assert_eq!(v["permissions"]["allow"], json!(["command(git)", ALLOW_SCRAPTRON]));
+        assert_eq!(v["permissions"]["deny"], json!(["mcp(scraptron/forget)"]), "a deny of theirs stays and wins");
+        // Not JSON: said, and left alone.
+        std::fs::write(&file, "// mine\n{}").unwrap();
+        assert!(allow_scraptron(&file).unwrap_err().contains("isn't plain JSON"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "// mine\n{}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_workspace_config_carries_the_tools_for_one_turn() {
+        let dir = std::env::temp_dir().join(format!("scraptron-agy-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut servers = serde_json::Map::new();
+        servers.insert("scraptron".into(), mcp_entry(Path::new("/opt/scraptron"), "http://127.0.0.1:4780", "tok", "s1"));
+        let w = super::super::gemini::Workspace::place(&dir, ".agents", "mcp_config.json", servers, "Antigravity CLI").unwrap();
+        let file = dir.join(".agents/mcp_config.json");
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!(v["mcpServers"]["scraptron"]["env"]["SCRAPTRON_PM_SESSION"], "s1");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600, "the chat's token: owner only");
+        }
+        w.leave();
+        assert!(!dir.join(".agents").exists(), "gone with its folder");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn names_ids_and_models() {
+        assert_eq!(tool_name("scraptron/ask_user"), "mcp__scraptron__ask_user");
+        assert_eq!(tool_name("run_command"), "Bash");
+        assert_eq!(tool_name("other/x"), "other/x");
+        assert!(valid_id("0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d"));
+        assert!(!valid_id("-x") && !valid_id("a b") && !valid_id(""));
+        assert!(no_such_conversation("Error: conversation 0b5c not found"));
+        assert!(!no_such_conversation("Quota exceeded"));
+        assert_eq!(conversation_file(Path::new("/h"), "s"), PathBuf::from("/h/antigravity-conversations/s"));
+        let out = "gemini-4-neon-xhigh      Gemini 4 Neon (XHigh)\ngemini-3.8-flash-high    Gemini 3.8 Flash (High)\n\nModels:\n - gemini-pro-orchestrator-neon  Orchestrator (Neon)\n";
+        assert_eq!(parse_models(out), ["gemini-4-neon-xhigh", "gemini-3.8-flash-high", "gemini-pro-orchestrator-neon"]);
+    }
+}

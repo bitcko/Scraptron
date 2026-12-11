@@ -6,7 +6,7 @@ export const PROJECT_STATUSES = ['active', 'paused', 'done', 'archived'] as cons
 export const TASK_STATUSES = ['backlog', 'proposed', 'approved', 'queued', 'running', 'review', 'done', 'rejected', 'failed'] as const
 export const PRIORITIES = ['high', 'normal', 'low'] as const
 /** The tools an agent can run on, in the order people see them (the server's `tools::Tool`). */
-export const PROVIDERS = ['claude', 'codex', 'gemini'] as const
+export const PROVIDERS = ['claude', 'codex', 'gemini', 'antigravity'] as const
 export type Provider = (typeof PROVIDERS)[number]
 /** What differs by tool. Typed for every tool, so adding one fails the type check until it is described here. */
 export const TOOL_INFO: Record<Provider, {
@@ -17,13 +17,22 @@ export const TOOL_INFO: Record<Provider, {
   importSource: string | null
   /** Can run on Ollama or LM Studio on the worker. */
   localModels: boolean
-  /** A worker without it is told to install it (Gemini CLI is an extra). */
+  /** A worker without it is told to install it (Gemini CLI and Antigravity CLI are extras). */
   expected: boolean
+  /** Can run the CEO Manager, the Product Owner and the Scrum Master (held to Scraptron's tools only). */
+  assistants: boolean
+  /** Can sign in to more accounts on one machine (Antigravity CLI keeps one login, in the keychain). */
+  extraAccounts: boolean
 }> = {
-  claude: { modelExample: 'sonnet', models: ['fable', 'opus', 'sonnet', 'haiku'], importSource: 'claude-agents', localModels: true, expected: true },
-  codex: { modelExample: 'gpt-5-codex', models: [], importSource: 'codex-agents', localModels: true, expected: true },
-  gemini: { modelExample: 'gemini-2.5-pro', models: [], importSource: null, localModels: false, expected: false },
+  claude: { modelExample: 'sonnet', models: ['fable', 'opus', 'sonnet', 'haiku'], importSource: 'claude-agents', localModels: true, expected: true, assistants: true, extraAccounts: true },
+  codex: { modelExample: 'gpt-5-codex', models: [], importSource: 'codex-agents', localModels: true, expected: true, assistants: true, extraAccounts: true },
+  gemini: { modelExample: 'gemini-2.5-pro', models: [], importSource: null, localModels: false, expected: false, assistants: true, extraAccounts: true },
+  antigravity: { modelExample: 'gemini-4-neon-high', models: [], importSource: null, localModels: false, expected: false, assistants: false, extraAccounts: false },
 }
+/** A tool that can have more accounts on a machine (`TOOL_INFO[p].extraAccounts`). */
+export type AccountProvider = Exclude<Provider, 'antigravity'>
+/** The tools that can have more accounts on a machine, in order. */
+export const ACCOUNT_PROVIDERS = PROVIDERS.filter((p): p is AccountProvider => TOOL_INFO[p].extraAccounts)
 /** Nobody can answer a permission prompt in a headless run, so the mode decides what an agent may do. No bypass mode. */
 export const PERMISSION_MODES = ['manual', 'plan', 'acceptEdits', 'auto'] as const
 
@@ -534,6 +543,7 @@ const TOOL_VERSIONS = {
   claude: z.string().nullable().default(null),
   codex: z.string().nullable().default(null),
   gemini: z.string().nullable().default(null),
+  antigravity: z.string().nullable().default(null),
 } satisfies Record<Provider, z.ZodType>
 
 export const WorkerSchema = z.object({

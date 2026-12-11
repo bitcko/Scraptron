@@ -2,7 +2,7 @@
 
 Give your agents more to work with: skills teach them how you want a kind of work done, and MCP servers give them new tools.
 
-Both live on the **Tools** page. You keep each one once and give it to agents, teams or projects. It goes with **your own** chats there, whichever tool the agent runs on (Claude Code, Codex or Gemini CLI). A change reaches an agent at its next message.
+Both live on the **Tools** page. You keep each one once and give it to agents, teams or projects. It goes with **your own** chats there, whichever tool the agent runs on (Claude Code, Codex or Gemini CLI). On Antigravity CLI, skills go with it but MCP servers don't yet. A change reaches an agent at its next message.
 
 ## Start from the library
 

@@ -195,8 +195,10 @@ pub struct Reader {
     pub conversation: Option<String>,
     /// A text block is open in the chat.
     in_text: bool,
-    /// Steps whose text came in pieces (their last, whole update adds nothing).
-    streamed: std::collections::HashSet<u64>,
+    /// The text each step has shown so far, from its pieces.
+    streamed: std::collections::HashMap<u64, String>,
+    /// Some reply text reached the chat this turn.
+    said: bool,
     /// Tool steps already shown.
     shown: std::collections::HashSet<u64>,
 }
@@ -226,6 +228,13 @@ impl Reader {
                 let r = &j["result"];
                 let mut out = self.close();
                 let failed = r["status"].as_str().is_some_and(|s| s != "SUCCESS");
+                // Its whole answer, when none of it came as steps: the chat still gets the reply.
+                let response = r["response"].as_str().unwrap_or("").trim();
+                if !failed && !self.said && !response.is_empty() {
+                    self.said = true;
+                    out.push(SessionEvent::TextDelta { text: response.to_string() });
+                    out.push(SessionEvent::TextDone { text: String::new() });
+                }
                 let why = r["error"].as_str().or(r["error"]["message"].as_str()).filter(|e| !e.is_empty());
                 out.push(SessionEvent::Result {
                     cost_usd: 0.0,
@@ -243,18 +252,19 @@ impl Reader {
         let done = s["state"] == "DONE";
         match s["step_type"].as_str() {
             Some("agent_response") => {
-                let text = s["text_delta"].as_str().unwrap_or("");
-                // Pieces while it streams; the last update repeats nothing new once pieces came.
-                if !done {
-                    self.streamed.insert(index);
-                } else if self.streamed.contains(&index) {
-                    return vec![];
-                }
+                let piece = s["text_delta"].as_str().unwrap_or("");
+                let so_far = self.streamed.entry(index).or_default();
+                // Pieces while it streams. The last update brings the last piece (agy 1.5), or the whole text again
+                // (earlier): only what wasn't shown yet goes on.
+                let text = if done && !so_far.is_empty() && piece.starts_with(so_far.as_str()) { &piece[so_far.len()..] } else { piece };
                 if text.is_empty() {
                     return vec![];
                 }
+                so_far.push_str(text);
+                let text = text.to_string();
                 self.in_text = true;
-                vec![SessionEvent::TextDelta { text: text.to_string() }]
+                self.said = true;
+                vec![SessionEvent::TextDelta { text }]
             }
             Some("tool") if !self.shown.contains(&index) => {
                 let info = &s["tool_info"];
@@ -367,6 +377,32 @@ mod tests {
         assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text == "Quota exceeded"));
         let failed = Reader::default().line(r#"{"event":"result","result":{"status":"CANCELED"}}"#);
         assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text.contains("CANCELED")));
+    }
+
+    /// As a real `agy` run wrote them: the last update of a streamed answer brings its last piece, and the result
+    /// repeats the whole answer.
+    #[test]
+    fn the_last_piece_of_an_answer_is_kept() {
+        let mut r = Reader::default();
+        let mut text = String::new();
+        for l in [
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","usage":{"output_tokens":128}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"calc.py defines "}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"ACTIVE","step_type":"agent_response","text_delta":"a single function "}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"`add(a, b)`.\n"}}"#,
+            r#"{"event":"result","result":{"status":"SUCCESS","response":"calc.py defines a single function `add(a, b)`.\n"}}"#,
+        ] {
+            for e in r.line(l) {
+                if let SessionEvent::TextDelta { text: t } = e {
+                    text.push_str(&t);
+                }
+            }
+        }
+        assert_eq!(text, "calc.py defines a single function `add(a, b)`.\n", "whole, and once");
+        // No steps with text at all: the result's answer is the reply.
+        let only = Reader::default().line(r#"{"event":"result","result":{"status":"SUCCESS","response":"All done."}}"#);
+        assert!(matches!(&only[0], SessionEvent::TextDelta { text } if text == "All done."), "{only:?}");
+        assert!(matches!(only.last(), Some(SessionEvent::Result { is_error: false, .. })));
     }
 
     /// Lines as a real `agy` 1.5.29 run wrote them: every MCP call is `call_mcp_tool`, its input a JSON string, and

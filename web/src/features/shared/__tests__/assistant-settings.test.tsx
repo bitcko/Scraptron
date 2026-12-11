@@ -1,7 +1,9 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { describe, expect, it } from 'vitest'
 import { createContainer } from '@/composition/container'
+import type { LocalAccountRepository } from '@/data/repositories/accounts-repository.local'
 import { LocalDb, type LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
 import type { Project } from '@/domain/models'
 import { ManagerSettingsDialog } from '@/features/manager/components/manager-settings'
@@ -16,6 +18,17 @@ async function project() {
   const p = await c.projects.create({ name: 'MyApp', repo_url: '~/code/myapp' })
   if (!p.ok) throw new Error('setup')
   return { db, project: { ...(p.value as Project), my_role: 'manager' as const } }
+}
+
+/** The manager's settings behind a button, so a test can set things up before they load. */
+function OpenManagerSettings() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>Open</button>
+      <ManagerSettingsDialog open={open} onOpenChange={setOpen} />
+    </>
+  )
 }
 
 function withCodex(r: ReturnType<typeof renderApp>) {
@@ -86,6 +99,34 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
     // Another assistant can't be given one: it follows its project.
     const po = await r.container.manager.updateSettings({ worker: mac.id }, 'product_owner')
     expect(po.ok).toBe(false)
+  })
+
+  it("runs the manager on one of your accounts, which sets its tool and machine", async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<OpenManagerSettings />)
+    withCodex(r)
+    const mac = (r.container.workers as unknown as LocalWorkerRepository).workers[0]!
+    const accounts = r.container.accounts as unknown as LocalAccountRepository
+    const personal = accounts.seed({ worker_id: mac.id, tool: 'codex', label: 'Personal', email: 'me@example.com', status: 'ready' })
+    accounts.seed({ worker_id: mac.id, tool: 'claude', label: 'Old', email: '', status: 'signed_out' })
+    accounts.seed({ worker_id: mac.id, tool: 'antigravity', label: 'Agy', email: '', status: 'ready' })
+    await user.click(screen.getByRole('button', { name: 'Open' }))
+    const account = await screen.findByLabelText('Account')
+    expect(account).toHaveTextContent("Default: the tool's usual login")
+    // Only signed-in accounts of a tool that can run it.
+    const offered = () => Array.from(document.querySelector<HTMLSelectElement>('select[name="account"]')!.options).map((o) => o.textContent)
+    await waitFor(() => expect(offered()).toEqual(["Default: the tool's usual login", `Personal · Codex on ${mac.name}`]))
+    await choose(user, account, `Personal · Codex on ${mac.name}`)
+    await waitFor(() => expect(screen.getByLabelText('Tool')).toHaveAttribute('data-value', 'codex'))
+    expect(screen.getAllByText('Set by the account above.')).toHaveLength(2)
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () => {
+      const m = await r.container.manager.settings()
+      expect(m.ok && m.value).toMatchObject({ account: personal.id, tool: 'codex', worker: mac.id })
+    })
+    // The Product Owner follows its project's accounts.
+    const po = await r.container.manager.updateSettings({ account: personal.id }, 'product_owner')
+    expect(!po.ok && po.error.userMessage).toMatch(/project's accounts/)
   })
 
   it("tells the Product Owner's settings where it runs instead of offering a worker", async () => {

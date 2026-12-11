@@ -6,21 +6,23 @@ import { unwrap } from '@/domain/result'
 import { useAction } from '@/features/shared/use-action'
 
 /** The settings form's values, as the assistant settings dialog saves them. */
-export type AssistantSettingsValues = { display_name: string; model: string; custom_instructions: string; tool: ManagerTool; local: LocalServer; worker: string }
+export type AssistantSettingsValues = { display_name: string; model: string; custom_instructions: string; tool: ManagerTool; local: LocalServer; worker: string; account: string }
 
 /**
  * One of your assistants' settings and the workers it could run on (both read while the dialog is open), and
- * saving them. Only the manager has a worker of its own, so the worker is saved for it alone.
+ * saving them. Only the manager has a worker and an account of its own, so they are saved for it alone (the
+ * others follow their project's).
  */
 export function useAssistantSettings(who: AssistantKind, open: boolean) {
-  const { manager, workers } = useRepositories()
+  const { manager, workers, accounts } = useRepositories()
   const t = useTranslations('ManagerSettings')
   const settings = useQuery({ queryKey: ['assistant-settings', who], queryFn: async () => unwrap(await manager.settings(who)), enabled: open })
   const ws = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workers.list()), enabled: open })
+  const mine = useQuery({ queryKey: ['workers', 'accounts', 'mine'], queryFn: async () => unwrap(await accounts.mine()), enabled: open && who === 'manager' })
   const save = useAction(
-    async ({ worker, ...vals }: AssistantSettingsValues) =>
-      unwrap(await manager.updateSettings({ ...vals, display_name: vals.display_name.trim(), model: vals.model.trim(), ...(who === 'manager' ? { worker } : {}) }, who)),
+    async ({ worker, account, ...vals }: AssistantSettingsValues) =>
+      unwrap(await manager.updateSettings({ ...vals, display_name: vals.display_name.trim(), model: vals.model.trim(), ...(who === 'manager' ? { worker, account } : {}) }, who)),
     () => t(`${who}.saved`),
   )
-  return { settings, workers: ws.data, save } as const
+  return { settings, workers: ws.data, accounts: mine.data ?? [], save } as const
 }

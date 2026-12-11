@@ -172,6 +172,9 @@ struct Settings {
     /// The manager's: `auto`, or the id of the person's own worker its chats start on when it is online and has
     /// the tool. The Product Owner and the Scrum Master prefer their project's worker instead: always `auto`.
     worker: String,
+    /// The manager's: `default` (the machine's own login), or the id of one of the person's accounts, which
+    /// then decides its tool and machine. The Product Owner and the Scrum Master use their project's accounts.
+    account: String,
 }
 
 #[derive(FromRow)]
@@ -183,11 +186,12 @@ struct SettingsRow {
     auto_tool: bool,
     local_server: String,
     worker_id: Option<Uuid>,
+    account_id: Option<Uuid>,
 }
 
 async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     let chosen = (!r.auto_tool).then(|| crate::tools::Tool::of(&r.provider));
     let runs_on = runs_on(&s, &actor, chosen, r.worker_id).await?.map(|t| t.id().to_string()).unwrap_or_default();
     Ok(Json(Settings {
@@ -198,6 +202,7 @@ async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Js
         local: r.local_server,
         runs_on,
         worker: r.worker_id.map(|w| w.to_string()).unwrap_or_else(|| "auto".into()),
+        account: r.account_id.map(|a| a.to_string()).unwrap_or_else(|| "default".into()),
     }))
 }
 
@@ -229,11 +234,13 @@ struct SettingsBody {
     local: Option<String>,
     /// The manager's: `auto`, or one of the person's own workers.
     worker: Option<String>,
+    /// The manager's: `default`, or one of the person's own signed-in accounts of a tool that can run it.
+    account: Option<String>,
 }
 
 async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     let display_name = match &b.display_name {
         Some(n) => crate::validate::text("Name", n, 40)?.trim().to_string(),
         None => r.display_name,
@@ -242,6 +249,28 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
         Some(i) if i.chars().count() > 4000 => return Err(AppError::bad("Keep the instructions under 4000 characters.")),
         Some(i) => i.trim().to_string(),
         None => r.custom_instructions,
+    };
+    // An account of its own picks its tool and machine (and leaves the old tool's model behind).
+    let account = match b.account.as_deref() {
+        None => None,
+        Some("default") => Some(None),
+        Some(_) if !matches!(who, Assistant::Manager) => {
+            return Err(AppError::bad(format!("The {} uses its project's accounts. Pick them on the project (Accounts).", who.name())));
+        }
+        Some(a) => {
+            let id = Uuid::parse_str(a).map_err(|_| AppError::bad("Pick one of your accounts, or Default."))?;
+            let a = super::accounts::own_account(&s.db, &actor, id).await?;
+            let tool = crate::tools::Tool::parse(&a.tool).filter(|t| t.runs_assistants());
+            let tool = tool.ok_or_else(|| AppError::bad(format!("{} is a {} account, which can't run the manager. Pick another.", a.label, a.tool)))?;
+            if a.status != "ready" {
+                return Err(AppError::bad(format!("{} is signed out. Sign in again on the Workers page.", a.label)));
+            }
+            Some(Some((a.id, a.worker_id, tool)))
+        }
+    };
+    let b = match account {
+        Some(Some((_, worker, tool))) => SettingsBody { tool: Some(tool.id().into()), worker: Some(worker.to_string()), local: b.local.or(Some(String::new())), ..b },
+        _ => b,
     };
     let (auto_tool, provider) = match b.tool.as_deref() {
         Some("auto") => (true, r.provider.clone()),
@@ -292,8 +321,24 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
         }
         Some(w) => Some(own_worker(&s, &actor, w).await?),
     };
+    // The account stays only while it still fits: the same tool, on the machine it runs on.
+    let account_id = match account {
+        Some(a) => a.map(|(id, _, _)| id),
+        None => match r.account_id {
+            Some(a) => {
+                let fits: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM worker_accounts WHERE id = $1 AND tool = $2 AND worker_id IS NOT DISTINCT FROM $3)")
+                    .bind(a)
+                    .bind(&provider)
+                    .bind(worker)
+                    .fetch_one(&s.db)
+                    .await?;
+                (fits && !auto_tool && local.is_empty()).then_some(a)
+            }
+            None => None,
+        },
+    };
     sqlx::query(
-        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, worker_id = $8, updated_at = now() WHERE id = $1",
+        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, worker_id = $8, account_id = $9, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(display_name)
@@ -303,6 +348,7 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
     .bind(&model)
     .bind(&local)
     .bind(worker)
+    .bind(account_id)
     .execute(&s.db)
     .await?;
     get_settings(s, actor, who).await

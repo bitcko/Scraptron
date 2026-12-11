@@ -657,11 +657,16 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentS
         }
     }
     // The worker the person picked for their manager (Automatic: none).
-    let prefer: Option<Uuid> = if agent.kind == "manager" {
-        sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten()
-    } else {
-        None
-    };
+    let mut prefer: Option<Uuid> = None;
+    if agent.kind == "manager" {
+        prefer = sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten();
+        // Its own account decides where and on what it runs: that account's machine and tool.
+        if let Some(a) = super::accounts::for_manager(s, agent_id).await? {
+            let tool = crate::tools::Tool::parse(&a.tool).filter(|t| t.runs_assistants());
+            let tool = tool.ok_or_else(|| AppError::bad(format!("{} is a {} account, which can't run the manager. Pick another in its settings.", a.label, a.tool)))?;
+            return Ok(Picked { worker_id: a.worker_id, limits: None, tool: Some(tool), account: Some(a.id) });
+        }
+    }
     let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted, prefer).await?;
     picked.account = account;
     // The Product Owner and the Scrum Master work in a project too: once their tool is chosen, its account (if

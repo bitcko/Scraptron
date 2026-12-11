@@ -7445,6 +7445,56 @@ async fn account_in_use_cannot_be_removed(db: PgPool) {
     assert_eq!(e["error"], "Work is used by MyApp. Pick another account there first.");
 }
 
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_manager_runs_on_its_own_account(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let (bob, _) = w.person("bob", "member").await;
+    let (bwid, _brx) = w.worker("Bob's PC", bob, 4).await;
+    let theirs = w.ready_account(bwid, "claude", "Bob").await;
+    let set = |v: Value| Call::new("PUT", "/api/manager/settings").as_user(&w.cookie).json(v);
+    // Only the person's own, signed-in account of a tool that can run it.
+    assert_eq!(set(json!({"account": theirs.to_string()})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    let agy = w.ready_account(wid, "antigravity", "Agy").await;
+    let (st, e) = set(json!({"account": agy.to_string()})).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{e}");
+    let out: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Old', 'signed_out') RETURNING id").bind(wid).fetch_one(&w.db).await.unwrap();
+    assert_eq!(set(json!({"account": out.to_string()})).send(&w.app).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(by(&w.cookie, "PUT", "/api/product-owner/settings").json(json!({"account": out.to_string()})).send(&w.app).await.0, StatusCode::BAD_REQUEST);
+
+    // Picked: it sets the manager's tool and machine, and its chats run there on that account.
+    let acc = w.ready_account(wid, "claude", "Personal").await;
+    let (st, v) = set(json!({"account": acc.to_string()})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["account"].as_str(), v["tool"].as_str(), v["worker"].as_str()), (Some(acc.to_string().as_str()), Some("claude"), Some(wid.to_string().as_str())));
+    let (st, v) = by(&w.cookie, "POST", "/api/manager/chat").json(json!({"prompt": "Plan the login work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let mut run = None;
+    for _ in 0..250 {
+        while let Ok(m) = rx.try_recv() {
+            if let ServerMsg::Run { agent, .. } = m {
+                run = Some(agent);
+            }
+        }
+        if run.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let agent = run.expect("the manager's chat started on Mac");
+    assert_eq!((agent.kind.as_str(), agent.account), ("manager", Some(acc)));
+    // It can't be removed while the manager uses it.
+    let (st, e) = Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(e["error"].as_str().unwrap().contains("CEO Manager"), "{e}");
+    // Another tool drops it, and Default clears it.
+    let (_, v) = set(json!({"tool": "codex"})).send(&w.app).await;
+    assert_eq!(v["account"], "default", "{v}");
+    set(json!({"account": acc.to_string()})).send(&w.app).await;
+    let (_, v) = set(json!({"account": "default"})).send(&w.app).await;
+    assert_eq!(v["account"], "default");
+}
+
 /// The next message the server sent a fake worker, skipping others.
 async fn next_account_msg(rx: &mut UnboundedReceiver<ServerMsg>) -> ServerMsg {
     loop {

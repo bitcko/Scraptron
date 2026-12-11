@@ -83,7 +83,7 @@ async fn own(db: &PgPool, actor: &Actor, worker: Uuid) -> ApiResult<()> {
 }
 
 /// One of `actor`'s own accounts.
-async fn own_account(db: &PgPool, actor: &Actor, id: Uuid) -> ApiResult<WorkerAccount> {
+pub(super) async fn own_account(db: &PgPool, actor: &Actor, id: Uuid) -> ApiResult<WorkerAccount> {
     let a: Option<WorkerAccount> = sqlx::query_as(&format!("{SELECT} WHERE a.id = $1")).bind(id).fetch_optional(db).await?;
     let a = a.ok_or_else(|| AppError::not_found("Account"))?;
     own(db, actor, a.worker_id).await.map_err(|_| AppError::not_found("Account"))?;
@@ -144,6 +144,10 @@ async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -
         .await?;
     if !used.is_empty() {
         return Err(AppError::Conflict(format!("{} is used by {}. Pick another account there first.", a.label, used.join(", "))));
+    }
+    let manager: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM agents WHERE account_id = $1)").bind(id).fetch_one(&s.db).await?;
+    if manager {
+        return Err(AppError::Conflict(format!("{} is your CEO Manager's account. Pick another one in its settings first.", a.label)));
     }
     sqlx::query("UPDATE worker_accounts SET status = 'removing' WHERE id = $1").bind(id).execute(&s.db).await?;
     s.hub.account_prompts.lock().unwrap().remove(&id);
@@ -386,6 +390,21 @@ pub async fn for_chat(s: &AppState, user: Option<Uuid>, project: Uuid, tool: &st
     }
     if a.status != "ready" {
         return Err(AppError::bad(format!("The {} {tool_name} account on {} is signed out. Sign in again on the Workers page.", a.label, a.worker_name)));
+    }
+    Ok(Some(a))
+}
+
+/// The CEO Manager's own account, if its person picked one, checked as a project's is (`for_chat`): its worker
+/// online and it signed in. Never the machine's default login instead.
+pub async fn for_manager(s: &AppState, agent: Uuid) -> ApiResult<Option<WorkerAccount>> {
+    let a: Option<WorkerAccount> = sqlx::query_as(&format!("{SELECT} JOIN agents ag ON ag.account_id = a.id WHERE ag.id = $1")).bind(agent).fetch_optional(&s.db).await?;
+    let Some(a) = a else { return Ok(None) };
+    let tool_name = Tool::parse(&a.tool).map(Tool::name).unwrap_or("tool");
+    if !s.hub.is_online(a.worker_id) {
+        return Err(AppError::Conflict(format!("Your manager runs on {} ({tool_name}) on {}, which is offline. Start its worker, or pick another account in the manager's settings.", a.label, a.worker_name)));
+    }
+    if a.status != "ready" {
+        return Err(AppError::bad(format!("Your manager's {} {tool_name} account on {} is signed out. Sign in again on the Workers page.", a.label, a.worker_name)));
     }
     Ok(Some(a))
 }

@@ -2033,7 +2033,7 @@
           "Describe the goal in plain words, as you would to a person.",
           "It proposes a plan: tasks, agents and order. Nothing runs until you approve.",
           "Approve all of it or only some tasks, and pick another agent for any task.",
-          "Settings choose its machine, tool, model and your own instructions."
+          "Settings choose its machine, tool, model, account and your own instructions."
         ]
       },
       "office": {

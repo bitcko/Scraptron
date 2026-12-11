@@ -1,5 +1,18 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-12): fixes from the end-to-end run on app.scraptron.com
+
+Branch `fix/e2e-findings`, one commit per fix. A full run on the hosted app (Claude Code, Codex, Gemini CLI and Antigravity CLI agents; chats, Changes, board tasks, review, the CEO Manager's plan, Product Owner stories, a sprint and its retrospective) found these:
+- **Waiting tasks start with the work they build on** (`fix(tasks)`): `WorkspaceSpec.builds_on` (the branch and worktree of each task it waits for, in review or done), sent with a task's first turn (`routes/sessions.rs` `builds_on`). The worker (`worker/git.rs` `build_on`, `snapshot`) merges a snapshot of each earlier worktree (uncommitted work too, made with a separate index and `commit-tree`, so that worktree is untouched), or its branch when the worktree is gone; conflicts and missing work are left out and the agent is told. The chat's base moves past it. Unit test `a_task_starts_with_the_work_it_builds_on`; API test `a_task_in_a_plan_waits_for_the_ones_before_it` checks the `Run`.
+- **Accept + merge commits leftovers first** (`fix(review)`): Codex can't commit in its sandbox, so Accept with **Also merge** refused; `review::accept_task` now commits (as the person) then merges. API test `accepting_with_merge_commits_what_was_left_uncommitted` with real git.
+- **CEO Manager account** (`feat(manager)`): migration `0061` (`agents.account_id`), `Account` in the manager's settings (`routes/manager.rs`), `accounts::for_manager` checked in `pick_worker`, which then runs it on that account's machine and tool; refused removal while used; dropped when the tool changes. The PO and SM still follow their project's accounts. API test `the_manager_runs_on_its_own_account`; web test in `assistant-settings.test.tsx`.
+- **Antigravity replies lost their end** (`fix(antigravity)`): a real `agy` run showed the final `DONE` step update carries the last piece of a streamed answer; the reader took it for a repeat. It now keeps what each step showed and passes only what is new, and uses `result.response` when no text came as steps. Unit test from the real lines. Agnes's turns that only read files were likely this (her reply was dropped); not seen again since no live run followed.
+- **Boards refresh on plan events** (`fix(board)`): `live.tsx` refreshes `['tasks']` on a `plan` event. Kanban test with a live event.
+- **Describe a feature / Plan a sprint open at once** (`fix(project)`): no longer disabled while the assistant loads; the chat shows a loading view.
+- **Scrum Master sees subtasks** (`fix(scrum)`): `get_board` items carry `subtasks` (title, status, agent).
+- **Not fixed:** Gemini CLI's Google sign-in is refused by Google ("no longer supported for Gemini Code Assist for individuals"): an AI Studio API key or Antigravity CLI is the way. Hosted API calls take 0.2-1.6 s each, so actions feel slow; not looked into.
+- **Not checked live:** none of these on a running server yet (not deployed).
+
 ## Latest (2026-12-11): deploy.sh says where to run it
 
 Branch `fix/deploy-missing-settings`.

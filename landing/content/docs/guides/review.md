@@ -8,7 +8,7 @@ A finished task waits in Review. A reviewer agent can look first, but you always
 
 Open the task (on the board or under Tasks):
 
-- **Accept** makes it done. Tick **Also merge its branch into main** for code.
+- **Accept** makes it done. Tick **Also merge its branch into main** for code: what the agent left uncommitted (Codex always does) is committed first, with you as the author.
 - Or write what should change and **Send back**: it goes into the same chat, the task runs again, and comes back when the agent is done.
 
 The card warns **Changes not committed** or **N commits not pushed** when the work isn't in git yet. **Commit changes** commits it on the chat's branch with you as the author.

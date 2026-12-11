@@ -23,11 +23,15 @@ Open the project and press **Accounts**. For each tool, pick **Default** (the us
 
 With an account picked, the project's agents run only on that account's machine, signed in as it. If that machine is offline or the account is signed out, a chat is refused with the reason, and never runs on another account instead. Queued tasks wait for the machine. The project's Product Owner and Scrum Master use the account too.
 
+## 3. Or pick it for your CEO Manager
+
+The CEO Manager isn't on one project, so it has its own choice: **CEO Manager → Settings → Account**. Pick **Default** or one of your signed-in accounts (Antigravity CLI can't run the manager). The account sets the manager's tool and machine; its chats then run there, signed in as it, and are refused with the reason when that machine is offline or the account signed out.
+
 ## Good to know
 
 - Only the machine's owner sees, adds and picks its accounts. People you share the machine with use its default login.
 - The worker checks every account each minute; an expired one shows **Signed out** with **Sign in again**.
-- An account a project uses can't be removed until the project picks another one.
+- An account a project or your CEO Manager uses can't be removed until they pick another one.
 - A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
 - On macOS, agents (Claude Code, Codex, Gemini CLI and Antigravity CLI) can't read the folders of other accounts.
 - On a Mac, a Codex sign-in that ended at once with *The sign-in didn't finish* came from an older worker. Once the machine has the latest build (workers take it by themselves between turns), remove that account and sign in again.

@@ -13,7 +13,7 @@ describe('First steps', () => {
     await screen.findByText('First steps')
     // This computer's worker is online with Claude Code: the first two are done.
     expect(steps().getByRole('listitem', { name: 'Connect a machine (done)' })).toBeInTheDocument()
-    expect(steps().getByRole('listitem', { name: 'Install Claude Code, Codex or Gemini CLI (done)' })).toBeInTheDocument()
+    expect(steps().getByRole('listitem', { name: 'Install Claude Code, Codex, Gemini CLI or Antigravity CLI (done)' })).toBeInTheDocument()
     expect(steps().getByRole('listitem', { name: 'Create or import agents' })).toBeInTheDocument()
     expect(steps().getByText('A git repository, a folder on your machine, or no files at all.')).toBeInTheDocument()
     expect(steps().getByRole('link', { name: 'Create a project' })).toHaveAttribute('href', '/projects')

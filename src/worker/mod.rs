@@ -2,6 +2,7 @@
 //! `scraptron worker`: connects out to the server, runs agent sessions in git worktrees on this machine.
 
 pub mod accounts;
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod files;
@@ -579,5 +580,6 @@ pub fn find(tool: Tool) -> Option<std::path::PathBuf> {
         Tool::Claude => claude::find_claude(),
         Tool::Codex => codex::find_codex(),
         Tool::Gemini => gemini::find_gemini(),
+        Tool::Antigravity => antigravity::find_antigravity(),
     }
 }

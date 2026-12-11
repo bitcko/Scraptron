@@ -2,7 +2,7 @@
 //! The models each agent tool offers on this machine, for the model pickers in the web app.
 //!
 //! Claude Code has no list command, so it offers its aliases (`Tool::fixed_models`). Codex answers `model/list`
-//! on its app-server, and Gemini CLI prints `--list-models`. Asking them starts a program, so an answer is kept
+//! on its app-server, Gemini CLI prints `--list-models` and Antigravity CLI `models`. Asking them starts a program, so an answer is kept
 //! for as long as the tool's version stays the same (an empty answer, say before signing in, for ten minutes).
 
 use std::collections::BTreeMap;
@@ -66,6 +66,7 @@ async fn list(tool: Tool) -> Vec<String> {
     let found = match tool {
         Tool::Codex => tokio::time::timeout(Duration::from_secs(30), codex(&bin)).await.unwrap_or_default(),
         Tool::Gemini => tokio::time::timeout(Duration::from_secs(30), gemini(&bin)).await.unwrap_or_default(),
+        Tool::Antigravity => tokio::time::timeout(Duration::from_secs(30), antigravity(&bin)).await.unwrap_or_default(),
         Tool::Claude => Vec::new(),
     };
     let mut seen = Vec::new();
@@ -125,6 +126,17 @@ async fn gemini(bin: &Path) -> Vec<String> {
     super::guard::scrub(&mut cmd);
     match cmd.output().await {
         Ok(out) => gemini_models(&String::from_utf8_lossy(&out.stdout)),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// `agy models`: one model a line, its slug first.
+async fn antigravity(bin: &Path) -> Vec<String> {
+    let mut cmd = Command::new(bin);
+    cmd.arg("models").env("AGY_CLI_OSC94", "off").current_dir(std::env::temp_dir()).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).kill_on_drop(true);
+    super::guard::scrub(&mut cmd);
+    match cmd.output().await {
+        Ok(out) => super::antigravity::parse_models(&String::from_utf8_lossy(&out.stdout)),
         Err(_) => Vec::new(),
     }
 }

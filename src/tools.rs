@@ -1,6 +1,6 @@
-//! The agent tools Scraptron can run an agent on (Claude Code, Codex, Gemini CLI), in one place.
+//! The agent tools Scraptron can run an agent on (Claude Code, Codex, Gemini CLI, Antigravity CLI), in one place.
 //!
-//! Everything that differs by tool matches on [`Tool`] without a catch-all arm, so adding one (Gemini CLI next)
+//! Everything that differs by tool matches on [`Tool`] without a catch-all arm, so adding one 
 //! makes the compiler point at every place that has to learn about it. Ids are what the database, the API and
 //! the worker protocol store (`agents.provider`, `worker_shares.providers`, the keys of a worker's tools).
 
@@ -11,14 +11,15 @@ pub enum Tool {
     Claude,
     Codex,
     Gemini,
+    Antigravity,
 }
 
 impl Tool {
     /// Every tool, in the order people see them.
-    pub const ALL: &'static [Tool] = &[Tool::Claude, Tool::Codex, Tool::Gemini];
+    pub const ALL: &'static [Tool] = &[Tool::Claude, Tool::Codex, Tool::Gemini, Tool::Antigravity];
 
     /// Their ids, in the same order: the allowed values of `agents.provider` and of a share's tools.
-    pub const IDS: &'static [&'static str] = &["claude", "codex", "gemini"];
+    pub const IDS: &'static [&'static str] = &["claude", "codex", "gemini", "antigravity"];
 
     /// The id stored for it.
     pub fn id(self) -> &'static str {
@@ -26,6 +27,7 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
             Tool::Gemini => "gemini",
+            Tool::Antigravity => "antigravity",
         }
     }
 
@@ -35,6 +37,7 @@ impl Tool {
             Tool::Claude => "Claude Code",
             Tool::Codex => "Codex",
             Tool::Gemini => "Gemini CLI",
+            Tool::Antigravity => "Antigravity CLI",
         }
     }
 
@@ -55,6 +58,7 @@ impl Tool {
             Tool::Claude => "Claude Code is not installed on this worker (no `claude` command found).",
             Tool::Codex => "Codex is not installed on this worker (npm i -g @openai/codex, then codex login).",
             Tool::Gemini => "Gemini CLI is not installed on this worker (npm i -g @google/gemini-cli, then run gemini once to sign in).",
+            Tool::Antigravity => "Antigravity CLI is not installed on this worker (see antigravity.google/docs/cli, then run agy once to sign in with Google).",
         }
     }
 
@@ -64,7 +68,7 @@ impl Tool {
         match self {
             Tool::Claude => Some("claude-agents"),
             Tool::Codex => Some("codex-agents"),
-            Tool::Gemini => None,
+            Tool::Gemini | Tool::Antigravity => None,
         }
     }
 
@@ -73,11 +77,30 @@ impl Tool {
         Tool::ALL.iter().filter(|t| t.import_source().is_some()).map(|t| t.id()).collect()
     }
 
-    /// Its owner is told when a worker doesn't have it. Gemini CLI is an extra: most machines won't have it.
+    /// Its owner is told when a worker doesn't have it. Gemini CLI and Antigravity CLI are extras: most machines
+    /// won't have them.
     pub fn announce_missing(self) -> bool {
         match self {
             Tool::Claude | Tool::Codex => true,
-            Tool::Gemini => false,
+            Tool::Gemini | Tool::Antigravity => false,
+        }
+    }
+
+    /// Can run an assistant (the CEO Manager, the Product Owner, the Scrum Master), which must be held to
+    /// Scraptron's tools only. Antigravity CLI has no way, per run, to take its own tools away.
+    pub fn runs_assistants(self) -> bool {
+        match self {
+            Tool::Claude | Tool::Codex | Tool::Gemini => true,
+            Tool::Antigravity => false,
+        }
+    }
+
+    /// Can sign in to more accounts on one machine, each in a folder of its own. Antigravity CLI keeps its login in
+    /// the system's keychain, one per machine.
+    pub fn extra_accounts(self) -> bool {
+        match self {
+            Tool::Claude | Tool::Codex | Tool::Gemini => true,
+            Tool::Antigravity => false,
         }
     }
 
@@ -85,7 +108,7 @@ impl Tool {
     pub fn local_models(self) -> bool {
         match self {
             Tool::Claude | Tool::Codex => true,
-            Tool::Gemini => false,
+            Tool::Gemini | Tool::Antigravity => false,
         }
     }
 
@@ -94,7 +117,7 @@ impl Tool {
     pub fn fixed_models(self) -> Option<&'static [&'static str]> {
         match self {
             Tool::Claude => Some(&["fable", "opus", "sonnet", "haiku"]),
-            Tool::Codex | Tool::Gemini => None,
+            Tool::Codex | Tool::Gemini | Tool::Antigravity => None,
         }
     }
 
@@ -128,7 +151,7 @@ mod tests {
         }
         assert_eq!(Tool::parse("gemini-ish"), None);
         assert_eq!(Tool::of("gemini-ish"), Tool::Claude, "unknown ids run as before");
-        assert_eq!(Tool::names_or(), "Claude Code, Codex or Gemini CLI");
+        assert_eq!(Tool::names_or(), "Claude Code, Codex, Gemini CLI or Antigravity CLI");
         assert_eq!(Tool::importable(), ["claude", "codex"]);
         assert_eq!(Tool::Codex.to_string(), "Codex");
     }
@@ -143,6 +166,6 @@ mod tests {
         assert_eq!(old.git.as_deref(), Some("git 2.47"));
         // What this one sends: every tool named, `null` when missing, `local` only when there is some.
         let now = serde_json::to_value(Tools::default().with(Tool::Codex, "0.172")).unwrap();
-        assert_eq!(now, serde_json::json!({ "claude": null, "codex": "0.172", "gemini": null, "git": null }));
+        assert_eq!(now, serde_json::json!({ "claude": null, "codex": "0.172", "gemini": null, "antigravity": null, "git": null }));
     }
 }

@@ -10,7 +10,7 @@ Scraptron runs a company of AI coding agents on machines you own. You are the CE
 | --- | --- |
 | **Server** | `scraptron serve`: the web app, the API and the database. It runs on your computer, or on one server for a team. |
 | **Worker** | A machine that runs agents (`scraptron worker`). The server's own machine is one; add more Macs, Linux boxes or Windows PCs. |
-| **Agent** | A Claude Code, Codex or Gemini CLI session with a name, a role and instructions. Each chat runs in its own git worktree, on its own branch. |
+| **Agent** | A Claude Code, Codex, Gemini CLI or Antigravity CLI session with a name, a role and instructions. Each chat runs in its own git worktree, on its own branch. |
 | **Project** | A git repository (or a plain folder) the agents work in, with a board of tasks. |
 | **CEO Manager** | Your own planning agent: tell it a goal, it proposes tasks and who does them, and waits for your approval. |
 | **Product Owner and Scrum Master** | Agents that write stories into the backlog, plan sprints and run retrospectives. |

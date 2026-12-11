@@ -13,7 +13,7 @@ use tokio::process::{Child, ChildStdin};
 use uuid::Uuid;
 
 use super::outbox::Outbox;
-use super::{claude, codex, folder, gemini, git, guard, left, uploads as files_in};
+use super::{antigravity, claude, codex, folder, gemini, git, guard, left, uploads as files_in};
 use crate::protocol::{AgentSpec, BranchAction, BranchOutcome, SessionEvent, UploadRef, WorkerMsg, WorkspaceSpec};
 
 type Stdin = Arc<tokio::sync::Mutex<ChildStdin>>;
@@ -635,6 +635,7 @@ impl Sessions {
             Tool::Claude => self.run_claude(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
             Tool::Codex => self.run_codex(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
             Tool::Gemini => self.run_gemini(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
+            Tool::Antigravity => self.run_antigravity(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
         }
     }
 
@@ -939,6 +940,113 @@ impl Sessions {
             let status = until_end(&mut child, &mut lines, each).await;
             let tail = tail_of(err_tail).await;
             self.finish(id, if tail.is_empty() { ended(Tool::Gemini.name(), status) } else { tail });
+            return Ok(());
+        }
+    }
+
+    /// Antigravity CLI: one `agy` per turn, its prompt on stdin, resumed by the conversation id its first turn gave.
+    /// Scraptron's tools come from the chat folder's `.agents/mcp_config.json`, set up for the turn and put back
+    /// after it. Agents only (`Tool::runs_assistants`); the person's own MCP servers don't go with it yet.
+    #[allow(clippy::too_many_arguments)]
+    async fn run_antigravity(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, spec: &WorkspaceSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+        if agent.kind != "agent" {
+            return Err(format!("{} can't run the CEO Manager, the Product Owner or the Scrum Master: pick another tool for it.", Tool::Antigravity));
+        }
+        let home = self.root.parent().unwrap_or(&self.root).to_path_buf();
+        antigravity::allow_scraptron(&antigravity::settings_file(&crate::os::home().unwrap_or_default()))?;
+        let exe = std::env::current_exe().map_err(|e| format!("Could not find Scraptron's own program for the chat tools: {e}"))?;
+        let mut servers = serde_json::Map::new();
+        servers.insert("scraptron".into(), antigravity::mcp_entry(&exe, &self.server, &agent.pm_token, &id.to_string()));
+        let workspace = gemini::Workspace::place(cwd, ".agents", "mcp_config.json", servers, Tool::Antigravity.name())?;
+        let placed = match super::skills::place_in(cwd, &agent.skills) {
+            Ok(p) => p,
+            Err(e) => {
+                workspace.leave();
+                return Err(format!("Could not set up the agent's skills: {e}"));
+            }
+        };
+        let protect = git::protected(spec);
+        let ran = self.antigravity_turn(id, turn, bin, agent, &home, protect.as_deref(), cwd, new, prompt, launch).await;
+        placed.remove();
+        workspace.leave();
+        ran
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn antigravity_turn(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, home: &Path, protect: Option<&Path>, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
+        let file = antigravity::conversation_file(home, &id.to_string());
+        // The conversation to go on with: none on a chat's first turn, or when its id was lost.
+        let mut conversation = if new { None } else { std::fs::read_to_string(&file).ok().map(|c| c.trim().to_string()).filter(|c| antigravity::valid_id(c)) };
+        let mut tried = false;
+        loop {
+            let cmd = guard::command(bin, &self.root, None, None, protect);
+            let mut child = antigravity::spawn(cmd, agent, conversation.as_deref(), cwd).map_err(|e| format!("Could not start {}: {e}", Tool::Antigravity))?;
+            if !self.born(id, &child) {
+                return Err(String::new());
+            }
+            let mut stdin = child.stdin.take().expect("piped stdin");
+            let stdout = child.stdout.take().expect("piped stdout");
+            let mut stderr = child.stderr.take().expect("piped stderr");
+            let err_tail = tokio::spawn(async move {
+                let mut buf = String::new();
+                let _ = stderr.read_to_string(&mut buf).await;
+                let mut tail: Vec<&str> = buf.lines().filter(|l| !l.trim().is_empty()).rev().take(3).collect();
+                tail.reverse();
+                tail.join(" ")
+            });
+            // One message, then end of input: the run answers it and ends.
+            let wrote = stdin.write_all(antigravity::stdin_line(agent, prompt, conversation.is_none()).as_bytes()).await.is_ok();
+            drop(stdin);
+            let mut lines = BufReader::new(stdout).lines();
+            let first = tokio::select! {
+                l = lines.next_line() => l.ok().flatten(),
+                _ = child.wait() => tokio::time::timeout(Duration::from_millis(300), lines.next_line()).await.ok().and_then(Result::ok).flatten(),
+            };
+            if first.is_none() {
+                let _ = tokio::time::timeout(PATIENCE, child.wait()).await;
+                signal(child.id(), "-KILL");
+                let why = tail_of(err_tail).await;
+                if self.cancelled(id) {
+                    return Err(String::new());
+                }
+                // No conversation to go on with on this machine: start it anew, once.
+                if !tried && conversation.is_some() && antigravity::no_such_conversation(&why) {
+                    tried = true;
+                    conversation = None;
+                    let _ = std::fs::remove_file(&file);
+                    continue;
+                }
+                return Err(if why.is_empty() { if wrote { format!("{} ended before it said anything.", Tool::Antigravity) } else { format!("{} closed its input.", Tool::Antigravity) } } else { why });
+            }
+            if !self.follow(id, turn, &mut child, None, launch, None) {
+                return Err(String::new());
+            }
+            let mut reader = antigravity::Reader::default();
+            let mut lost = false;
+            let each = |line: String| {
+                for event in reader.line(&line) {
+                    if let SessionEvent::Result { is_error: true, text, .. } = &event {
+                        lost = antigravity::no_such_conversation(text);
+                    }
+                    self.emit(id, event);
+                }
+            };
+            let mut each = each;
+            each(first.unwrap_or_default());
+            let status = until_end(&mut child, &mut lines, each).await;
+            // Kept for the next turn (a secret folder to agents); a lost one is forgotten, so the next turn starts anew.
+            if lost {
+                let _ = std::fs::remove_file(&file);
+            } else if let Some(c) = reader.conversation.as_deref().filter(|c| Some(*c) != conversation.as_deref()) {
+                if let Some(dir) = file.parent() {
+                    let _ = crate::os::make_private_dir(dir);
+                }
+                if let Err(e) = crate::os::private_file(&file, false).and_then(|mut f| std::io::Write::write_all(&mut f, c.as_bytes())) {
+                    tracing::warn!("worker: session {id}: could not keep its Antigravity conversation: {e}");
+                }
+            }
+            let tail = tail_of(err_tail).await;
+            self.finish(id, if tail.is_empty() { ended(Tool::Antigravity.name(), status) } else { tail });
             return Ok(());
         }
     }

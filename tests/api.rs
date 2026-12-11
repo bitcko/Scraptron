@@ -5126,6 +5126,43 @@ async fn gemini_agents_run_where_gemini_is(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn antigravity_runs_agents_but_not_assistants_or_extra_accounts(db: PgPool) {
+    let w = world(db).await;
+    // An agent on Antigravity CLI, with its own account only.
+    let (st, e) = Call::new("POST", "/api/agents").as_user(&w.cookie).json(json!({"name": "agy", "provider": "antigravity", "local": "ollama", "model": "qwen3:8b"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{e}");
+    let id = w.agent(json!({"name": "agy", "provider": "antigravity", "model": "gemini-4-neon-high"})).await;
+
+    // A worker without it doesn't get the chat; one with it does, and the session runs on it.
+    let other: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id, max_sessions, tools) VALUES ('Mac', 'm', $1, 4, $2) RETURNING id").bind(w.owner).bind(json!({"claude": "2", "codex": null, "gemini": null, "antigravity": null, "git": "2"})).fetch_one(&w.db).await.unwrap();
+    let _rx = w.online(other);
+    let (st, e) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": id, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("Antigravity CLI"), "{e}");
+    let agy: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id, max_sessions, tools) VALUES ('Box', 'b', $1, 4, $2) RETURNING id").bind(w.owner).bind(json!({"claude": null, "codex": null, "gemini": null, "antigravity": "1.6.0", "git": "2"})).fetch_one(&w.db).await.unwrap();
+    let mut rx = w.online(agy);
+    let (st, s) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": id, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    let agent = next_run(&mut rx);
+    assert_eq!((agent.provider.as_str(), agent.model.as_str()), ("antigravity", "gemini-4-neon-high"));
+
+    // It can't be held to Scraptron's tools only, so assistants never run on it: not picked, not chosen.
+    let (s, e) = Call::new("PUT", "/api/manager/settings").json(json!({"tool": "antigravity"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("can't run an assistant"), "{e}");
+    let (_, st) = Call::new("GET", "/api/manager/settings").send(&w.app).await;
+    assert_ne!(st["runs_on"], "antigravity", "{st}");
+
+    // Its login is one per machine: no extra accounts, and projects have none to pick for it.
+    let (st, e) = Call::new("POST", &format!("/api/workers/{agy}/accounts")).as_user(&w.cookie).json(json!({"tool": "antigravity", "label": "Work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("one login per machine"), "{e}");
+    let (st, a) = Call::new("GET", &format!("/api/projects/{}/accounts", w.project)).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{a}");
+    assert!(a.get("antigravity").is_none() && a.get("gemini").is_some(), "{a}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn access_tokens_act_as_their_person_within_their_scope(db: PgPool) {
     let w = world(db).await;
     // Made in the browser, shown once.

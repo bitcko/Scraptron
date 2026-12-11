@@ -438,7 +438,8 @@
     "low": "Low",
     "claude": "Claude Code",
     "codex": "Codex",
-    "gemini": "Gemini CLI"
+    "gemini": "Gemini CLI",
+    "antigravity": "Antigravity CLI"
   },
   "Modes": {
     "manual": "Ask",
@@ -471,7 +472,7 @@
     "welcomeBody": "Five steps to your first agent at work. Each one ticks itself when it's done.",
     "stepWorker": "Connect a machine",
     "stepWorkerHint": "Agents run on a worker. This computer's starts with Scraptron; add others on Workers.",
-    "stepTool": "Install Claude Code, Codex or Gemini CLI",
+    "stepTool": "Install Claude Code, Codex, Gemini CLI or Antigravity CLI",
     "stepToolHint": "On that machine, installed and signed in. Workers shows the command.",
     "stepAgents": "Create or import agents",
     "stepAgentsHint": "Bring in your Claude Code or Codex agents, or make new ones.",
@@ -615,7 +616,7 @@
     "noLocalModels": "No worker has a model like that yet. Get one first, or type its name with Other model….",
     "localOn": "{model} (on {workers})",
     "title": "Agents",
-    "sub": "Your AI employees. Each one runs as Claude Code, Codex or Gemini CLI on a worker.",
+    "sub": "Your AI employees. Each one runs as Claude Code, Codex, Gemini CLI or Antigravity CLI on a worker.",
     "new": "New agent",
     "import": "Import agents",
     "imported": "{added} added, {updated} updated from {folder}",
@@ -665,6 +666,7 @@
     "gitAccessHint": "Can commit, pull, merge, push its branch and open pull requests without asking (git and gh only).",
     "gitAccessCodex": "Codex runs in a sandbox that keeps git's data read-only: it reads the history but can't commit, push or open pull requests. Its changes wait in its chat for you to commit (Commit changes). Use a Claude Code agent for git.",
     "gitAccessGemini": "Gemini CLI can't run shell commands without asking in Scraptron yet, so it can't commit or push. Use a Claude Code agent for git.",
+    "gitAccessAntigravity": "Antigravity CLI can't run shell commands without asking in Scraptron yet, so it can't commit or push. Use a Claude Code agent for git.",
     "importTitle": "Import agents",
     "importSub": "Bring in the agents you already use in Claude Code or Codex, from one of your own machines. They become your agents.",
     "importMachine": "From",
@@ -930,12 +932,14 @@
       "claude": "Claude Code",
       "codex": "Codex",
       "gemini": "Gemini CLI",
+      "antigravity": "Antigravity CLI",
       "git": "git"
     },
     "missing": {
       "claude": "not installed",
       "codex": "not installed",
       "gemini": "not installed",
+      "antigravity": "not installed",
       "git": "not installed"
     },
     "setup": {
@@ -945,6 +949,7 @@
       "claude": "Claude Code, then run claude once to sign in:",
       "codex": "Codex (needs Node.js), then run codex login:",
       "gemini": "Gemini CLI (needs Node.js), then run gemini once to sign in:",
+      "antigravity": "Antigravity CLI, then run agy once to sign in with Google:",
       "git": "git:",
       "gitLinux": "git (on Fedora: sudo dnf install git):",
       "copy": "Copy the install command for {tool}",
@@ -968,7 +973,7 @@
     "saved": "Worker saved",
     "add": "Add a machine",
     "addTitle": "Add a machine",
-    "addBody": "Another computer that runs agents for you. It needs Claude Code, Codex or Gemini CLI, and git, signed in on that machine.",
+    "addBody": "Another computer that runs agents for you. It needs Claude Code, Codex, Gemini CLI or Antigravity CLI, and git, signed in on that machine.",
     "added": "{name} added",
     "name": "Name",
     "namePlaceholder": "Studio iMac",
@@ -1279,7 +1284,8 @@
     "tool": {
       "claude": "Claude Code",
       "codex": "Codex",
-      "gemini": "Gemini CLI"
+      "gemini": "Gemini CLI",
+      "antigravity": "Antigravity CLI"
     },
     "maxMode": "Most allowed",
     "maxModeHint": "Their agents never get more than this here.",
@@ -1360,7 +1366,7 @@
   },
   "Tools": {
     "title": "Tools",
-    "sub": "MCP servers and skills you keep once and give to agents, teams or projects. They go with your own chats there, on Claude Code, Codex or Gemini CLI.",
+    "sub": "MCP servers and skills you keep once and give to agents, teams or projects. They go with your own chats there, on Claude Code, Codex or Gemini CLI (on Antigravity CLI, skills only).",
     "add": "Add MCP server",
     "mcpTitle": "MCP servers",
     "mcpSub": "Tools for agents beyond files and the shell: a browser, a database, GitHub, Figma, Sentry…",
@@ -1493,7 +1499,8 @@
       "label": "Tool",
       "claude": "Claude Code",
       "codex": "Codex",
-      "gemini": "Gemini CLI"
+      "gemini": "Gemini CLI",
+      "antigravity": "Antigravity CLI"
     },
     "pickProject": "Which project?",
     "pickWorker": "Which machine runs it?",
@@ -1688,7 +1695,7 @@
     "open": "Settings",
     "tool": "Tool",
     "toolAuto": "Automatic: Claude Code when installed",
-    "toolHint": "Automatic uses Claude Code when the machine has it, then Codex, then Gemini CLI. On every tool the {who} gets Scraptron's own tools only: it can't edit files or run commands. A chat keeps the tool it started on.",
+    "toolHint": "Automatic uses Claude Code when the machine has it, then Codex, then Gemini CLI. On every tool the {who} gets Scraptron's own tools only: it can't edit files or run commands. Antigravity CLI can't run it. A chat keeps the tool it started on.",
     "runsOnNow": "New chats start on {tool}.",
     "runsOnNone": "None of Claude Code, Codex or Gemini CLI is installed where the {who} runs. Install one, or check the Workers page.",
     "runsOnMissing": "{tool} isn't installed where the {who} runs. Install it, or pick another tool.",

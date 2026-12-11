@@ -30,3 +30,4 @@ With an account picked, the project's agents run only on that account's machine,
 - A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
 - On macOS, agents (Claude Code, Codex and Gemini CLI) can't read the folders of other accounts.
 - On a Mac, a Codex sign-in that ended at once with *The sign-in didn't finish* came from an older worker. Once the machine has the latest build (workers take it by themselves between turns), remove that account and sign in again.
+- Antigravity CLI keeps one login per machine, in the system's keychain, so it has no extra accounts: its chats use the machine's own sign-in.

@@ -15,7 +15,7 @@ Make a project from a repository, add an agent, and have it change something you
 
 ## 2. An agent
 
-**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex or Gemini CLI), a model, and instructions. **Permissions** decide what it may do without asking; the default asks before every change.
+**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do without asking; the default asks before every change.
 
 Put it on the project (**Projects → the project → Who works on this project**), or in a team that is.
 

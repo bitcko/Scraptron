@@ -39,7 +39,7 @@ pub fn agents_dir(tool: &str) -> Option<PathBuf> {
         Tool::Claude => Some(home?.join(".claude").join("agents")),
         Tool::Codex => Some(std::env::var_os("CODEX_HOME").map(PathBuf::from).or_else(|| home.map(|h| h.join(".codex")))?.join("agents")),
         // Not imported yet (`Tool::import_source`).
-        Tool::Gemini => None,
+        Tool::Gemini | Tool::Antigravity => None,
     }
 }
 
@@ -58,6 +58,7 @@ pub fn read_tool_dir(dir: &Path, tool: &str) -> AgentFiles {
         Tool::Claude => read_dir(dir),
         Tool::Codex => read_codex_dir(dir),
         Tool::Gemini => Err(AppError::bad("Scraptron can't import Gemini CLI agents yet.")),
+        Tool::Antigravity => Err(AppError::bad("Scraptron can't import Antigravity CLI agents yet.")),
     };
     match read {
         Ok(agents) => AgentFiles { folder, agents, error: String::new() },

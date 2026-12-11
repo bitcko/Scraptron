@@ -1,10 +1,10 @@
 import { AppError } from '@/domain/errors/app-error'
-import { PROVIDERS, type AccountPrompt, type ProjectAccounts, type Provider, type WorkerAccount } from '@/domain/models'
+import { PROVIDERS, TOOL_INFO, type AccountPrompt, type ProjectAccounts, type Provider, type WorkerAccount } from '@/domain/models'
 import type { AccountRepository } from '@/domain/repositories'
 import { err, ok, type Result } from '@/domain/result'
 import type { LocalDb, LocalWorkerRepository } from './scraptron-repositories.local'
 
-const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
+const NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI' }
 const invalid = (msg: string) => err(new AppError('validation', msg, msg, 400))
 const conflict = (msg: string) => err(new AppError('conflict', msg, msg, 409))
 const notFound = () => err(new AppError('not_found', 'Account', 'Account not found.', 404))
@@ -52,6 +52,7 @@ export class LocalAccountRepository implements AccountRepository {
     const label = i.label.trim()
     if (!label) return invalid('Name the account, for example Work.')
     if (label.length > 40) return invalid("The account's name is too long (40 characters at most).")
+    if (!TOOL_INFO[i.tool].extraAccounts) return invalid(`${NAMES[i.tool]} keeps one login per machine (in the system's keychain), so it can't have more accounts. Its chats use the machine's own sign-in.`)
     if (i.tool === 'gemini' && !i.apiKey?.trim()) return invalid('Give the Gemini API key for this account (from Google AI Studio).')
     if (!w.online) return conflict(`${w.name} is offline. Start its worker, then sign in.`)
     if (this.accounts.some((a) => a.worker_id === worker && a.tool === i.tool && a.label === label))

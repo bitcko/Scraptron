@@ -335,6 +335,8 @@ export function installCommand(tool: WorkerTool, os: string): string {
       return 'npm install -g @openai/codex'
     case 'gemini':
       return 'npm install -g @google/gemini-cli'
+    case 'antigravity':
+      return windows ? 'irm https://antigravity.google/cli/install.ps1 | iex' : 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
     case 'git':
       return windows ? 'winget install --id Git.Git -e' : os === 'macos' ? 'xcode-select --install' : 'sudo apt install -y git'
   }

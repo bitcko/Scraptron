@@ -63,7 +63,7 @@ import { err, ok, type Result } from '@/domain/result'
 import { checkLocalModel, isLocalRepo, mayHold } from '@/domain/services'
 
 const LOCAL_MODEL = 'Pick the local model this agent runs on, by its name in Ollama or LM Studio (like qwen3:8b).'
-const TOOL_NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI' }
+const TOOL_NAMES: Record<Provider, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', antigravity: 'Antigravity CLI' }
 const noLocal = (p: Provider) => `${TOOL_NAMES[p]} can't run on Ollama or LM Studio. Let it use its own account, or pick another tool.`
 
 /** A stored task: what the list shows about its place is worked out, and older fixtures may leave the backlog fields out. */
@@ -1095,6 +1095,7 @@ export class LocalManagerRepository implements ManagerRepository {
     const next = { ...was, ...b, model: b.model ?? (moved ? '' : was.model), local: b.local ?? (moved ? '' : was.local) }
     if (/\s|^-/.test(next.model)) return invalid("A model name has no spaces and doesn't start with -. Pick one from the list, or leave it empty for the tool's default.")
     if (next.tool === 'auto' && (next.model || next.local)) return invalid(`Pick the ${name}'s tool first: a model belongs to one tool.`)
+    if (next.tool !== 'auto' && !TOOL_INFO[next.tool].assistants) return invalid(`${TOOL_NAMES[next.tool]} can't run an assistant (it can't be held to Scraptron's tools only). Pick another tool.`)
     if (next.local && next.tool !== 'auto' && !TOOL_INFO[next.tool].localModels) return invalid("Gemini CLI can't run on a local model. Pick Claude Code or Codex for that.")
     if (next.local && !next.model) return invalid(`Pick the local model the ${name} runs on.`)
     if (who !== 'manager' && next.worker !== 'auto') return invalid(`The ${name} prefers its project's worker. Pick it on the project (Edit → Preferred worker).`)

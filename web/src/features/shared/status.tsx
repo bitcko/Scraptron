@@ -1,4 +1,4 @@
-import { Bot, Gem, Sparkles } from 'lucide-react'
+import { Bot, Gem, Rocket, Sparkles } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import type { Activity, Agent, Priority, ProjectStatus, Provider, Task, TaskStatus } from '@/domain/models'
@@ -28,6 +28,7 @@ const PROVIDER_LOOK: Record<Provider, { tone: Tone; icon: React.ReactNode }> = {
   claude: { tone: 'amber', icon: <Sparkles size={11} /> },
   codex: { tone: 'slate', icon: <Bot size={11} /> },
   gemini: { tone: 'blue', icon: <Gem size={11} /> },
+  antigravity: { tone: 'violet', icon: <Rocket size={11} /> },
 }
 
 export function ProviderBadge({ provider, local = '' }: { provider: Agent['provider']; local?: Agent['local'] }) {

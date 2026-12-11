@@ -30,7 +30,7 @@ interface Values {
 const RUNS_ON: Record<LocalServer, string> = { '': 'runsOnAccount', ollama: 'runsOnOllama', lmstudio: 'runsOnLmstudio' }
 
 /** What git access means on each tool (Codex's sandbox can't push). */
-const GIT_HINT = { claude: 'gitAccessHint', codex: 'gitAccessCodex', gemini: 'gitAccessGemini' } as const satisfies Record<Provider, string>
+const GIT_HINT = { claude: 'gitAccessHint', codex: 'gitAccessCodex', gemini: 'gitAccessGemini', antigravity: 'gitAccessAntigravity' } as const satisfies Record<Provider, string>
 
 export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, busy, usedNames = [] }: {
   usedNames?: readonly string[]

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A person's own MCP servers (`AgentSpec::mcp`) in the shape each tool's config wants. Their tools may do
 //! anything, so the agent uses them without asking only in the modes that already let it change things
-//! (Accept edits, Full auto); in Ask first and Plan only, a headless run can't use them.
+//! (Accept edits, Auto); in Ask and Plan only, a headless run can't use them.
 
 use serde_json::{json, Map, Value};
 

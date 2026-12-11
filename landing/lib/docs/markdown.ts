@@ -1,9 +1,8 @@
 /**
  * The docs' Markdown, a small subset parsed into blocks that the page renders as React nodes (never HTML
- * strings): headings, paragraphs, lists, code, tables, notes, and two lines of our own for media:
+ * strings): headings, paragraphs, lists, code, tables, notes, and a line of our own for screenshots:
  *
  *   ::shot board | The board with a card in each column      a screenshot (landing/public/docs/shots/board.webp)
- *   ::video sprint-flow | From issues to a merged pull request  a video (landing/public/docs/video/sprint-flow.mp4)
  *
  * Notes are quotes that start with **Note:**, **Tip:** or **Warning:**.
  */
@@ -23,7 +22,6 @@ export type Block =
   | { k: 'table'; head: Inline[][]; rows: Inline[][][] }
   | { k: 'note'; kind: 'note' | 'tip' | 'warning'; inline: Inline[] }
   | { k: 'shot'; name: string; alt: string }
-  | { k: 'video'; name: string; title: string }
 
 export interface Doc {
   /** The page's title, from its `# ` line. */
@@ -85,7 +83,9 @@ export function parseDoc(src: string): Doc {
       const name = media[2] ?? ''
       const text = (media[3] ?? '').trim()
       if (!text) throw new Error(`::${media[1]} ${name} needs a description after "|".`)
-      blocks.push(media[1] === 'shot' ? { k: 'shot', name, alt: text } : { k: 'video', name, title: text })
+      // The docs had videos until 2026-12-11; a leftover `::video` line would otherwise show as text.
+      if (media[1] === 'video') throw new Error(`::video ${name}: the docs have no videos any more; use ::shot.`)
+      blocks.push({ k: 'shot', name, alt: text })
       i++
       continue
     }

@@ -27,7 +27,7 @@ Like Hive: the server runs in the cloud and every worker **dials out** to it ove
 | `~/.scraptron/token` | works for scripts on that Mac | works only from the server itself (`docker compose exec`), never through the proxy |
 | Local worker | started with the server | none: agents run on people's machines |
 | CEO Manager | on the local worker | on one of **your own** workers (not a shared one); its tools call the public URL with a per-conversation token |
-| Repositories | git URL or a folder | **git URL only**, cloned by each worker with its own git credentials |
+| Repositories | git URL or a folder | git URL, cloned by each worker with its own git credentials; or a folder on the project owner's own machine (see below) |
 | Workers connect to | the worker listener (Workers → Other machines) | the public URL |
 | Install line | `http://<this-mac>:4781/install.sh` | `https://scraptron.example.com/install.sh` |
 

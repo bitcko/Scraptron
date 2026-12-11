@@ -57,7 +57,7 @@ A strategy review found:
    - backups and restore tested on their infrastructure (already: `scraptron backup` / `restore`);
    - a sandbox for agents on Linux and Windows (macOS has one);
    - a security document: what runs where, what leaves the network, how tokens are stored (most of it exists in `src/AGENTS.md`).
-8. **Documentation site** with screenshots and demo videos (see [DOCS-SITE-PLAN.md](DOCS-SITE-PLAN.md)).
+8. **Documentation site** with screenshots (it had demo videos until 2026-12-11; see [DOCS-SITE-PLAN.md](DOCS-SITE-PLAN.md)).
 
 ## 6. What the landing page says now
 

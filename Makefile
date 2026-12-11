@@ -3,7 +3,7 @@
 -include .env
 export DATABASE_URL ?= postgres://scraptron:scraptron@127.0.0.1:5445/scraptron
 
-.PHONY: db dev api web build release serve test check landing worker-binaries linux-worker hosted-test one-step-test docs-shots docs-videos
+.PHONY: db dev api web build release serve test check landing worker-binaries linux-worker hosted-test one-step-test docs-shots docs-flows
 
 db:            ## start Postgres (Docker, 127.0.0.1:5445)
 	docker compose up -d --wait
@@ -80,8 +80,8 @@ DOCS_PORT ?= 4797
 docs-shots: ## the docs' screenshots from a seeded throwaway server (see scripts/docs-media/README.md)
 	node scripts/docs-media/shots.mjs $(DOCS) $(DOCS_PORT)
 
-docs-videos: ## the docs' demo videos, with real agents (see scripts/docs-media/README.md)
-	node scripts/docs-media/record.mjs $(DOCS) $(DOCS_PORT) hero
-	node scripts/docs-media/record.mjs $(DOCS) $(DOCS_PORT) sprint-flow
-	node scripts/docs-media/record.mjs $(DOCS) $(DOCS_PORT) board --width 1680 --height 946
-	node scripts/docs-media/record.mjs $(DOCS) $(DOCS_PORT) second-machine
+docs-flows: ## the docs' screenshots that real agents make (see scripts/docs-media/README.md)
+	node scripts/docs-media/flows.mjs $(DOCS) $(DOCS_PORT) hero
+	node scripts/docs-media/flows.mjs $(DOCS) $(DOCS_PORT) sprint-flow
+	node scripts/docs-media/flows.mjs $(DOCS) $(DOCS_PORT) board --width 1680 --height 946
+	node scripts/docs-media/flows.mjs $(DOCS) $(DOCS_PORT) second-machine

@@ -19,12 +19,10 @@ describe('docs pages render', () => {
     expect(h).toMatch(/href="\/docs\/get-started\/install">install/)
   })
 
-  it('shows a placeholder for a screenshot or video not made yet, saying what it will show', () => {
-    const h = render('::shot not-taken-yet | The board with a card in each column\n\n::video not-recorded | The hero')
+  it('shows a placeholder for a screenshot not taken yet, saying what it will show', () => {
+    const h = render('::shot not-taken-yet | The board with a card in each column')
     expect(h).toContain('aria-label="Screenshot coming: The board with a card in each column"')
-    expect(h).toContain('aria-label="Video coming: The hero"')
     expect(h).not.toContain('<img')
-    expect(h).not.toContain('<video')
   })
 
   it('gives sections an anchor, code a Copy button, notes their kind and tables their headers', () => {

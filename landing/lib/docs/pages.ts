@@ -35,7 +35,7 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   'get-started/first-project': {
     name: 'Your first project and agent',
     title: 'Your first project and agent · Scraptron docs',
-    description: 'Make a project from a git repository or a folder, add a Claude Code, Codex or Gemini CLI agent, chat with it in its own worktree, then review and merge.',
+    description: 'Make a project from a repository or folder, add a Claude Code, Codex, Gemini CLI or Antigravity CLI agent, chat in its own worktree, then review and merge.',
   },
   'get-started/second-machine': {
     name: 'Add a second machine',

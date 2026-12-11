@@ -1,5 +1,5 @@
-// Video 4 (about 90 s): let machines connect, add a machine, it comes online, share it with limits,
-// and an agent runs there. Also takes `add-machine` and `share-machine`.
+// The second-machine flow: let machines connect, add a machine, it comes online, share it with
+// limits, and an agent runs there. Takes `add-machine` and `share-machine`.
 //
 // The "other computer" is a second `scraptron worker` on this one, in its own folder: the video
 // says so. The listener stays on 127.0.0.1, so nothing is opened to the network.

@@ -3,7 +3,7 @@ import { useTranslations } from 'use-intl'
 import type { ShareUse, UsageRow } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
 import { Badge } from '@/ui/atoms'
-import { Card, CardHeader, PageHeader, StatCard } from '@/ui/molecules'
+import { Card, CardHeader, PageHeader } from '@/ui/molecules'
 import { useUsageViewModel } from '../use-usage-view-model'
 import { PageGuide } from '@/features/shared/page-guide'
 
@@ -29,11 +29,14 @@ export function UsageScreen() {
       <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {r && (
           <>
-            <div className="mb-6 grid gap-3 sm:grid-cols-3">
-              <StatCard label={t('turns')} value={String(r.turns)} sub={t('last30')} />
-              <StatCard label={t('hours')} value={hrs(r.hours)} sub={t('hoursSub')} />
-              <StatCard label={t('cost')} value={money(r.cost)} sub={t('costSub')} />
-            </div>
+            <section aria-label={t('totals')} className="mb-6">
+              <p className="text-[19px] leading-snug font-medium tracking-[-0.01em]">
+                {t.rich('headline', { turns: r.turns, hours: hrs(r.hours), b: (c) => <strong className="font-semibold tabular-nums">{c}</strong> })}
+              </p>
+              <p className="mt-1 text-[13px] text-muted">
+                <span className="font-medium text-fg">{t('cost')}: <span className="tabular-nums">{money(r.cost)}</span></span>. {t('costSub')}
+              </p>
+            </section>
             {(r.my_shares.length > 0 || r.on_my_machines.length > 0) && (
               <div className="mb-6 grid gap-4 lg:grid-cols-2">
                 {r.my_shares.length > 0 && <Shares title={t('myShares')} rows={r.my_shares} who={t('ownerColumn')} />}
@@ -98,11 +101,12 @@ function Shares({ title, rows, who }: { title: string; rows: readonly ShareUse[]
 function DailyBars({ days, max }: { days: readonly { date: string; turns: number; hours: number; cost: number }[]; max: number }) {
   const t = useTranslations('Usage')
   return (
-    <div className="px-4 pt-6 pb-3">
-      <ol aria-hidden className="flex h-40 items-end gap-[2px] border-b border-line">
-        {days.map((d) => (
+    <div className="px-4 pt-3 pb-3">
+      <p aria-hidden className="mb-1 text-[11.5px] text-muted tabular-nums">{t('scale', { n: max })}</p>
+      <ol aria-hidden className="relative flex h-40 items-end gap-[3px] border-t border-dashed border-b border-t-line border-b-line">
+        {days.map((d, i) => (
           <li key={d.date} className="group relative flex h-full flex-1 items-end">
-            <span className="block w-full rounded-t-[4px] bg-accent/80 transition-colors group-hover:bg-accent" style={{ height: `${max ? Math.max(2, (d.turns / max) * 100) : 0}%` }} />
+            <span className={`block w-full rounded-t-[2px] transition-colors group-hover:bg-accent ${i === days.length - 1 ? 'bg-accent' : 'bg-fg/25'}`} style={{ height: `${max ? Math.max(2, (d.turns / max) * 100) : 0}%` }} />
             <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded-md border border-line bg-surface px-2 py-1 text-[12px] whitespace-nowrap shadow-sm group-hover:block">
               {t('dayUse', { date: day(d.date), turns: d.turns, hours: hrs(d.hours) })}
             </span>

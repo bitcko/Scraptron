@@ -145,7 +145,9 @@ describe('Dashboard', () => {
     await new LocalAgentRepository(db).create({ name: 'planner' })
     renderApp(<DashboardScreen />, { db })
     expect(await screen.findByText('First steps')).toBeInTheDocument()
-    expect(screen.getByText('Agents').nextElementSibling).toHaveTextContent('1')
+    expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/agents')
+    // The header says what waits and what runs, instead of a slogan.
+    expect(screen.getByText('Nothing waits for you, and no agent is working right now.')).toBeInTheDocument()
   })
 })
 

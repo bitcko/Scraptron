@@ -11,7 +11,10 @@ describe('Usage', () => {
     renderApp(<GatedApp />, { db, demo: true, route: '/usage' })
     expect(await screen.findByRole('heading', { name: 'Usage' })).toBeInTheDocument()
     expect(screen.getByText('Demo data')).toBeInTheDocument()
-    expect(await screen.findByText('Reported cost')).toBeInTheDocument()
+    // The totals read as a sentence, then the cost Claude Code reports.
+    const totals = await screen.findByRole('region', { name: 'Totals' })
+    expect(totals).toHaveTextContent(/In the last 30 days your agents took \d+ turns over [\d.]+ hours of agent time\./)
+    expect(totals).toHaveTextContent(/Reported cost: \$[\d,.]+/)
     expect(screen.getByText(/On a subscription it isn't a bill/)).toBeInTheDocument()
     // Thirty days, readable as a table.
     const table = screen.getByRole('table', { name: 'Turns per day' })

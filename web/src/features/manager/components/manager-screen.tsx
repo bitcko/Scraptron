@@ -16,6 +16,7 @@ import { timeAgo } from '@/ui/format'
 import { Card, Combobox, Empty, PageHeader, SearchInput } from '@/ui/molecules'
 import { useManagerViewModel } from '../use-manager-view-model'
 import { ManagerSettingsDialog } from './manager-settings'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** Earlier plans shown at first, and how many more each "Show more" adds. */
 const PAGE = 8
@@ -29,7 +30,7 @@ export function ManagerScreen() {
   const searching = vm.query.trim() !== ''
   return (
     <>
-      <PageHeader
+      <PageHeader guide={<PageGuide page="ceo" />}
         title={<span className="flex items-center gap-2"><Crown size={20} className="text-accent" /> {t('title')}</span>}
         sub={t('sub')}
         actions={<Button onClick={() => setSettings(true)}><Settings2 size={15} /> {t('settings')}</Button>}

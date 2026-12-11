@@ -15,6 +15,7 @@ import { ShareDialog, SharedBadge, ShareSummary } from '@/features/people/share-
 import { useMe } from '@/features/auth/use-auth'
 import { useCatalog } from '@/features/shared/use-action'
 import { WorkerAccounts } from './worker-accounts'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** The machines that run agents: this Mac's worker starts with Scraptron; other machines join with a token. */
 export function WorkersScreen() {
@@ -44,7 +45,7 @@ export function WorkersScreen() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader guide={<PageGuide page="workers" />}
         title={t('Workers.title')}
         sub={t('Workers.sub')}
         actions={

@@ -5,6 +5,7 @@ import { QueryState } from '@/features/shared/page'
 import { Badge } from '@/ui/atoms'
 import { Card, CardHeader, PageHeader, StatCard } from '@/ui/molecules'
 import { useUsageViewModel } from '../use-usage-view-model'
+import { PageGuide } from '@/features/shared/page-guide'
 
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' })
 const money = (n: number) => usd.format(n)
@@ -23,7 +24,7 @@ export function UsageScreen() {
   const r = vm.report
   return (
     <>
-      <PageHeader title={t('title')} sub={t('sub')} actions={vm.demo ? <Badge tone="amber"><FlaskConical size={13} /> {t('demo')}</Badge> : undefined} />
+      <PageHeader guide={<PageGuide page="usage" />} title={t('title')} sub={t('sub')} actions={vm.demo ? <Badge tone="amber"><FlaskConical size={13} /> {t('demo')}</Badge> : undefined} />
       {vm.demo && <p className="mb-5 rounded-xl border border-line bg-surface-2 px-4 py-2.5 text-[13px] text-muted">{t('demoNote')}</p>}
       <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {r && (

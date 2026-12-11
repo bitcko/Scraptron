@@ -8,6 +8,7 @@ import { Button } from '@/ui/atoms'
 import { Card, Empty, PageHeader } from '@/ui/molecules'
 import { KIND_ICON } from './kind-icon'
 import { timeAgo, useDesktopAlerts, useNotificationPages, useNotifications } from '../use-notifications'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** Every notification, newest first: open one (it goes where it points and counts as read), mark them read, see older ones. */
 export function NotificationsScreen() {
@@ -25,7 +26,7 @@ export function NotificationsScreen() {
 
   return (
     <div className="mx-auto max-w-3xl">
-      <PageHeader
+      <PageHeader guide={<PageGuide page="notifications" />}
         title={t('title')}
         sub={t('sub')}
         actions={

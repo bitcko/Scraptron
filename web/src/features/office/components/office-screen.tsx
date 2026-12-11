@@ -20,6 +20,7 @@ import { OfficeBoard } from './office-board'
 import { OfficeNavigator, type NavPlace } from './office-navigator'
 import { DockPanel, OfficeRail, RailButton } from './office-rail'
 import { useOfficeViewModel } from '../use-office-view-model'
+import { PageGuide } from '@/features/shared/page-guide'
 
 type OfficePanel = 'navigator' | 'tasks' | null
 /** The toolbar's view of the whole solar system. */
@@ -126,6 +127,7 @@ export function OfficeScreen() {
       <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line bg-surface px-3">
         <Orbit size={18} className="shrink-0 text-accent" />
         <h1 className="truncate text-[15px] font-semibold">{vm.project ? t('projectTitle', { name: vm.project.name }) : t('title')}</h1>
+        <PageGuide page="office" />
         <Combobox aria-label={t('project')} size="sm" className="hidden w-48 sm:block" value={projectId ?? ''} onChange={(v) => setParams(v ? { project: v } : {})} options={projectOptions(vm.projects, t('everyone'))} />
         <div className="ml-auto">
           <AgentSearch inputRef={search} agents={places.flatMap((p) => p.agents).filter((a, i, all) => all.findIndex((x) => x.id === a.id) === i)} stateOf={stateOf} onPick={find} />

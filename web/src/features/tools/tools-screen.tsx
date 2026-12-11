@@ -14,6 +14,7 @@ import { LibraryDialog } from './library-dialog'
 import { SkillsCard } from './skills-card'
 import type { McpPreset } from './starter-library'
 import { UsesPicker } from './uses-picker'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /**
  * Your tools for agents: MCP servers (and skills), kept once and given to agents, teams or projects. They go
@@ -31,7 +32,7 @@ export function ToolsScreen() {
   const servers = q.data ?? []
   return (
     <>
-      <PageHeader title={t('title')} sub={t('sub')} actions={<><Button onClick={() => setLibrary(true)}><Library size={16} /> {t('library')}</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('add')}</Button></>} />
+      <PageHeader guide={<PageGuide page="tools" />} title={t('title')} sub={t('sub')} actions={<><Button onClick={() => setLibrary(true)}><Library size={16} /> {t('library')}</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('add')}</Button></>} />
       <Card className="mb-4">
         <CardHeader title={<span className="flex items-center gap-2"><Plug size={16} aria-hidden /> {t('mcpTitle')}</span>} sub={t('mcpSub')} />
         {servers.length === 0 ? (

@@ -7,6 +7,7 @@ export { Select } from './select'
 export { LoadMore } from './load-more'
 export { NoResults, SearchInput } from './search-input'
 export { LoadingSkeleton, Skeleton, type SkeletonVariant } from './skeleton'
+export { QuickGuide } from './quick-guide'
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {
   return (
@@ -36,11 +37,15 @@ export function CardHeader({ title, action, sub }: { title: ReactNode; action?: 
   )
 }
 
-export function PageHeader({ title, sub, actions }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode }) {
+/** A page's title, what it is for, its main buttons, and (`guide`) the ? that opens its quick guide. */
+export function PageHeader({ title, sub, actions, guide }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; guide?: ReactNode }) {
   return (
     <div className="mb-6 flex flex-wrap items-end gap-3 border-b border-line pb-4">
       <div className="min-w-0 flex-1">
-        <h1 className="text-[20px] leading-7 font-semibold tracking-[-0.02em]">{title}</h1>
+        <div className="flex items-center gap-1.5">
+          <h1 className="text-[20px] leading-7 font-semibold tracking-[-0.02em]">{title}</h1>
+          {guide}
+        </div>
         {sub && <p className="mt-0.5 text-[13px] text-muted">{sub}</p>}
       </div>
       {actions && <div className="flex flex-wrap gap-2">{actions}</div>}

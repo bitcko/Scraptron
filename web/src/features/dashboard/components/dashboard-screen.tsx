@@ -10,6 +10,7 @@ import { Button } from '@/ui/atoms'
 import { Card, CardHeader, LoadMore, PageHeader, StatCard } from '@/ui/molecules'
 import { useDashboardViewModel } from '../use-dashboard-view-model'
 import { ImportAgentsDialog } from '@/features/agents/components/import-dialog'
+import { PageGuide } from '@/features/shared/page-guide'
 
 export function DashboardScreen() {
   const t = useTranslations('Dashboard')
@@ -21,7 +22,7 @@ export function DashboardScreen() {
 
   return (
     <>
-      <PageHeader title={t('title')} sub={t('sub')} />
+      <PageHeader guide={<PageGuide page="dashboard" />} title={t('title')} sub={t('sub')} />
       <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {vm.counts && (
           <>

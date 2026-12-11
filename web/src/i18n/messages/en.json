@@ -1947,5 +1947,169 @@
       "firecrawl": "Crawl and scrape websites into clean Markdown.",
       "aws-docs": "Search and read the AWS documentation."
     }
+  },
+  "Guides": {
+    "label": "Quick guide: {page}",
+    "close": "Close the guide",
+    "docs": "Read more in the docs",
+    "pages": {
+      "dashboard": {
+        "title": "Dashboard",
+        "tip": "What your company is doing right now, at a glance.",
+        "steps": [
+          "The cards count your projects, teams, agents and the chats running now.",
+          "Recent activity lists what agents did last. Open a line to go to it.",
+          "New here? Make a project, then an agent, then chat with it."
+        ]
+      },
+      "projects": {
+        "title": "Projects",
+        "tip": "A project is where agents work: a git repository, a folder, or no files.",
+        "steps": [
+          "Press New project and pick a git repository, a folder on one of your machines, or Blank for no files.",
+          "Pick which machine runs it. With git, each chat gets its own worktree and branch, so your checkout stays as it is.",
+          "Open a project to add agents and teams, see its board, and choose its accounts."
+        ]
+      },
+      "project": {
+        "title": "Project",
+        "tip": "Everything about one project: its agents, board, chats and settings.",
+        "steps": [
+          "Add agents or whole teams to the project. Only those can work on it.",
+          "The board holds its tasks. Assign one to an agent, or ask the CEO Manager to plan the work.",
+          "Accounts picks which sign-in each tool uses here, such as a work account on one machine.",
+          "Edit sets its repository, branch and the machine it runs on."
+        ]
+      },
+      "teams": {
+        "title": "Teams",
+        "tip": "Group agents by what they do. Each team gets a room in the office.",
+        "steps": [
+          "Press New team, name it (Development, Design, QA) and tick its members.",
+          "Add a team to a project to bring all its agents in at once.",
+          "Teammates can ask each other for help while they work."
+        ]
+      },
+      "agents": {
+        "title": "Agents",
+        "tip": "Your AI employees: each one is Claude Code, Codex, Gemini CLI or Antigravity CLI on a worker.",
+        "steps": [
+          "Press New agent: give it a name, a role, the tool it runs on, a model and its instructions.",
+          "Permissions decide what it may do without asking. Accept edits is a safe default for chats nobody watches.",
+          "Import agents brings in the agent files you already have in Claude Code or Codex.",
+          "Open an agent to chat with it on one of its projects."
+        ]
+      },
+      "agent": {
+        "title": "Agent",
+        "tip": "Chat with this agent and change how it works.",
+        "steps": [
+          "Pick a project and write what you want. The agent works in its own branch on a worker.",
+          "While it works you can queue more messages; they go together when it finishes.",
+          "When it is done, look at the changes, then merge them or open a pull request.",
+          "Edit changes its tool, model, permissions and instructions. A running chat keeps what it started with."
+        ]
+      },
+      "tasks": {
+        "title": "Tasks",
+        "tip": "Every task on one board, from backlog to done.",
+        "steps": [
+          "Add a card in a column, or ask the CEO Manager or the Product Owner to fill the backlog.",
+          "Drag a card to move it. Start a task to give it to its agent on a free worker.",
+          "Finished work goes to Review. Accept it, or ask for changes and the agent goes again.",
+          "Filters and search narrow the board by agent, label, sprint or text."
+        ]
+      },
+      "ceo": {
+        "title": "CEO Manager",
+        "tip": "Tell your AI project manager what you want; it plans and you approve.",
+        "steps": [
+          "Describe the goal in plain words, as you would to a person.",
+          "It proposes a plan: tasks, agents and order. Nothing runs until you approve.",
+          "Approve all of it or only some tasks, and pick another agent for any task.",
+          "Settings choose its machine, tool, model and your own instructions."
+        ]
+      },
+      "office": {
+        "title": "Office",
+        "tip": "Your company in 3D: each team in its own room, each agent at its desk.",
+        "steps": [
+          "Click a robot to chat with that agent, or open its tasks.",
+          "Drag to turn the view. Space and drag, or the arrow keys, move around.",
+          "Pick a project to see only its teams, and Find an agent to fly to one."
+        ]
+      },
+      "workers": {
+        "title": "Workers",
+        "tip": "The machines that run your agents. Add one, share it, or sign in to more accounts.",
+        "steps": [
+          "This computer has a worker already. Add a machine gives a line to run on another computer; it connects by itself.",
+          "Each card shows the tools it found. Install a missing one with the command shown, and sign in to it there.",
+          "Sign in with another account adds a work or personal login for a tool. Open the sign-in page, then paste the code it shows. Codex shows a device code to enter instead; Gemini CLI takes an API key.",
+          "Pick that account in a project’s Accounts so its agents use it.",
+          "Share a machine to let teammates run agents on it, with limits you choose."
+        ]
+      },
+      "tools": {
+        "title": "Tools",
+        "tip": "MCP servers and skills you keep once and hand to agents, teams or projects.",
+        "steps": [
+          "Add MCP server, or write a skill. Secrets stay sealed and only their names show.",
+          "Give each one to agents, teams or projects. It goes with your own chats there.",
+          "Library has ready-made ones to start from."
+        ]
+      },
+      "usage": {
+        "title": "Usage",
+        "tip": "How much agent time your company used.",
+        "steps": [
+          "Turns and hours cover the last 30 days, with the cost the tools report.",
+          "Shared machines show what each share used this month against its limits."
+        ]
+      },
+      "people": {
+        "title": "People",
+        "tip": "Who has an account here, and their roles.",
+        "steps": [
+          "Invite someone makes a link that works once, for 7 days, for that email only.",
+          "Admins manage accounts and machines, not what is inside other people’s projects.",
+          "Network settings decide whether other computers can open Scraptron."
+        ]
+      },
+      "demoRequests": {
+        "title": "Demo requests",
+        "tip": "What visitors wrote in the website’s contact form.",
+        "steps": [
+          "Create demo account makes an account that lasts a set number of days.",
+          "Send them the sign-in details yourself; nothing is emailed.",
+          "Decline removes the request."
+        ]
+      },
+      "notifications": {
+        "title": "Notifications",
+        "tip": "Replies, questions and finished work from your agents.",
+        "steps": [
+          "Open one to go straight to its chat or task.",
+          "Mark all read clears the bell. Your account settings choose which kinds also show on your machines."
+        ]
+      },
+      "account": {
+        "title": "Your account",
+        "tip": "Your name, picture and password.",
+        "steps": [
+          "Your name and picture are what others see in chats and the office.",
+          "Changing your password signs you out on your other browsers."
+        ]
+      },
+      "security": {
+        "title": "Security",
+        "tip": "Your password and two-factor sign-in.",
+        "steps": [
+          "Turn on two-factor sign-in with an authenticator app, then keep the recovery codes somewhere safe.",
+          "Make new codes if you lose them; the old ones stop working.",
+          "Access tokens let your own apps use Scraptron as you. Read only looks; write can also make changes."
+        ]
+      }
+    }
   }
 }

@@ -10,6 +10,7 @@ import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { useAccountViewModel } from './use-people'
 import { WorkspaceCard } from './workspace-card'
 import { DevicesCard } from '@/features/notifications/components/devices-card'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** Your name; your email and role; the people in your workspace. Password and two-factor are on the Security page. */
 export function AccountScreen() {
@@ -28,7 +29,7 @@ export function AccountScreen() {
   })
   return (
     <>
-      <PageHeader title={t('Account.title')} sub={t('Account.sub')} />
+      <PageHeader guide={<PageGuide page="account" />} title={t('Account.title')} sub={t('Account.sub')} />
       <div className="grid gap-4 lg:grid-cols-[1fr_20rem]">
         <Card>
           <CardHeader title={t('Account.profile')} />

@@ -15,6 +15,7 @@ import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { InviteLink } from './invite-link'
 import { inviteLink, usePeopleViewModel } from './use-people'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** Admins: who has an account, invites, and opening Scraptron to other computers. */
 export function PeopleScreen() {
@@ -36,7 +37,7 @@ export function PeopleScreen() {
   if (vm.me?.role !== 'admin')
     return (
       <>
-        <PageHeader title={t('People.title')} />
+        <PageHeader guide={<PageGuide page="people" />} title={t('People.title')} />
         <Card className="p-6 text-muted">{t('People.adminsOnly')}</Card>
       </>
     )
@@ -48,7 +49,7 @@ export function PeopleScreen() {
 
   return (
     <>
-      <PageHeader title={t('People.title')} sub={t('People.sub')} actions={<Button variant="primary" onClick={() => setInviting(true)}><UserPlus size={16} /> {t('People.invite')}</Button>} />
+      <PageHeader guide={<PageGuide page="people" />} title={t('People.title')} sub={t('People.sub')} actions={<Button variant="primary" onClick={() => setInviting(true)}><UserPlus size={16} /> {t('People.invite')}</Button>} />
       <AppNetworkCard network={vm.network} busy={vm.setNetwork.isRunning} onSet={(on, a) => vm.setNetwork.execute(on, a)} />
       <HealthCard />
       <BackupsCard />

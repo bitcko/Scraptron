@@ -13,6 +13,7 @@ import { useAgentsViewModel } from '../use-agents-view-model'
 import { displayName } from '@/domain/services'
 import { AgentFormDialog } from './agent-form'
 import { ImportAgentsDialog } from './import-dialog'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** The status filter's choices: everyone, then each state. */
 const STATE_FILTERS: readonly (AgentState | '')[] = ['', 'working', 'active', 'inactive']
@@ -32,7 +33,7 @@ export function AgentsScreen() {
 
   return (
     <>
-      <PageHeader title={t('title')} sub={t('sub')} actions={<>{importButton}<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> {t('new')}</Button></>} />
+      <PageHeader guide={<PageGuide page="agents" />} title={t('title')} sub={t('sub')} actions={<>{importButton}<Button variant="primary" onClick={() => setOpen(true)}><Plus size={16} /> {t('new')}</Button></>} />
       <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
         {vm.agents.length === 0 ? (
           <Card>

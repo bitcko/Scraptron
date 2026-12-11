@@ -16,6 +16,7 @@ import { useTeamsViewModel } from '../use-teams-view-model'
 import { TeamRolesDialog } from './team-roles-dialog'
 import { useMe } from '@/features/auth/use-auth'
 import { Badge } from '@/ui/atoms'
+import { PageGuide } from '@/features/shared/page-guide'
 
 const COLORS = ['#4f6bed', '#e0663a', '#16a34a', '#7c3aed', '#0891b2', '#db2777', '#ca8a04', '#475569']
 
@@ -35,7 +36,7 @@ export function TeamsScreen() {
 
   return (
     <>
-      <PageHeader title={t('Teams.title')} sub={t('Teams.sub')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('Teams.new')}</Button>} />
+      <PageHeader guide={<PageGuide page="teams" />} title={t('Teams.title')} sub={t('Teams.sub')} actions={<Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('Teams.new')}</Button>} />
       <QueryState skeleton="cards" loading={vm.loading} error={vm.error} onRetry={vm.refetch}>
         {vm.teams.length === 0 ? (
           <Card>

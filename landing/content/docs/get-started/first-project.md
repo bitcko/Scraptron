@@ -43,4 +43,6 @@ For work you want to track, make a **task** on the project's board and assign it
 
 To give agents more abilities, add skills and MCP servers on the **Tools** page: see [skills and MCP servers](/docs/guides/tools).
 
+> **Tip:** every page in the app has a **?** beside its title. Point at it for what the page is for; press it for that page's steps and a link back to these docs.
+
 Next: [add a second machine](/docs/get-started/second-machine).

@@ -10,6 +10,7 @@ import { Badge, Button } from '@/ui/atoms'
 import { Card, Empty, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/molecules'
 import { useProjectsViewModel } from '../use-projects-view-model'
 import { ProjectFormDialog } from './project-form'
+import { PageGuide } from '@/features/shared/page-guide'
 
 export function ProjectsScreen() {
   const t = useTranslations('Projects')
@@ -18,7 +19,7 @@ export function ProjectsScreen() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader guide={<PageGuide page="projects" />}
         title={t('title')}
         sub={t('sub')}
         actions={

@@ -2,8 +2,6 @@
 
 Every project has a Kanban board. Moving a card does what its column means.
 
-::video board | Dragging cards across the board, with column limits and sending work back
-
 ## Columns
 
 | Column | Means |

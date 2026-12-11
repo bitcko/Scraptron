@@ -2,8 +2,6 @@
 
 Any Mac, Linux machine or Windows PC can run agents for you. It connects out to your server; nothing else is opened on it.
 
-::video second-machine | Adding a second machine and running an agent there
-
 ## 1. Let machines connect
 
 **Workers → Other machines → Turn on.** A second listener starts (default `0.0.0.0:4781`) that serves only the worker connection, the installers and the `scraptron` file. The app and API stay on `127.0.0.1`.

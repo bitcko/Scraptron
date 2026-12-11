@@ -2,8 +2,6 @@
 
 The Product Owner turns features into stories, the Scrum Master plans sprints from them, and when a sprint closes the team looks back together.
 
-::video sprint-flow | A feature becomes stories, a sprint, three agents at work, a review and a retrospective
-
 ## Stories from the Product Owner
 
 On a project's page, **Describe a feature** opens a chat with your Product Owner. It reads the project, its agents and its backlog, asks up to three questions if it must (a card: pick an option or write your own), and proposes **user stories**: each with "done when" criteria, points and steps with a suggested agent.

@@ -2,8 +2,6 @@
 
 One line installs Scraptron and starts it: the server, the web app and this machine's worker, with a database of its own.
 
-::video install | Installing Scraptron and running a first agent on a clean Mac
-
 ## Before you start
 
 - **An agent tool, signed in:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, Gemini CLI (with an API key) or Antigravity CLI (`agy`, with a Google sign-in). Agents use the tool's own sign-in on each machine.

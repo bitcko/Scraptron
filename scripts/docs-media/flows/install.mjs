@@ -1,5 +1,5 @@
-// Video 2 (about 2 min): the one-line install, the owner account, a first agent and project, a chat
-// that changes a file, and merging it. Also takes `new-project` and `chat-diff`.
+// The install flow: the one-line install, the owner account, a first agent and project, a chat that
+// changes a file, and merging it. Takes `new-project` and `chat-diff`.
 //
 // It needs a fresh server started by the real installer, with its output captured as JSON lines
 // ({ t, line }) in <dir>/out.jsonl (see HANDOFF for how). The terminal part replays that output;

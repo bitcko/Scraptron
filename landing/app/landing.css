@@ -677,7 +677,7 @@ html.menu-open { overflow: hidden; }
 .doc-note-warning strong { color: var(--warn); }
 .doc-media { margin: 22px 0 26px; }
 .doc-media-frame { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); }
-.doc-media img, .doc-media video { display: block; width: 100%; height: auto; }
+.doc-media img { display: block; width: 100%; height: auto; }
 .doc-media figcaption { color: var(--muted); font-size: 14px; margin-top: 8px; }
 .doc-media-missing .doc-media-frame { aspect-ratio: 16 / 9; display: grid; place-items: center; border-style: dashed; background: repeating-linear-gradient(135deg, var(--surface) 0 14px, rgb(39 44 71 / 0.6) 14px 28px); }
 .doc-media-missing span { color: var(--muted); font-size: 14px; background: var(--space); padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); }

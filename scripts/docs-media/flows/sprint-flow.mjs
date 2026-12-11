@@ -1,7 +1,6 @@
-// Video 3 (about 3 min): a feature → the Product Owner's stories → the Scrum Master's sprint with
-// assignees → three agents build it → the reviewer agent → accept and merge → close → retrospective.
-// Real agents; the waits are cut. Also takes `po-stories`, `sprint-card`
-// and `review-verdict`.
+// The sprint flow: a feature → the Product Owner's stories → the Scrum Master's sprint with assignees
+// → three agents build it → the reviewer agent → accept and merge → close → retrospective. Real
+// agents (about 40 min). Takes `po-stories`, `sprint-card` and `review-verdict`.
 const FEATURE =
   'Let people split the bill between 2 and 10 people (show the amount each pays), and remember the last tip percentage they picked. Two small stories, no more than 3 points each.'
 

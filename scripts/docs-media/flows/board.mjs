@@ -1,7 +1,7 @@
-// The board guide's video (about 40 s): moving cards, the Running limit, and sending work back from
-// Review with a note. Before recording, one small real task runs to Review so it has a chat to go
-// back to. Also takes the `board` and `overview-board` screenshots. Record it wide:
-//   node scripts/docs-media/record.mjs docs 4797 board --width 1680 --height 946
+// The board flow: moving cards, the Running limit, and sending work back from Review with a note.
+// First one small real task runs to Review so it has a chat to go back to. Takes the `board` and
+// `overview-board` screenshots. Run it wide:
+//   node scripts/docs-media/flows.mjs docs 4797 board --width 1680 --height 946
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const project = `/projects/${seed.tip}`
   const TITLE = 'Add a footer with the current year'

@@ -23,7 +23,7 @@ When the manager (or the Product Owner, the Scrum Master or any agent) needs a d
 
 Every reply has a **Copy answer** button under it, which copies the reply as written.
 
-Everyone has their own manager. Its chats, settings and notes are yours alone; admins don't see them.
+Everyone has their own manager. Its chats, settings and [notes](/docs/guides/memory) are yours alone; admins don't see them.
 
 It talks in plain words, because many people using Scraptron are new to software: short sentences, a technical word explained the first time it comes up, and the one thing to do next first. The task briefs it writes for agents stay exact.
 

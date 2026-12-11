@@ -11,9 +11,10 @@ export interface DocSection {
 export const DOC_SECTIONS: readonly DocSection[] = [
   { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine', 'get-started/more-accounts'] },
   { title: 'Planning and review', pages: ['guides/ceo-manager', 'guides/sprints', 'guides/board', 'guides/review'] },
-  { title: 'Agents’ tools', pages: ['guides/tools'] },
-  { title: 'Running it for a team', pages: ['running/hosting'] },
-  { title: 'Security', pages: ['security/overview'] },
+  { title: 'Working with agents', pages: ['guides/office', 'guides/memory', 'guides/notifications'] },
+  { title: 'Agents’ tools', pages: ['guides/tools', 'guides/local-models', 'guides/your-apps'] },
+  { title: 'Running it for a team', pages: ['running/hosting', 'running/people', 'running/backups'] },
+  { title: 'Security', pages: ['security/overview', 'security/sign-in'] },
 ]
 
 /**
@@ -67,20 +68,60 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
     title: 'Review and merge agents’ work · Scraptron docs',
     description: 'A finished task waits in Review. Accept it and merge its branch, send it back with what to change, or let a reviewer agent look first. You decide last.',
   },
+  'guides/office': {
+    name: 'The office and Running now',
+    title: 'The 3D office and Running now · Scraptron docs',
+    description: 'See who is working in the Running now tree or the 3D office, assign work from its tool rail, and import agents from ~/.claude/agents or ~/.codex/agents.',
+  },
+  'guides/memory': {
+    name: 'Agent notes (memory)',
+    title: 'Agent notes: what agents remember · Scraptron docs',
+    description: 'Agents keep notes between chats: their own per project, team notes every agent shares, and the CEO Manager’s notes about you. See, add and edit them all.',
+  },
+  'guides/notifications': {
+    name: 'Notifications',
+    title: 'Notifications and desktop alerts · Scraptron docs',
+    description: 'The bell and the Notifications page, desktop alerts in another tab, and system notifications on your own machines when an agent asks, finishes or fails.',
+  },
   'guides/tools': {
     name: 'Skills and MCP servers',
     title: 'Skills and MCP servers for agents · Scraptron docs',
     description: 'Give agents skills and MCP servers once and use them on Claude Code, Codex or Gemini CLI. Start from a library of well-known ones, keys kept encrypted.',
+  },
+  'guides/local-models': {
+    name: 'Local models',
+    title: 'Local models with Ollama or LM Studio · Scraptron docs',
+    description: 'Run a Claude Code or Codex agent on a model on its own machine with Ollama or LM Studio, so your code goes nowhere else. Which models work and how to pick.',
+  },
+  'guides/your-apps': {
+    name: 'Use Scraptron from your own apps',
+    title: 'Use Scraptron from your own apps · Scraptron docs',
+    description: 'Make an access token and run scraptron connect, so your own Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code can see and move your work.',
   },
   'running/hosting': {
     name: 'One server, workers anywhere',
     title: 'One server, workers anywhere · Scraptron docs',
     description: 'Run the Scraptron server in the cloud in hosted mode while each person’s machines connect out over wss://. Terraform on one EC2 instance, or Docker Compose.',
   },
+  'running/people': {
+    name: 'People and roles',
+    title: 'People, roles and workspaces · Scraptron docs',
+    description: 'Invite people to a project as viewer, editor or manager, let someone into your whole workspace, give team roles, and what admins can and cannot see.',
+  },
+  'running/backups': {
+    name: 'Backups',
+    title: 'Back up and restore Scraptron · Scraptron docs',
+    description: 'Back up everything Scraptron keeps into one file every day from the People page, or with scraptron backup, and bring it back with scraptron restore.',
+  },
   'security/overview': {
     name: 'What runs where',
     title: 'What runs where: security · Scraptron docs',
     description: 'What runs on your server and on your workers, what leaves your network, how sign-in and roles are checked, and how agents are kept to what they need.',
+  },
+  'security/sign-in': {
+    name: 'Signing in safely',
+    title: 'Two-factor sign-in and recovery · Scraptron docs',
+    description: 'Turn on two-factor sign-in, keep your recovery codes, reset a forgotten password, and get a locked-out owner back in with scraptron reset-link.',
   },
 }
 

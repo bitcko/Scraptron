@@ -42,6 +42,8 @@ sudo docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env up -d -
 
 Each person adds their machines from **Workers → Add a machine**, as in [add a second machine](/docs/get-started/second-machine); the install line points at the public address. Workers update themselves from the server: put new builds in the server's `worker-binaries` folder and connected workers hear of them within 30 seconds, with no restart of the server. Each installs between turns, so a turn under way finishes first and open chats go on afterwards.
 
+Then invite the people who work with you: see [people and roles](/docs/running/people). For copies of everything, see [backups](/docs/running/backups).
+
 ## Updates and backups
 
 - **Update:** on the server, `git pull` and run the `up -d --build` line again.

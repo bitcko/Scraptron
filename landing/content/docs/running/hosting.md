@@ -11,7 +11,7 @@ Set `SCRAPTRON_PUBLIC_URL=https://scraptron.example.com` and the server runs in 
 | First account | made in the browser | needs the **setup code** from the server |
 | Sign-in cookie | HttpOnly, SameSite=Strict | the same, plus `Secure` |
 | Local worker | starts with the server | none: agents run on people's machines |
-| Repositories | git URL or a folder | git URL only |
+| Repositories | git URL or a folder | git URL, or a folder on the project owner's own machine |
 | Workers connect to | the worker listener (`:4781`) | the public address |
 
 ## On one EC2 instance with Terraform
@@ -45,4 +45,4 @@ Each person adds their machines from **Workers → Add a machine**, as in [add a
 ## Updates and backups
 
 - **Update:** on the server, `git pull` and run the `up -d --build` line again.
-- **Backups:** `scraptron backup` writes everything to one file, and `scraptron restore` brings it back; the Terraform setup also keeps 7 daily disk snapshots.
+- **Backups:** `scraptron backup --out FILE` writes everything to one file, and `scraptron restore FILE --replace` brings it back over a database that has accounts. On this setup the server runs in a container, so run them there: `docker compose exec scraptron scraptron backup --out …`. The Terraform setup also keeps 7 daily disk snapshots.

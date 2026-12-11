@@ -26,7 +26,7 @@ Put `SCRAPTRON_SERVICE=1` before `bash` to start it at login (a LaunchAgent on m
 
 ## 3. It shows Online
 
-In a few seconds the machine shows **Online**. If it lacks a tool, its card shows **To install** with the command for that system.
+In a few seconds the machine shows **Online**. If it lacks a tool, its card says "Install these on that machine so agents can run there:" with the command for that system, and the tool shows **not installed**.
 
 ## Which machine runs a chat
 
@@ -48,5 +48,5 @@ When the server gets a newer `scraptron` for a machine's system, the machine's c
 ## What can go wrong
 
 - **Offline right after install:** the other machine can't reach `http://<this-mac>:4781`. Check the address, the firewall, or use a VPN.
-- **"Invalid token":** the line was used before, or **New token** replaced it. Add the machine again.
+- **"Unknown worker token."** (the worker logs a 401): **New token** replaced the token, or the machine was removed. Copy the new line from **Workers** and run it again.
 - **Agents stop when a laptop sleeps:** a worker that is away for 2 minutes ends its running agents, so nothing runs that nobody can see.

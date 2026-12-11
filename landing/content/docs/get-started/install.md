@@ -51,7 +51,7 @@ Open <http://localhost:5173>. This starts Postgres in Docker on `127.0.0.1:5445`
 
 ## What can go wrong
 
-- **"Claude Code is missing"** on the Workers page: install the tool on that machine and sign in; the worker looks again every minute, no restart needed.
+- **Claude Code "not installed"** on the Workers page: install the tool on that machine and sign in; the worker looks again every minute, no restart needed.
 - **Port 4780 is busy:** set `SCRAPTRON_PORT` before starting.
 - **An agent can't clone:** run `git clone <the repository>` yourself on that machine first, so its sign-in works.
 

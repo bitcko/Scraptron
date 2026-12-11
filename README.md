@@ -536,7 +536,9 @@ First steps in the app: a new account's **Dashboard** shows a **First steps** ch
 
 ## Usage and caps
 
-**Usage** (sidebar) shows your agents' turns and hours of agent time over the last 30 days, per day and by project, agent and machine (machines shared with you are marked), with the cost Claude Code reports for information (on a subscription it isn't a bill, and Codex reports none). Every turn is logged when it starts and when it ends, and the log stays when a chat is deleted.
+The **Dashboard**'s header says how many tasks wait for you and how many agents are working right now; under it, your projects, teams and agents, each a link to its page.
+
+**Usage** (sidebar) opens with one sentence of totals, then shows your agents' turns and hours of agent time over the last 30 days, per day and by project, agent and machine (machines shared with you are marked), with the cost Claude Code reports for information (on a subscription it isn't a bill, and Codex reports none). Every turn is logged when it starts and when it ends, and the log stays when a chat is deleted.
 
 **Caps on a share** (Workers → Share → change what someone may do): **Most turns a month** and **Most hours a month** (empty: no cap). When their turns or hours on your machine this calendar month reach a cap, a new turn (or chat) there is refused with how much they used and when it starts again; your own turns never count. A new share starts its caps afresh: turns under an earlier share that was taken away don't count. The share list and the Usage page show each share's use against its caps ("Others on your machines", and "Machines shared with you" for yours).
 

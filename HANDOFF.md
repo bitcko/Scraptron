@@ -1,5 +1,14 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): docs pages for features only the README had
+
+Branch `docs/missing-feature-pages`.
+- **Why:** a read of every docs page against the code found eight features documented only in README.md.
+- **New pages** (`landing/content/docs/`, listed in `landing/lib/docs/pages.ts` with a title and description each): a new **Working with agents** section with `guides/office` (Running now, the 3D office, its tool rail, importing agents from `~/.claude/agents` and `~/.codex/agents`), `guides/memory` (agent, team and manager notes) and `guides/notifications` (the bell, desktop alerts, alerts on your own machines); `guides/local-models` and `guides/your-apps` (access tokens and `scraptron connect`) under Agents' tools; `running/people` (project roles, workspace members, team roles, admins) and `running/backups` under Running it for a team; `security/sign-in` (two-factor sign-in, recovery codes, a forgotten password, `scraptron reset-link`) under Security.
+- **Links** to them from `security/overview`, `running/hosting`, `guides/tools`, `guides/ceo-manager` and `get-started/what-is-scraptron`. No screenshots: none of the existing shots fits these pages.
+- **Checked:** every button, menu and message named is the text in `web/src/i18n/messages/en.json`; facts against `src/worker/local.rs`, `src/connect.rs`, `src/main.rs` (backup, restore, reset-link), `src/backup.rs`, `src/totp.rs`, `src/memory.rs`, `src/routes/account.rs` and migration `0036` (the default kinds on your machines). Landing typecheck, tests and build.
+- **Not checked:** the pages in a browser against the running app (the words were checked, not each click path).
+
 ## Latest (2026-12-11): web audit: MVVM, large files, bundle, a less templated look
 
 One PR per change, opened together; each was checked for conflicts against `main` and every other open PR.

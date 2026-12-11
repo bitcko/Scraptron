@@ -34,3 +34,5 @@ Adding a server opens its form already filled in. If it needs a key (GitHub, Sen
 - An agent can read its own server settings, so give it only keys you would give it anyway.
 
 The CEO Manager can write skills and give skills or servers to agents for you. A new MCP server it asks for waits for your approval.
+
+To keep an agent's work on its own machine, give it a [local model](/docs/guides/local-models). To use Scraptron's own tools from your Claude Code, Codex, Cursor or another app, see [use Scraptron from your own apps](/docs/guides/your-apps).

@@ -19,6 +19,8 @@ Scraptron keeps your code, your agents and your sign-ins on your machines. This 
 - Admins manage accounts and machines, not their contents: no project, chat or agent of someone else's without an invite.
 - Tokens (workers, access tokens, agents' tools) are random, stored as SHA-256 hashes, shown once, and never put on a command line or in a URL.
 
+See [signing in safely](/docs/security/sign-in) to turn on two-factor sign-in, and [people and roles](/docs/running/people) for who sees what.
+
 ## Agents
 
 - Permission modes come from a fixed list. New agents may edit files in their own worktree (Accept edits), because nobody is there to approve each change; running other commands still needs Auto, and skipping all permission checks is never offered.

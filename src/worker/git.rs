@@ -686,6 +686,89 @@ async fn folder_worktree(ws: &WorkspaceSpec, agent: &str, session: Uuid) -> Resu
     Ok(Worktree { path, branch, base })
 }
 
+/// Merges the work of the tasks a new task's chat builds on into its fresh worktree, so it is there before the
+/// agent starts: each one's chat worktree as it stands (its branch plus what isn't committed, `snapshot`), or
+/// its branch when that worktree is gone. Work this machine doesn't have is skipped, and work that conflicts is
+/// left out (the merge is undone). Returns the new start of the chat's own work, so its Changes show only its
+/// own, and a line for the agent about what is in and what isn't.
+pub async fn build_on(root: &Path, wt: &Worktree, earlier: &[crate::protocol::BuildOn]) -> (String, String) {
+    let mut merged = Vec::new();
+    let mut left = Vec::new();
+    for e in earlier.iter().filter(|e| !e.branch.trim().is_empty() && !e.branch.starts_with('-')) {
+        let b = &e.branch;
+        let theirs = Path::new(&e.worktree);
+        let ours = clone_of(root, &wt.path).ok().map(|h| h.repo);
+        // Their chat's worktree, if it is one of ours in the same repository: everything in it, committed or not.
+        let same = !e.worktree.is_empty() && theirs.is_dir() && genuine(theirs).is_ok() && clone_of(root, theirs).ok().map(|h| h.repo) == ours;
+        let rev = match same {
+            true => snapshot(theirs, b).await.ok(),
+            false => None,
+        };
+        let rev = match rev {
+            Some(r) => r,
+            None => {
+                let r = format!("refs/heads/{b}");
+                if git(Some(&wt.path), &["rev-parse", "--verify", "--quiet", &r]).await.is_err() {
+                    left.push(format!("`{b}` (not on this machine)"));
+                    continue;
+                }
+                r
+            }
+        };
+        let msg = format!("Merge the work of {b}");
+        let args = ["-c", "user.name=Scraptron", "-c", "user.email=scraptron@localhost", "merge", "--quiet", "--no-verify", "-m", &msg, &rev];
+        match git_nohooks(root, &wt.path, &args).await {
+            Ok(_) => merged.push(format!("`{b}`")),
+            Err(_) => {
+                let _ = git(Some(&wt.path), &["merge", "--abort"]).await;
+                left.push(format!("`{b}` (it conflicts)"));
+            }
+        }
+    }
+    let base = git(Some(&wt.path), &["rev-parse", "HEAD"]).await.unwrap_or_else(|_| wt.base.clone());
+    let mut note = String::new();
+    if !merged.is_empty() {
+        note.push_str(&format!("\n\nThis task builds on earlier tasks: their work ({}) is merged into your branch already, so it is in your worktree.", merged.join(", ")));
+    }
+    if !left.is_empty() {
+        note.push_str(&format!("\n\nThis task builds on earlier tasks whose work isn't in your worktree: {}. Say so if you need it.", left.join(", ")));
+    }
+    (base, note)
+}
+
+/// A commit of everything in a chat's worktree, committed or not, made without changing that worktree, its
+/// index or its branch (a separate index, `commit-tree`). Its own last commit when nothing is left uncommitted.
+async fn snapshot(worktree: &Path, branch: &str) -> Result<String, String> {
+    let head = git(Some(worktree), &["rev-parse", "HEAD"]).await?;
+    let dir = git(Some(worktree), &["rev-parse", "--absolute-git-dir"]).await?;
+    let index = PathBuf::from(dir).join("scraptron-snapshot-index");
+    let run = |args: Vec<String>| {
+        let index = index.clone();
+        async move {
+            let mut cmd = super::guard::git();
+            cmd.arg("-C").arg(worktree).args(&args).env("GIT_INDEX_FILE", &index).env("GIT_TERMINAL_PROMPT", "0").kill_on_drop(true);
+            let out = tokio::time::timeout(Duration::from_secs(120), cmd.output()).await.map_err(|_| "git took too long".to_string())?.map_err(|e| format!("cannot run git: {e}"))?;
+            match out.status.success() {
+                true => Ok(String::from_utf8_lossy(&out.stdout).trim().to_string()),
+                false => Err(String::from_utf8_lossy(&out.stderr).trim().to_string()),
+            }
+        }
+    };
+    let made = async {
+        run(vec!["read-tree".into(), head.clone()]).await?;
+        run(vec!["add".into(), "-A".into(), ".".into()]).await?;
+        let tree = run(vec!["write-tree".into()]).await?;
+        if git(Some(worktree), &["rev-parse", &format!("{head}^{{tree}}")]).await.ok().as_deref() == Some(tree.as_str()) {
+            return Ok(head.clone());
+        }
+        let msg = format!("Uncommitted work of {branch}");
+        run(vec!["-c".into(), "user.name=Scraptron".into(), "-c".into(), "user.email=scraptron@localhost".into(), "commit-tree".into(), tree, "-p".into(), head.clone(), "-m".into(), msg]).await
+    }
+    .await;
+    let _ = std::fs::remove_file(&index);
+    made
+}
+
 /// Keeps the chats' worktrees out of the folder's own `git status`, without touching its `.gitignore`. Done
 /// before a turn's watch of `.git/info` begins (`repo_guard`), so it is never taken for the agent's change.
 pub fn hide_worktrees(repo: &Path) -> Result<(), String> {
@@ -1392,6 +1475,37 @@ mod repo_tests {
         let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
         commit(&wt.path, "feature.txt", "new\n").await;
         (dir, root, ws, wt)
+    }
+
+    #[tokio::test]
+    async fn a_task_starts_with_the_work_it_builds_on() {
+        use crate::protocol::BuildOn;
+        let (dir, root, ws, first) = project_with_chat().await;
+        // The earlier chat committed feature.txt and left more uncommitted, as Codex does: a change and a new file.
+        std::fs::write(first.path.join("feature.txt"), "newer\n").unwrap();
+        std::fs::write(first.path.join("extra.txt"), "not committed\n").unwrap();
+        let before = git(Some(&first.path), &["status", "--porcelain"]).await.unwrap();
+        let next = create_worktree(&root, &ws, "docs", Uuid::new_v4()).await.unwrap();
+        let earlier = [
+            BuildOn { branch: first.branch.clone(), worktree: first.path.to_string_lossy().into() },
+            BuildOn { branch: "scraptron/gone/1234".into(), worktree: String::new() },
+        ];
+        let (base, note) = build_on(&root, &next, &earlier).await;
+        assert_eq!(std::fs::read_to_string(next.path.join("feature.txt")).unwrap(), "newer\n");
+        assert_eq!(std::fs::read_to_string(next.path.join("extra.txt")).unwrap(), "not committed\n");
+        assert!(note.contains("is merged into your branch") && note.contains(&first.branch), "{note}");
+        assert!(note.contains("scraptron/gone/1234") && note.contains("not on this machine"), "{note}");
+        // Its own changes start after that work, and the earlier chat is as it was.
+        assert_eq!(base, git(Some(&next.path), &["rev-parse", "HEAD"]).await.unwrap());
+        assert!(git(Some(&next.path), &["status", "--porcelain"]).await.unwrap().is_empty());
+        assert_eq!(git(Some(&first.path), &["status", "--porcelain"]).await.unwrap(), before);
+        assert_eq!(git(Some(&first.path), &["log", "--oneline"]).await.unwrap().lines().count(), 2);
+        // Only its branch when its worktree is gone.
+        let third = create_worktree(&root, &ws, "more", Uuid::new_v4()).await.unwrap();
+        let (_, note) = build_on(&root, &third, &[BuildOn { branch: first.branch.clone(), worktree: dir.join("nope").to_string_lossy().into() }]).await;
+        assert!(note.contains("is merged") && !third.path.join("extra.txt").exists(), "{note}");
+        assert_eq!(std::fs::read_to_string(third.path.join("feature.txt")).unwrap(), "new\n");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[tokio::test]

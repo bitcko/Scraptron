@@ -129,6 +129,14 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
     expect(!po.ok && po.error.userMessage).toMatch(/project's accounts/)
   })
 
+  it('opens the Product Owner and Scrum Master chats at once, before they have loaded', async () => {
+    const { db, project: p } = await project()
+    renderApp(<><ProductOwnerCard project={p} canEdit /><ScrumCard project={p} agents={[]} canEdit canManage /></>, { db })
+    // Right away: nothing greyed out while the assistants load.
+    expect(screen.getByRole('button', { name: 'Describe a feature' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Plan a sprint' })).toBeEnabled()
+  })
+
   it("tells the Product Owner's settings where it runs instead of offering a worker", async () => {
     const { db, project: p } = await project()
     const user = userEvent.setup()

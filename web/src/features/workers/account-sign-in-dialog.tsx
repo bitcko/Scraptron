@@ -12,7 +12,7 @@ type Values = { tool: Provider; label: string; apiKey: string }
 
 /**
  * Signs a tool on `worker` in to another account: the tool's own sign-in runs there, its page opens here, and
- * Claude Code's code goes back to it. `again`: an account that exists already, signing in once more.
+ * The code Claude Code's or Antigravity CLI's page shows goes back to it. `again`: an account that exists already, signing in once more.
  */
 export function AccountSignInDialog({ worker, again, open, onOpenChange }: { worker: Worker; again?: WorkerAccount; open: boolean; onOpenChange: (o: boolean) => void }) {
   const t = useTranslations('Accounts')

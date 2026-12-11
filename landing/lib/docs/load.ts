@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Doc, parseDoc } from './markdown'
+import { type Block, type Doc, type Inline, parseDoc } from './markdown'
 import { DOC_SLUGS, docHref, sectionOf } from './pages'
 
 /** Where the pages and their media are, from the landing app's folder (where `next` and `vitest` run). */
@@ -14,24 +14,55 @@ export function loadDoc(slug: string): Doc | undefined {
   return parseDoc(readFileSync(join(CONTENT, `${slug}.md`), 'utf8'))
 }
 
-/** What the search box looks through: each page's title, section, summary and headings. */
+/** A part of a page under one heading (the part before the first heading has no `id`), as plain text. */
+export interface SearchSection {
+  id: string
+  heading: string
+  text: string
+}
+
+/** What the search box looks through: each page's title, section, summary, headings and words. */
 export interface SearchEntry {
   href: string
   title: string
   section: string
   summary: string
   headings: string[]
+  parts: SearchSection[]
+}
+
+/** The words of some inline Markdown, without its marks. */
+const plain = (xs: readonly Inline[]): string =>
+  xs.map((x) => (x.k === 'text' || x.k === 'code' ? x.text : plain(x.children))).join('')
+
+/** A block's words, as a reader sees them (media by their caption). */
+function blockText(b: Block): string {
+  switch (b.k) {
+    case 'h': return b.text
+    case 'p': case 'note': return plain(b.inline)
+    case 'list': return b.items.map(plain).join(' ')
+    case 'code': return b.body
+    case 'table': return [...b.head, ...b.rows.flat()].map(plain).join(' ')
+    case 'shot': return b.alt
+    case 'video': return b.title
+  }
 }
 
 export function searchIndex(): SearchEntry[] {
   return DOC_SLUGS.map((slug) => {
     const d = loadDoc(slug)!
+    const parts: SearchSection[] = [{ id: '', heading: '', text: '' }]
+    for (const b of d.blocks) {
+      if (b.k === 'h') parts.push({ id: b.id, heading: b.text, text: '' })
+      else parts[parts.length - 1]!.text += `${blockText(b)} `
+    }
     return {
       href: docHref(slug),
       title: d.title,
       section: sectionOf(slug)?.title ?? '',
       summary: d.summary,
       headings: d.blocks.flatMap((b) => (b.k === 'h' ? [b.text] : [])),
+      parts: parts.map((x) => ({ ...x, text: x.text.replace(/\s+/g, ' ').trim() })).filter((x) => x.id || x.text),
     }
   })
 }

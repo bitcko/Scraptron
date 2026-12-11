@@ -129,15 +129,27 @@ describe('docs pages', () => {
 
 describe('docs search', () => {
   const index = searchIndex()
+  const hrefs = (q: string) => searchDocs(index, q).map((h) => h.entry.href)
 
   it('finds pages by title first, then by headings and summary', () => {
-    expect(searchDocs(index, 'install')[0]!.title).toBe('Install on your machine')
-    expect(searchDocs(index, 'sprint retrospective').map((e) => e.href)).toContain(docHref('guides/sprints'))
-    expect(searchDocs(index, 'reviewer agent')[0]!.href).toBe(docHref('guides/review'))
+    expect(searchDocs(index, 'install')[0]!.entry.title).toBe('Install on your machine')
+    expect(hrefs('sprint retrospective')).toContain(docHref('guides/sprints'))
+    expect(searchDocs(index, 'reviewer agent')[0]!.entry.href).toBe(docHref('guides/review'))
+  })
+
+  it("finds words that are only in a page's text, and goes to their part", () => {
+    expect(hrefs('gemini')).toContain(docHref('get-started/more-accounts'))
+    expect(hrefs('API-key')).toContain(docHref('get-started/more-accounts'))
+    const agy = searchDocs(index, 'antigravity account')[0]!
+    expect(agy.entry.href).toBe(docHref('get-started/more-accounts'))
+    expect(agy.snippet.toLowerCase()).toContain('antigravity')
+    const deep = searchDocs(index, 'paste code')[0]!
+    expect(deep.href).toMatch(/#/)
   })
 
   it('needs every word, and finds nothing for nothing', () => {
     expect(searchDocs(index, '')).toEqual([])
+    expect(searchDocs(index, '  ?! ')).toEqual([])
     expect(searchDocs(index, 'install zebra')).toEqual([])
     expect(searchDocs(index, 'a').length).toBeLessThanOrEqual(8)
   })

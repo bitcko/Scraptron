@@ -4,11 +4,12 @@ Each tool on a worker uses its usual login. When some projects should bill your 
 
 ## 1. Sign in with another account
 
-**Workers →** your machine **→ Sign in with another account.** Pick the tool (Claude Code, Codex or Gemini CLI) and a name, like *Work*, then **Start sign-in**.
+**Workers →** your machine **→ Sign in with another account.** Pick the tool (Claude Code, Codex, Gemini CLI or Antigravity CLI) and a name, like *Work*, then **Start sign-in**.
 
 The tool's own sign-in starts on that machine, in a folder of its own, so it never touches the usual login.
 
 - **Claude Code:** **Open sign-in page**, sign in, and paste the code the page shows into **Code from the sign-in page**.
+- **Antigravity CLI:** the same as Claude Code: **Open sign-in page**, sign in with the Google account, and paste the code the page shows.
 - **Codex:** **Open sign-in page** and enter the device code the dialog shows.
 - **Gemini CLI:** paste an API key from Google AI Studio. It is kept on that machine only.
 
@@ -28,6 +29,6 @@ With an account picked, the project's agents run only on that account's machine,
 - The worker checks every account each minute; an expired one shows **Signed out** with **Sign in again**.
 - An account a project uses can't be removed until the project picks another one.
 - A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
-- On macOS, agents (Claude Code, Codex and Gemini CLI) can't read the folders of other accounts.
+- On macOS, agents (Claude Code, Codex, Gemini CLI and Antigravity CLI) can't read the folders of other accounts.
 - On a Mac, a Codex sign-in that ended at once with *The sign-in didn't finish* came from an older worker. Once the machine has the latest build (workers take it by themselves between turns), remove that account and sign in again.
-- Antigravity CLI keeps one login per machine, in the system's keychain, so it has no extra accounts: its chats use the machine's own sign-in.
+- An Antigravity CLI account keeps its login in its own folder on the machine, not in the system's keychain where `agy`'s usual login is. Its Antigravity settings are in that folder too: the worker adds the one rule Scraptron's tools need there as well.

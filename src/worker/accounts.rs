@@ -38,8 +38,15 @@ pub fn env_for(tool: Tool, folder: &Path) -> Vec<(String, String)> {
             }
             v
         }
-        // No extra accounts (`Tool::extra_accounts`): its login is in the system's keychain.
-        Tool::Antigravity => Vec::new(),
+        // It has no setting for its folder: the account's folder is its home. There it can't reach the system's
+        // keychain, so it keeps the login in `.gemini/antigravity-cli/antigravity-oauth-token` (owner-only).
+        Tool::Antigravity => {
+            let mut v = vec![("HOME".into(), dir.clone())];
+            if cfg!(windows) {
+                v.push(("USERPROFILE".into(), dir));
+            }
+            v
+        }
     }
 }
 
@@ -122,11 +129,18 @@ pub fn parse_status(tool: Tool, out: &str) -> (bool, String) {
             let out = plain(out).to_ascii_lowercase();
             (out.contains("logged in") && !out.contains("not logged in"), String::new())
         }
-        Tool::Gemini | Tool::Antigravity => (false, String::new()),
+        // `Signed in as ana@example.com (Google OAuth).` or `Error: not signed in; run 'agy login' to sign in`.
+        Tool::Antigravity => {
+            let out = plain(out);
+            let Some(rest) = out.lines().find_map(|l| l.trim().strip_prefix("Signed in as ")) else { return (false, String::new()) };
+            let email = rest.split_whitespace().next().unwrap_or("").trim_end_matches(['.', ',']);
+            (true, if email.contains('@') { email.to_string() } else { String::new() })
+        }
+        Tool::Gemini => (false, String::new()),
     }
 }
 
-/// A sign-in's stdin, where Claude Code's waits for its code.
+/// A sign-in's stdin, where Claude Code's and Antigravity CLI's wait for their code.
 type CodeIn = Option<Arc<tokio::sync::Mutex<ChildStdin>>>;
 
 /// One sign-in waiting for the person: which one (`run`), its stdin, and how to stop it.
@@ -214,6 +228,7 @@ pub async fn status(tool: Tool, folder: &Path) -> (bool, String) {
     let Some(mut c) = tool_command(tool, folder) else { return (false, String::new()) };
     match tool {
         Tool::Claude => c.args(["auth", "status"]),
+        Tool::Antigravity => c.args(["login", "--status"]),
         _ => c.args(["login", "status"]),
     };
     match tokio::time::timeout(Duration::from_secs(20), c.output()).await {
@@ -261,7 +276,9 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
         return fail(format!("{} isn't installed on this machine.", tool.name()));
     };
     match tool {
+        // Both print a link and wait for the code its page shows, pasted in Scraptron (`give_code`).
         Tool::Claude => c.args(["auth", "login"]).stdin(Stdio::piped()),
+        Tool::Antigravity => c.args(["login", "--no-browser"]).stdin(Stdio::piped()),
         _ => c.args(["login", "--device-auth"]),
     };
     let mut child = match c.spawn() {
@@ -331,7 +348,7 @@ pub async fn login(home: PathBuf, out: Arc<Outbox>, account: Uuid, tool: Tool, a
     report(&out, account, tool, &dir, error).await;
 }
 
-/// Hands Claude's code to its waiting sign-in. False when no sign-in waits for one.
+/// Hands the pasted code (Claude Code, Antigravity CLI) to its waiting sign-in. False when no sign-in waits for one.
 pub async fn give_code(account: Uuid, code: &str) -> bool {
     let stdin = waiting().lock().unwrap().get(&account).and_then(|w| w.stdin.clone());
     let Some(stdin) = stdin else { return false };
@@ -501,5 +518,7 @@ mod tests {
         assert_eq!(parse_status(Tool::Claude, "not json"), (false, String::new()));
         assert_eq!(parse_status(Tool::Codex, "Logged in using ChatGPT"), (true, String::new()));
         assert_eq!(parse_status(Tool::Codex, "Not logged in"), (false, String::new()));
+        assert_eq!(parse_status(Tool::Antigravity, "Signed in as ana@example.com (Google OAuth).\n"), (true, "ana@example.com".into()));
+        assert_eq!(parse_status(Tool::Antigravity, "Error: not signed in; run 'agy login' to sign in"), (false, String::new()));
     }
 }

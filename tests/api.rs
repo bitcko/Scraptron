@@ -5126,7 +5126,7 @@ async fn gemini_agents_run_where_gemini_is(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
-async fn antigravity_runs_agents_but_not_assistants_or_extra_accounts(db: PgPool) {
+async fn antigravity_runs_agents_and_has_accounts_but_no_assistants(db: PgPool) {
     let w = world(db).await;
     // An agent on Antigravity CLI, with its own account only.
     let (st, e) = Call::new("POST", "/api/agents").as_user(&w.cookie).json(json!({"name": "agy", "provider": "antigravity", "local": "ollama", "model": "qwen3:8b"})).send(&w.app).await;
@@ -5153,13 +5153,31 @@ async fn antigravity_runs_agents_but_not_assistants_or_extra_accounts(db: PgPool
     let (_, st) = Call::new("GET", "/api/manager/settings").send(&w.app).await;
     assert_ne!(st["runs_on"], "antigravity", "{st}");
 
-    // Its login is one per machine: no extra accounts, and projects have none to pick for it.
-    let (st, e) = Call::new("POST", &format!("/api/workers/{agy}/accounts")).as_user(&w.cookie).json(json!({"tool": "antigravity", "label": "Work"})).send(&w.app).await;
-    assert_eq!(st, StatusCode::BAD_REQUEST, "{e}");
-    assert!(e["error"].as_str().unwrap().contains("one login per machine"), "{e}");
-    let (st, a) = Call::new("GET", &format!("/api/projects/{}/accounts", w.project)).as_user(&w.cookie).send(&w.app).await;
-    assert_eq!(st, StatusCode::OK, "{a}");
-    assert!(a.get("antigravity").is_none() && a.get("gemini").is_some(), "{a}");
+    // More accounts, signed in as Claude Code's are: the worker's link, then the code the page shows, pasted here.
+    let (st, a) = Call::new("POST", &format!("/api/workers/{agy}/accounts")).as_user(&w.cookie).json(json!({"tool": "antigravity", "label": "Work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{a}");
+    let acc = id_of(&a);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountLogin { account, tool, api_key } => assert_eq!((account, tool.as_str(), api_key), (acc, "antigravity", None)),
+        m => panic!("{m:?}"),
+    }
+    let url = "https://accounts.google.com/o/oauth2/auth?client_id=x&redirect_uri=https%3A%2F%2Fantigravity.google%2Foauth-callback";
+    scraptron::routes::workers::handle(&w.state, agy, WorkerMsg::AccountPrompt { account: acc, url: url.into(), code: String::new() }).await.unwrap();
+    assert_eq!(Call::new("GET", &format!("/api/accounts/{acc}/prompt")).as_user(&w.cookie).send(&w.app).await.1["url"], url);
+    let (st, _) = Call::new("POST", &format!("/api/accounts/{acc}/code")).as_user(&w.cookie).json(json!({"code": "4/0Abc-def_1"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    match next_account_msg(&mut rx).await {
+        ServerMsg::AccountCode { account, code } => assert_eq!((account, code.0.as_str()), (acc, "4/0Abc-def_1")),
+        m => panic!("{m:?}"),
+    }
+    scraptron::routes::workers::handle(&w.state, agy, WorkerMsg::AccountStatus { account: acc, ok: true, email: "ana@gmail.com".into(), error: String::new(), removed: false }).await.unwrap();
+    // A project picks it, and its Antigravity chats then go to that account on its machine.
+    let (st, v) = Call::new("PUT", &format!("/api/projects/{}/accounts", w.project)).as_user(&w.cookie).json(json!({"tool": "antigravity", "account_id": acc})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(v["antigravity"]["label"], "Work");
+    let (st, s) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": id, "project_id": w.project, "prompt": "again"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    assert_eq!(next_run(&mut rx).account, Some(acc));
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

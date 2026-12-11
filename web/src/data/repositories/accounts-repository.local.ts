@@ -10,7 +10,7 @@ const conflict = (msg: string) => err(new AppError('conflict', msg, msg, 409))
 const notFound = () => err(new AppError('not_found', 'Account', 'Account not found.', 404))
 
 /** Accounts in memory, with the server's rules: names, one Gemini key, nothing removed while a project uses it.
- *  A Claude Code sign-in finishes when a code is sent; a Codex one when a test calls `finish`. */
+ *  A Claude Code or Antigravity CLI sign-in finishes when a code is sent; a Codex one when a test calls `finish`. */
 export class LocalAccountRepository implements AccountRepository {
   accounts: WorkerAccount[] = []
   prompts = new Map<string, AccountPrompt>()
@@ -64,7 +64,11 @@ export class LocalAccountRepository implements AccountRepository {
   private start(a: WorkerAccount) {
     a.status = 'signing_in'
     if (a.tool === 'gemini') return this.finish(a.id, '')
-    this.prompts.set(a.id, a.tool === 'codex' ? { url: 'https://auth.openai.com/codex/device', code: 'ABCD-1234', error: '' } : { url: 'https://claude.ai/oauth/authorize?x=1', code: '', error: '' })
+    const pages: Partial<Record<Provider, AccountPrompt>> = {
+      codex: { url: 'https://auth.openai.com/codex/device', code: 'ABCD-1234', error: '' },
+      antigravity: { url: 'https://accounts.google.com/o/oauth2/auth?x=1', code: '', error: '' },
+    }
+    this.prompts.set(a.id, pages[a.tool] ?? { url: 'https://claude.ai/oauth/authorize?x=1', code: '', error: '' })
   }
   signIn = async (id: string): Promise<Result<WorkerAccount>> => {
     const a = this.accounts.find((x) => x.id === id)

@@ -128,6 +128,19 @@ printf '{"type":"result","status":"success","stats":{}}\n'
 /// doesn't know is an error on stderr.
 const FAKE_AGY: &str = r#"#!/bin/sh
 [ "$1" = "--version" ] && { echo "1.6.0"; exit 0; }
+# Its login, as agy keeps it away from the keychain: a file in its home.
+token="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+  if [ -f "$token" ]; then echo "Signed in as work@example.com (Google OAuth)."; exit 0; fi
+  echo "Error: not signed in; run 'agy login' to sign in" >&2; exit 1
+fi
+if [ "$1" = "login" ] && [ "$2" = "--no-browser" ]; then
+  printf 'Open this URL in a browser to sign in with Google:\n\n  https://accounts.google.com/o/oauth2/auth?client_id=x\n\nPaste the authorization code (or full callback URL) and press Enter: '
+  read code
+  mkdir -p "$(dirname "$token")" && printf '%s' "$code" > "$token"
+  echo "Signed in as work@example.com."; exit 0
+fi
+[ "$1" = "logout" ] && { rm -f "$token"; exit 0; }
 conv=""
 for a in "$@"; do case "$a" in --conversation=*) conv="${a#--conversation=}" ;; esac; done
 line=$(cat)
@@ -145,6 +158,7 @@ printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","s
 printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"hidden=%s allowed=%s instructions=%s"}}\n' "$hidden" "$allowed" "$inst"
 printf '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"(whole)"}}\n'
 printf '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Look","status":"in_progress"}]}}}}\n'
+[ "$line" != "${line#*WHICHHOME}" ] && printf '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"home=%s"}}\n' "$HOME"
 printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"x"}}\n' "$conv"
 "#;
 
@@ -1330,6 +1344,40 @@ async fn an_account_signs_in_through_the_app(db: PgPool) {
     o.until("removed", 10, || async { !dir.exists() }).await;
 }
 
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn an_antigravity_account_signs_in_and_its_chats_run_on_it(db: PgPool) {
+    let o = Office::new(db).await;
+    o.until("the worker has Antigravity CLI", 20, || async { sqlx::query_scalar::<_, Option<String>>("SELECT tools ->> 'antigravity' FROM workers WHERE id = $1").bind(o.worker).fetch_one(&o.db).await.unwrap().is_some() }).await;
+    // Signed in as Claude Code's are: the Google link reaches the app, the pasted code goes back to agy.
+    let acc: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label) VALUES ($1, 'antigravity', 'Work') RETURNING id").bind(o.worker).fetch_one(&o.db).await.unwrap();
+    o.state.hub.account_prompts.lock().unwrap().insert(acc, Default::default());
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountLogin { account: acc, tool: "antigravity".into(), api_key: None });
+    o.until("link", 10, || async { o.state.hub.account_prompts.lock().unwrap().get(&acc).is_some_and(|p| p.url.starts_with("https://accounts.google.com/")) }).await;
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountCode { account: acc, code: scraptron::protocol::Secret("4/0Abc".into()) });
+    o.until("ready", 10, || async {
+        let r: (String, String) = sqlx::query_as("SELECT status, email FROM worker_accounts WHERE id = $1").bind(acc).fetch_one(&o.db).await.unwrap();
+        r == ("ready".into(), "work@example.com".into())
+    })
+    .await;
+    let home = o.root.parent().unwrap().to_path_buf();
+    let dir = scraptron::worker::accounts::folder(&home, acc);
+    // Its login is in the account's folder, never the machine's own (its home is that folder).
+    assert_eq!(std::fs::read_to_string(dir.join(".gemini/antigravity-cli/antigravity-oauth-token")).unwrap(), "4/0Abc");
+
+    // A project on it: its Antigravity chats run with the account's folder as their home.
+    sqlx::query("UPDATE agents SET provider = 'antigravity' WHERE id = $1").bind(o.agent).execute(&o.db).await.unwrap();
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1, 'antigravity', $2)").bind(o.project).bind(acc).execute(&o.db).await.unwrap();
+    let chat = o.chat("WHICHHOME").await;
+    o.has_said(chat, &format!("home={}", dir.display())).await;
+    o.becomes(chat, "idle").await;
+
+    // Signed out and removed: the folder, and the login in it, are gone.
+    o.state.hub.send(o.worker, scraptron::protocol::ServerMsg::AccountLogout { account: acc, tool: "antigravity".into(), remove: true });
+    sqlx::query("DELETE FROM project_accounts WHERE account_id = $1").bind(acc).execute(&o.db).await.unwrap();
+    sqlx::query("UPDATE worker_accounts SET status = 'removing' WHERE id = $1").bind(acc).execute(&o.db).await.unwrap();
+    o.until("removed", 10, || async { !dir.exists() }).await;
+}
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn a_project_on_an_account_runs_its_agents_there(db: PgPool) {

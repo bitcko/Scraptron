@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): Codex accounts sign in on macOS
+
+Branch `fix/codex-account-sign-in`.
+- **Why:** the owner couldn't add a second ChatGPT (Codex) account on a Mac worker: the dialog went straight to *The sign-in didn't finish*. The sign-in (`codex login --device-auth`), the minute's status check and sign-out run under the macOS guard with `CODEX_HOME=<home>/accounts/<id>`. Codex first resolves that folder's real path, which looks at each folder above it, and the guard denied every read under `<home>/accounts`, the folder's own details included. Codex stopped with `failed to canonicalize CODEX_HOME … Operation not permitted` before printing its link. Claude Code doesn't resolve its folder, so Claude accounts were fine.
+- **Fix:** `worker/guard.rs` `profile` allows `file-read-metadata` on the account's parent folder (`<home>/accounts`, the literal folder only). Listing it, and every other account's folder, stays closed.
+- **Other systems:** the guard is macOS-only. On Linux and Windows the account commands run Codex directly, so they never had this. Codex chats on an account run `codex app-server` outside the guard (in Codex's own sandbox) on every system, so they weren't affected.
+- **Tests:** `guard::a_tool_finds_its_own_accounts_real_path` (`realpath` of its own folder works under the profile; `ls` of the accounts folder and another account's path don't) and `accounts::codex_account_commands_run_under_the_guard` (real `codex login status` under `guarded`, when Codex is installed, says *Not logged in*). Both failed before the fix with the same error the owner saw.
+- **Checked:** the device sign-in by hand under a copy of the profile printed the link and code. `cargo build`, clippy, `cargo test`, web typecheck, lint, vitest and build.
+- **Not checked:** a full sign-in through the app on a live worker (it needs a second ChatGPT account); Linux and Windows by hand.
+
 ## Latest (2026-12-10): docs screenshots and videos made again
 
 Branch `docs/fresh-screens`.

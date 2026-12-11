@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): deploy.sh says where to run it
+
+Branch `fix/deploy-missing-settings`.
+- **Why:** `scripts/deploy.sh workers-all`, run in a git worktree, printed nothing and deployed nothing. `deploy/terraform/terraform.tfvars` and the Terraform state stay out of git, so a worktree has neither; the first `tfvar` lookup failed under `set -euo pipefail` and ended the script without a word.
+- **Change:** right after moving to the repository root, `deploy.sh` checks for `deploy/terraform/terraform.tfvars`. Missing, it says so and exits 1; in a worktree whose main checkout has the file, it prints the line to run there (`cd <main checkout> && scripts/deploy.sh <target>`).
+- **Checked:** `bash -n`; run in this worktree it prints the message and exits 1 before any git, Docker or AWS call; an unknown target still prints the usage. Not run from the main checkout after the change (that would deploy); there the file exists, so the check passes and nothing else changed.
+
 ## Latest (2026-12-11): docs pages for features only the README had
 
 Branch `docs/missing-feature-pages`.

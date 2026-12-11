@@ -66,7 +66,7 @@ cd web && npx tsc -b --noEmit && npx vitest run && npx vite build
 
 **Workflow:**
 - Before you commit, run `cargo build` (no warnings), `cargo clippy --all-targets -- -D warnings`, `cargo test`, `npx tsc -b --noEmit`, `npm run lint` (oxlint, no warnings), `npx vitest run` and `npx vite build` (`make check` runs clippy, the typecheck and lint; there is no CI, so nothing runs them for you). When `landing/` changed, also `npm run typecheck`, `npm test` and `npm run build` there.
-- Update [README.md](README.md) (what people can do) and [HANDOFF.md](HANDOFF.md) (what was built, where, how it was checked, what wasn't) with every feature.
+- Update [README.md](README.md) (what people can do), the landing docs (`landing/content/docs/`), the page's in-app quick guide (`Guides.pages` in `web/src/i18n/messages/en.json`) and [HANDOFF.md](HANDOFF.md) (what was built, where, how it was checked, what wasn't) with every change people can notice. The `finish-change` skill has the list.
 - Commit messages follow Conventional Commits (`feat: …`, `fix: …`): the subject at most 72 characters, and a body that says what changed and why.
 - Never deploy, create cloud resources or create GitHub repositories without the owner's explicit go-ahead.
 

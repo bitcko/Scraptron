@@ -10,6 +10,7 @@ import { useSearchList } from '@/features/shared/use-paged'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useDemoRequestsViewModel } from './use-demo-requests'
+import { PageGuide } from '@/features/shared/page-guide'
 
 const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
@@ -24,7 +25,7 @@ export function DemoRequestsScreen() {
   if (!vm.admin)
     return (
       <>
-        <PageHeader title={t('DemoRequests.title')} />
+        <PageHeader guide={<PageGuide page="demoRequests" />} title={t('DemoRequests.title')} />
         <Card className="p-6 text-muted">{t('DemoRequests.adminsOnly')}</Card>
       </>
     )
@@ -48,7 +49,7 @@ export function DemoRequestsScreen() {
 
   return (
     <>
-      <PageHeader title={t('DemoRequests.title')} sub={vm.demoDays ? t('DemoRequests.sub', { days: vm.demoDays }) : t('DemoRequests.subPlain')} />
+      <PageHeader guide={<PageGuide page="demoRequests" />} title={t('DemoRequests.title')} sub={vm.demoDays ? t('DemoRequests.sub', { days: vm.demoDays }) : t('DemoRequests.subPlain')} />
       <QueryState loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         <Card>
           {vm.requests.length === 0 ? (

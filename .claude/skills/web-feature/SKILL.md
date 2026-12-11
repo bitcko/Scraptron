@@ -37,6 +37,7 @@ export type Thing = z.infer<typeof ThingSchema>
 - Every visible string goes in `i18n/messages/en.json` under a namespace and is used through `useTranslations('Ns')`. Plurals use ICU: `{n, plural, one {# note} other {# notes}}`.
 - Write for the person: say what happens, in sentence case, with no jargon. Buttons are verbs ("Add note", "Send now"). Errors say what went wrong and what to do. An empty state says what will show up there and how to start.
 - Icon-only buttons get `aria-label` and `title`.
+- **Quick guide:** a new page's `PageHeader` takes `guide={<PageGuide page="…" />}`; add the page to `GUIDE_DOCS` (`features/shared/guides.ts`, with its docs page) and its `tip` and `steps` to `Guides.pages` in `en.json`. A change to a page's buttons or steps changes its guide too, and its landing docs page (`finish-change`).
 
 ## 4. Test
 

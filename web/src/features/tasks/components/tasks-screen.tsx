@@ -10,6 +10,7 @@ import { Combobox, PageHeader } from '@/ui/molecules'
 import { useTasksViewModel } from '../use-tasks-view-model'
 import { KanbanBoard } from './kanban-board'
 import { TaskFormDialog } from './task-form'
+import { PageGuide } from '@/features/shared/page-guide'
 
 export function TasksScreen() {
   const t = useTranslations('Tasks')
@@ -20,7 +21,7 @@ export function TasksScreen() {
 
   return (
     <>
-      <PageHeader
+      <PageHeader guide={<PageGuide page="tasks" />}
         title={t('title')}
         sub={t('sub')}
         actions={

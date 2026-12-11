@@ -1,5 +1,14 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): a quick guide on every page
+
+Branch `feat/quick-guides`.
+- **What:** a **?** beside every page's title (`PageHeader`'s new `guide` slot; the project, agent and office screens put it beside their own `h1`). Pointing at it or focusing it shows a one-line tip (`role="tooltip"`); pressing it opens the page's quick guide (`role="dialog"`, not modal): 2 to 5 steps and **Read more in the docs** to the matching scraptron.com docs page. Escape (focus goes back to the ?), the close button or a press outside closes it. On Workers it covers adding a machine, missing tools, **Sign in with another account** (Claude Code and Antigravity CLI: paste the code; Codex: device code; Gemini CLI: API key), picking the account in a project, and sharing.
+- **Where:** `web/src/ui/molecules/quick-guide.tsx` (the part, placed with `useFloating`), `web/src/features/shared/page-guide.tsx` and `guides.ts` (pages and their docs slugs), words in `Guides` in `en.json`. 17 pages: dashboard, projects, project, teams, agents, agent, tasks, CEO Manager, office, workers, tools, usage, people, demo requests, notifications, account, security.
+- **Keeping them current:** `finish-change` now asks every change people can notice to update README, the landing docs page and the page's quick guide; `web-feature` says how a new page gets one; AGENTS.md says the same.
+- **Tests:** `quick-guides.test.tsx` (tip, guide, docs link, Escape, outside press; every page has words and an existing docs page).
+- **Checked live:** on the in-memory web app (`VITE_DATA_MODE=local`) in the browser pane: the tip shows below the ?, the Workers guide opens 340 px wide inside the window with 5 steps, the tip hides while it is open.
+
 ## Latest (2026-12-11): Antigravity CLI accounts, and docs search that reads the pages
 
 Branch `feat/antigravity-accounts`.

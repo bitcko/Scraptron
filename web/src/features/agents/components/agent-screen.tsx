@@ -18,6 +18,7 @@ import { AgentFormDialog } from './agent-form'
 import { AgentTasks } from '@/features/office/components/agent-tasks'
 import { AgentMemoryCard } from '@/features/memory/memory-cards'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** The badge of an agent imported from a tool's own agent files. */
 const IMPORTED_FROM = { claude: 'fromClaude', codex: 'fromCodex', gemini: null, antigravity: null } as const satisfies Record<Provider, string | null>
@@ -67,6 +68,7 @@ export function AgentScreen() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <h1 className="text-[22px] font-semibold tracking-tight">{displayName(a)}</h1>
+                <PageGuide page="agent" />
                 {vm.statusReady && <AgentStateBadge status={vm.status} showTitle />}
               </div>
               <p className="text-muted">{a.display_name ? `${a.name} · ` : ''}{a.role}</p>

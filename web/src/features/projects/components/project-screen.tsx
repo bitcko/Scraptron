@@ -30,6 +30,7 @@ import { useRepoCheck } from '../use-repo-check'
 import { LinkRepoDialog } from './link-repo-dialog'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 import { Badge } from '@/ui/atoms'
+import { PageGuide } from '@/features/shared/page-guide'
 
 export function ProjectScreen() {
   const { id = '' } = useParams()
@@ -82,6 +83,7 @@ export function ProjectScreen() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-[22px] font-semibold tracking-tight">{p.name}</h1>
+                <PageGuide page="project" />
                 <ProjectStatusBadge status={p.status} />
                 {p.my_role && p.my_role !== 'manager' && <Badge tone="slate">{t(`Roles.${p.my_role}`)}</Badge>}
                 {vm.owner && <Badge tone="violet">{t('Projects.ownedBy', { name: vm.owner })}</Badge>}

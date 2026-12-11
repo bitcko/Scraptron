@@ -13,13 +13,14 @@ import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { AccessTokensCard } from './access-tokens-card'
 import { useAccountViewModel } from './use-people'
+import { PageGuide } from '@/features/shared/page-guide'
 
 /** Your password, two-factor sign-in, and the access tokens your own agent apps use. */
 export function SecurityScreen() {
   const t = useTranslations()
   return (
     <>
-      <PageHeader title={t('Security.title')} sub={t('Security.sub')} />
+      <PageHeader guide={<PageGuide page="security" />} title={t('Security.title')} sub={t('Security.sub')} />
       <div className="grid gap-4 lg:grid-cols-2">
         <TwoFactorCard />
         <PasswordCard />

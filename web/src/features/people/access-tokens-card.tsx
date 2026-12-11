@@ -1,16 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
 import { Copy, KeyRound, Plug, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import { ACCESS_SCOPES, type AccessToken, type NewAccessToken } from '@/domain/models'
-import { unwrap } from '@/domain/result'
-import { useAction } from '@/features/shared/use-action'
 import { timeAgo } from '@/ui/format'
 import { Badge, Button, Input } from '@/ui/atoms'
 import { Card, CardHeader, Field, Select } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { useAccessTokens } from './use-access-tokens'
 
 /** The apps `scraptron connect` sets up, in the order people are likely to use them. */
 const APPS = [
@@ -29,15 +26,11 @@ const APPS = [
 export function AccessTokensCard() {
   const t = useTranslations('AccessTokens')
   const tc = useTranslations('Common')
-  const { people } = useRepositories()
   const confirm = useConfirm()
-  const q = useQuery({ queryKey: ['access-tokens'], queryFn: async () => unwrap(await people.accessTokens()) })
+  const { tokens, make, revoke } = useAccessTokens()
   const [made, setMade] = useState<NewAccessToken | null>(null)
   const [copied, setCopied] = useState(false)
   const { register, handleSubmit, reset, formState: { errors } } = useForm<{ name: string; scope: AccessToken['scope'] }>({ mode: 'onTouched', defaultValues: { name: '', scope: 'write' } })
-  const make = useAction(async (v: { name: string; scope: AccessToken['scope'] }) => unwrap(await people.makeAccessToken(v.name.trim(), v.scope)))
-  const revoke = useAction(async (id: string) => unwrap(await people.revokeAccessToken(id)), () => t('revoked'))
-  const tokens = q.data ?? []
 
   return (
     <Card>

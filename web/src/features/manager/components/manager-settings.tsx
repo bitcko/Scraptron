@@ -1,22 +1,19 @@
 import { useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { useQuery } from '@tanstack/react-query'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
-import { unwrap } from '@/domain/result'
-import { LOCAL_SERVERS, MANAGER_TOOLS, TOOL_INFO, type AssistantKind, type LocalServer, type ManagerTool } from '@/domain/models'
+import { LOCAL_SERVERS, MANAGER_TOOLS, TOOL_INFO, type AssistantKind, type LocalServer } from '@/domain/models'
 import { checkLocalModel, checkModel, localModels, toolModels } from '@/domain/services'
 import { MemoryPanel } from '@/features/memory/memory-panel'
-import { useAction } from '@/features/shared/use-action'
 import { ModelSelect } from '@/features/shared/model-select'
 import { ProviderBadge } from '@/features/shared/status'
 import { Button, Input, Textarea } from '@/ui/atoms'
 import { Field, LoadingSkeleton, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { useAssistantSettings, type AssistantSettingsValues } from './use-assistant-settings'
 
 const RUNS_ON: Record<LocalServer, string> = { '': 'runsOnAccount', ollama: 'runsOnOllama', lmstudio: 'runsOnLmstudio' }
 
-type Values = { display_name: string; model: string; custom_instructions: string; tool: ManagerTool; local: LocalServer; worker: string }
+type Values = AssistantSettingsValues
 
 type DialogProps = { open: boolean; onOpenChange: (o: boolean) => void }
 
@@ -36,9 +33,7 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
   const ts = useTranslations('Status')
   const tc = useTranslations('Common')
   const te = useTranslations('Errors')
-  const { manager, workers } = useRepositories()
-  const q = useQuery({ queryKey: ['assistant-settings', who], queryFn: async () => unwrap(await manager.settings(who)), enabled: open })
-  const ws = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workers.list()), enabled: open })
+  const { settings: q, workers: workerList, save } = useAssistantSettings(who, open)
   const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<Values>({
     mode: 'onTouched',
     defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto' },
@@ -64,7 +59,7 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
     setValue('model', '')
     if (v.local && (!tool || !TOOL_INFO[tool].localModels)) setValue('local', '')
   }, [v.tool, v.local, tool, setValue])
-  const all = ws.data ?? []
+  const all = workerList ?? []
   // Its tools act as you, so only your own machines; a picked one that is gone still shows until you change it.
   const own = all.filter((w) => w.own ?? w.mine ?? true)
   const picked = v.worker && v.worker !== 'auto' && !own.some((w) => w.id === v.worker) ? v.worker : null
@@ -77,11 +72,6 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
       return k ? te(k) : true
     },
   })
-  const save = useAction(
-    async ({ worker, ...vals }: Values) =>
-      unwrap(await manager.updateSettings({ ...vals, display_name: vals.display_name.trim(), model: vals.model.trim(), ...(who === 'manager' ? { worker } : {}) }, who)),
-    () => t(`${who}.saved`),
-  )
   const runsOn = q.data?.runs_on ?? ''
   const name = t(`${who}.who`)
   const status = q.data && q.data.tool !== 'auto' && !runsOn ? t('runsOnMissing', { tool: ts(q.data.tool), who: name }) : runsOn ? t('runsOnNow', { tool: ts(runsOn) }) : t('runsOnNone', { who: name })

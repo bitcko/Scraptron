@@ -1,11 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
 import { Library, Pencil, Plug, Plus, Trash2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import { MCP_TRANSPORTS, type McpServer } from '@/domain/models'
-import { unwrap } from '@/domain/result'
-import { useAction } from '@/features/shared/use-action'
 import { Badge, Button, Input, PasswordInput, Textarea } from '@/ui/atoms'
 import { Card, CardHeader, Empty, Field, PageHeader, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
@@ -13,6 +9,7 @@ import { useConfirm } from '@/ui/organisms/confirm'
 import { LibraryDialog } from './library-dialog'
 import { SkillsCard } from './skills-card'
 import type { McpPreset } from './starter-library'
+import { useMcpServers, useSaveMcpServer } from './use-tools'
 import { UsesPicker } from './uses-picker'
 import { PageGuide } from '@/features/shared/page-guide'
 
@@ -22,14 +19,11 @@ import { PageGuide } from '@/features/shared/page-guide'
  */
 export function ToolsScreen() {
   const t = useTranslations('Tools')
-  const { agents } = useRepositories()
-  const q = useQuery({ queryKey: ['mcp-servers'], queryFn: async () => unwrap(await agents.mcpServers()) })
+  const { servers, remove } = useMcpServers()
   const [editing, setEditing] = useState<Editing>(null)
   const [library, setLibrary] = useState(false)
   const confirm = useConfirm()
   const tc = useTranslations('Common')
-  const remove = useAction(async (id: string) => unwrap(await agents.deleteMcpServer(id)), () => t('deleted'))
-  const servers = q.data ?? []
   return (
     <>
       <PageHeader guide={<PageGuide page="tools" />} title={t('title')} sub={t('sub')} actions={<><Button onClick={() => setLibrary(true)}><Library size={16} /> {t('library')}</Button><Button variant="primary" onClick={() => setEditing('new')}><Plus size={16} /> {t('add')}</Button></>} />
@@ -73,7 +67,6 @@ type Editing = McpServer | 'new' | { preset: McpPreset } | null
 function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => void }) {
   const t = useTranslations('Tools')
   const tc = useTranslations('Common')
-  const { agents } = useRepositories()
   const old = server && server !== 'new' && !('preset' in server) ? server : null
   const preset = server && server !== 'new' && 'preset' in server ? server.preset : null
   const [name, setName] = useState('')
@@ -99,16 +92,16 @@ function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => 
       setUses({ agent_ids: old?.agent_ids ?? [], team_ids: old?.team_ids ?? [], project_ids: old?.project_ids ?? [] })
     }
   }
-  const save = useAction(async () => {
+  const save = useSaveMcpServer()
+  const submit = () => {
     const changes: Record<string, string | null> = {}
     for (const n of old?.secret_names ?? []) if (!secrets.some((s) => s.name === n)) changes[n] = null
     for (const s of secrets) if (s.name.trim() && (!s.kept || s.value)) changes[s.name.trim()] = s.value
-    const saved = unwrap(await agents.saveMcpServer(old?.id ?? null, { name: name.trim(), transport, command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), url: url.trim(), notes, secrets: changes }))
-    return unwrap(await agents.setMcpUses(saved.id, uses))
-  }, () => t('saved'))
+    return save.execute(old?.id ?? null, { name: name.trim(), transport, command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), url: url.trim(), notes, secrets: changes }, uses)
+  }
   return (
     <Dialog open={!!server} onOpenChange={(o) => !o && onClose()} title={old ? t('editTitle', { name: old.name }) : t('newTitle')} closeLabel={tc('close')} wide>
-      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await save.execute()) !== undefined) onClose() }}>
+      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await submit()) !== undefined) onClose() }}>
         <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
           <Field label={t('name')} hint={t('nameHint')}><Input value={name} placeholder="github" onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t('kind')}>

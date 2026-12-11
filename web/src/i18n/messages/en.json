@@ -234,6 +234,19 @@
     "fromIssues": "The issues",
     "later": "Close: its stories will wait on the project page"
   },
+  "NewIssue": {
+    "button": "Write an issue",
+    "title": "Write a GitHub issue",
+    "sub": "It opens on the project's repository with your own GitHub sign-in (gh on a machine of yours), so it shows as yours.",
+    "titleLabel": "Title",
+    "body": "Description",
+    "bodyHint": "Markdown: what happens, what should happen, and anything that helps someone pick it up.",
+    "labels": "Labels",
+    "labelsHint": "Separated by commas. They must already exist in the repository.",
+    "open": "Open on GitHub",
+    "opened": "{ref} is open on GitHub.",
+    "see": "See issue #{n}"
+  },
   "ProductOwner": {
     "title": "Product Owner",
     "sub": "Describe a feature; it proposes user stories with what \"done\" means and subtasks for your agents.",
@@ -354,6 +367,8 @@
     "required": "Required.",
     "tooLong": "Too long (120 characters at most).",
     "agentName": "Start with a letter or number; use letters, numbers, spaces and - _ . : only.",
+    "issueTitle": "Keep the title to 256 characters.",
+    "issueLabels": "At most 10 labels, each 50 characters at most.",
     "repo": "Use an https:// or git@ URL, or a folder like ~/Documents/projects/app.",
     "folder": "Use a full path, like ~/Documents/designs or /Users/me/designs.",
     "folderRequired": "Pick the folder the agents work in.",
@@ -906,6 +921,10 @@
     "local": "This machine",
     "online": "Online",
     "offline": "Offline",
+    "updateReady": "Update ready",
+    "updateReadyHint": "A new version of Scraptron is on the server. This worker installs it between turns, and its chats go on afterwards.",
+    "updating": "Updating",
+    "updatingHint": "Restarting on the new version. Messages sent now wait for it and go out when it's back.",
     "running": "{n, plural, =0 {No sessions running} one {# session running} other {# sessions running}}",
     "tool": {
       "claude": "Claude Code",
@@ -1040,6 +1059,9 @@
     "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
     "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
     "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
+    "issueLabels": "Labels",
+    "issueBody": "The issue's text",
+    "issueNote": "Approving opens it on GitHub with your own sign-in (gh on a machine of yours), so it shows as yours. It can be closed later, not taken back.",
     "settings": "Settings",
     "searchPlans": "Search plans",
     "searchPlaceholder": "Search by plan, project, task or agent",
@@ -1823,7 +1845,7 @@
     "agentPage": "Agent page",
     "pin": "Keep showing",
     "follow": "Follow who works",
-    "others": "Also busy",
+    "others": "Also busy ({count})",
     "switchTo": "Show {name}",
     "hide": "Hide the floating agent",
     "show": "Show {name}"

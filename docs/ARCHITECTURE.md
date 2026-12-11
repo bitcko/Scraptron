@@ -267,7 +267,7 @@ Like Hive (`hive/docs/AWS_SETUP.md`, `AGENT_PROTOCOL.md`): the server runs in th
 
 **Today:**
 - A project's repository is a git URL or a folder. Workers check it (`/api/repos/check`) and report whether a folder is linked to a remote (GitHub or other).
-- Each workspace is a clone with worktrees: a folder's own remote becomes `upstream`, and agents with git access can pull, merge, push their branch and open PRs with `gh`.
+- Each workspace is a clone with worktrees: a folder's own remote becomes `origin` and the folder itself `folder`, new branches start from the remote's base branch, and agents with git access can pull, merge, push their branch and open PRs with `gh`.
 - A local-only folder works for agents on that one machine, but nothing can be pushed.
 
 **Next steps, in order:**

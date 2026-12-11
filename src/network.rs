@@ -178,6 +178,20 @@ fn binary_in(dir: &std::path::Path, platform: &str) -> Option<std::path::PathBuf
     (platform == self::platform()).then(|| std::env::current_exe().ok()).flatten()
 }
 
+/// SHA-256 of the `scraptron` for `platform`, unless a file in the binaries folder changed in the last two
+/// seconds: one still being copied in would be offered half written. Copies that end in a rename
+/// (`scripts/deploy.sh`) are never seen so.
+pub fn settled_build(platform: &str) -> Option<String> {
+    let path = binary_for(platform)?;
+    if path.starts_with(binaries_dir()) {
+        let age = std::fs::metadata(&path).and_then(|m| m.modified()).ok()?.elapsed().unwrap_or_default();
+        if age < std::time::Duration::from_secs(2) {
+            return None;
+        }
+    }
+    file_sha256(&path)
+}
+
 /// The platforms this server has a `scraptron` for (its own, and those in the binaries folder), sorted.
 pub fn platforms() -> Vec<String> {
     platforms_in(&binaries_dir())
@@ -201,21 +215,33 @@ fn platforms_in(dir: &std::path::Path) -> Vec<String> {
     v
 }
 
-/// SHA-256 of a file, cached by path and modification time.
+/// What tells one file at a path from another: its modification time, size and (Unix) inode. A build renamed
+/// into place is a new inode even when a copy kept the old build's time (`cp -p`, `rsync -t`, `docker cp`).
+type FileKey = (std::time::SystemTime, u64, u64);
+
+fn file_key(path: &std::path::Path) -> Option<FileKey> {
+    let m = std::fs::metadata(path).ok()?;
+    #[cfg(unix)]
+    let ino = std::os::unix::fs::MetadataExt::ino(&m);
+    #[cfg(not(unix))]
+    let ino = 0;
+    Some((m.modified().ok()?, m.len(), ino))
+}
+
+/// SHA-256 of a file, cached by path, modification time, size and inode.
 pub fn file_sha256(path: &std::path::Path) -> Option<String> {
     use std::collections::HashMap;
-    use std::time::SystemTime;
-    static CACHE: std::sync::OnceLock<Mutex<HashMap<std::path::PathBuf, (SystemTime, String)>>> = std::sync::OnceLock::new();
-    let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<std::path::PathBuf, (FileKey, String)>>> = std::sync::OnceLock::new();
+    let key = file_key(path)?;
     let cache = CACHE.get_or_init(Default::default);
-    if let Some((t, h)) = cache.lock().unwrap().get(path) {
-        if *t == mtime {
+    if let Some((k, h)) = cache.lock().unwrap().get(path) {
+        if *k == key {
             return Some(h.clone());
         }
     }
     let bytes = std::fs::read(path).ok()?;
     let h = crate::auth::sha256_hex_bytes(&bytes);
-    cache.lock().unwrap().insert(path.to_path_buf(), (mtime, h.clone()));
+    cache.lock().unwrap().insert(path.to_path_buf(), (key, h.clone()));
     Some(h)
 }
 
@@ -291,6 +317,25 @@ mod tests {
         }
         assert!(all.contains(&super::platform()));
         assert!(!all.iter().any(|p| p.contains("notes")));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_new_build_with_the_old_ones_time_is_hashed_again() {
+        let dir = std::env::temp_dir().join(format!("scraptron-hash-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("scraptron-Linux-x86_64");
+        let when = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        let put = |text: &[u8]| {
+            let tmp = dir.join("next");
+            std::fs::write(&tmp, text).unwrap();
+            std::fs::File::options().write(true).open(&tmp).unwrap().set_modified(when).unwrap();
+            std::fs::rename(&tmp, &f).unwrap();
+        };
+        put(b"one");
+        let first = super::file_sha256(&f).unwrap();
+        put(b"two");
+        assert_ne!(super::file_sha256(&f).unwrap(), first);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

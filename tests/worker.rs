@@ -150,11 +150,16 @@ fn fake_dir() -> &'static PathBuf {
             std::env::set_var("SCRAPTRON_RECONNECT_GRACE_SECS", "4");
             std::env::set_var("SCRAPTRON_CLEAN_DAYS", "14");
             // No self-update here: the server of these tests would hand out the program running them, and its
-            // workers would replace themselves (or that program) with it. Workers as processes run a copy.
+            // workers would replace themselves (or that program) with it. Workers as processes run a copy, and
+            // the one test of updates lets its own worker take a build from `bins`.
             std::env::set_var("SCRAPTRON_LOCAL_CHILD", "1");
             let bins = dir.join("bins");
             std::fs::create_dir_all(&bins).unwrap();
+            std::fs::create_dir_all(dir.join("run")).unwrap();
             std::fs::copy(env!("CARGO_BIN_EXE_scraptron"), bins.join(format!("scraptron-{}", scraptron::network::platform()))).unwrap();
+            std::fs::copy(env!("CARGO_BIN_EXE_scraptron"), dir.join("run/scraptron")).unwrap();
+            std::env::set_var("SCRAPTRON_WORKER_BINARIES", &bins);
+            std::env::set_var("SCRAPTRON_BINARIES_SECS", "1");
             // What the server tells its worker to keep agents from.
             let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = l.local_addr().unwrap().port().to_string();
@@ -726,7 +731,7 @@ async fn words_streamed_before_a_restart_are_not_lost(db: PgPool) {
 }
 
 fn program() -> PathBuf {
-    fake_dir().join("bins").join(format!("scraptron-{}", scraptron::network::platform()))
+    fake_dir().join("run/scraptron")
 }
 
 /// The worker as its own process, as it really runs.
@@ -812,6 +817,74 @@ async fn agents_of_a_killed_worker_end_when_it_starts_again(db: PgPool) {
         p.wait().unwrap();
     }
     assert!(!alive(&second));
+}
+
+/// A new build in the server's folder reaches a connected worker without a restart of the server. The worker
+/// installs it between turns: a turn under way finishes first, and chats go on after the restart, resumed.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_new_build_is_installed_between_turns(db: PgPool) {
+    let o = Office::closed(db, "main").await;
+    tokio::spawn(scraptron::routes::workers::watch_binaries(o.state.clone()));
+    let served = fake_dir().join("bins").join(format!("scraptron-{}", scraptron::network::platform()));
+    // A copy of its own that may replace itself (the other tests' workers may not).
+    let bin = fake_dir().join(Uuid::new_v4().to_string()).join("scraptron");
+    std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    std::fs::copy(&served, &bin).unwrap();
+    let mut p = Proc(
+        std::process::Command::new(&bin)
+            .args(["worker", "--server", &format!("http://{}", o.proxy.addr)])
+            .env("SCRAPTRON_WORKER_TOKEN", &o.token)
+            .env("SCRAPTRON_WORKSPACES", &o.root)
+            .env_remove("SCRAPTRON_LOCAL_CHILD")
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    o.until("the worker is online", 20, || async { o.state.hub.is_online(o.worker) && sqlx::query_scalar::<_, bool>("SELECT tools ? 'claude' FROM workers WHERE id = $1").bind(o.worker).fetch_one(&o.db).await.unwrap() }).await;
+    o.until("it said what it runs", 20, || async { o.state.hub.build_of(o.worker).is_some() }).await;
+    let old = o.state.hub.build_of(o.worker).unwrap().1;
+    // One agent between turns, one in a turn.
+    let idle = o.chat("hello").await;
+    o.becomes(idle, "idle").await;
+    let idle_pid = starts(idle)[0].0.clone();
+    let busy = o.chat("SLOW").await;
+    o.has_said(busy, "one").await;
+
+    // A new build is put in the folder (whole, by a rename, as the deploy script does). Off the runtime: the
+    // server of this test runs on it, and hashing a debug build takes seconds.
+    let to = served.clone();
+    let new = tokio::task::spawn_blocking(move || {
+        let tmp = to.with_extension("new");
+        let mut bytes = std::fs::read(&to).unwrap();
+        bytes.extend_from_slice(b"\nbuild 2\n");
+        std::fs::write(&tmp, &bytes).unwrap();
+        std::fs::File::options().write(true).open(&tmp).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(10)).unwrap();
+        std::fs::rename(&tmp, &to).unwrap();
+        scraptron::auth::sha256_hex_bytes(&bytes)
+    })
+    .await
+    .unwrap();
+    assert_ne!(new, old);
+
+    // The turn under way ends as it would have, and then the worker restarts on the new build, in place.
+    o.becomes(busy, "idle").await;
+    assert_eq!(o.said(busy, "assistant").await, ["one", "two", "three"]);
+    o.until("the worker runs the new build", 40, || async { o.state.hub.build_of(o.worker).map(|b| b.1) == Some(new.clone()) && o.state.hub.is_online(o.worker) }).await;
+    let installed = bin.clone();
+    assert_eq!(tokio::task::spawn_blocking(move || scraptron::auth::sha256_hex_bytes(&std::fs::read(installed).unwrap())).await.unwrap(), new);
+    assert!(p.try_wait().unwrap().is_none(), "the same process, now running the new program");
+    // The agents' processes were closed; nothing was lost, and their chats go on where they were.
+    o.until("the idle agent's process ended", 15, || async { !alive(&idle_pid) }).await;
+    for chat in [idle, busy] {
+        assert_eq!(o.status(chat).await, "idle");
+        assert_eq!(o.said(chat, "meta").await, Vec::<String>::new());
+        o.say(chat, "again").await;
+        o.becomes(chat, "idle").await;
+        let s = starts(chat);
+        assert_eq!(s.len(), 2, "{s:?}");
+        assert!(s[1].1.contains("--resume"), "{s:?}");
+    }
+    assert_eq!(o.said(idle, "assistant").await, ["ok", "ok"]);
 }
 
 /// Other programs of the same user can read what a process was started with.

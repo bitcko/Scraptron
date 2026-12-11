@@ -141,6 +141,22 @@ describe('Floating agent', () => {
     expect(await screen.findByRole('button', { name: /^Linus, working/ })).toBeInTheDocument()
   })
 
+  it('lists every other agent at work or with a chat open, however many there are', async () => {
+    const user = userEvent.setup()
+    const db = seed()
+    for (let i = 10; i < 22; i++)
+      db.agents.push({ id: `b${i}`, name: `helper-${i}`, display_name: `Helper ${i}`, avatar: '', color: '#4f6bed', role: '', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
+    const r = renderApp(<AgentCompanion />, { db })
+    await withChats(r, [
+      chat({ agent_id: 'a2', status: 'running', updated_at: '2026-12-09T09:30:00Z' }),
+      ...Array.from({ length: 12 }, (_, k) => chat({ agent_id: `b${k + 10}`, status: k % 2 ? 'idle' : 'running', updated_at: '2026-12-09T09:00:00Z' })),
+    ])
+    await user.click(await screen.findByRole('button', { name: /^Linus, working/ }))
+    const card = screen.getByRole('dialog', { name: 'What Linus is doing' })
+    expect(within(card).getByText('Also busy (12)')).toBeInTheDocument()
+    for (let i = 10; i < 22; i++) expect(within(card).getByRole('button', { name: `Show Helper ${i}` })).toBeInTheDocument()
+  })
+
   it('follows the Product Owner too, though it is not in the agents list', async () => {
     const db = seed()
     db.agents.push({ id: 'po', name: 'product-owner-1', display_name: 'Product Owner', avatar: '🧩', color: '#0e9f6e', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })

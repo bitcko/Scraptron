@@ -345,6 +345,17 @@ pub enum ServerMsg {
         number: u64,
         body: String,
     },
+    /// Open a GitHub issue with `gh` on this worker (its own sign-in), on the project's repository.
+    CreateIssue {
+        request_id: Uuid,
+        /// The project's repository: a GitHub URL, or a local folder whose `origin` is on GitHub.
+        repo_url: String,
+        title: String,
+        #[serde(default)]
+        body: String,
+        #[serde(default)]
+        labels: Vec<String>,
+    },
     /// Turn a person's recording (a WAV file, base64) into text with this machine's speech-to-text.
     Transcribe {
         request_id: Uuid,
@@ -361,8 +372,9 @@ pub enum ServerMsg {
     CleanWorktrees {
         items: Vec<CleanItem>,
     },
-    /// The server has a different `scraptron` for this worker's platform: update when idle
-    /// (download `/download/scraptron?platform=…`, check this hash, replace yourself, restart).
+    /// The server has a different `scraptron` for this worker's platform: update between turns (download
+    /// `/download/scraptron?platform=…`, check this hash, replace yourself, restart). Sent when the worker
+    /// connects, and to connected workers when a new build appears in the server's worker-binaries folder.
     Update {
         sha256: String,
     },
@@ -542,6 +554,13 @@ pub enum WorkerMsg {
     Asleep {
         session_id: Uuid,
     },
+    /// `now`: between turns, this worker restarts for an update (`Update`) as soon as the server has this.
+    /// The server holds what it would send meanwhile and hands it to the worker when it is back, so a message
+    /// sent during the swap waits instead of failing. `now: false`: a turn came first; the restart waits, and
+    /// what was held goes out now.
+    Restarting {
+        now: bool,
+    },
     /// Answer to `Branch`.
     BranchDone {
         request_id: Uuid,
@@ -620,6 +639,19 @@ pub enum WorkerMsg {
     Commented {
         request_id: Uuid,
         ok: bool,
+        #[serde(default)]
+        error: String,
+    },
+    /// Answer to `CreateIssue`: the repository (`owner/name`), the new issue's number and address, or why not.
+    IssueCreated {
+        request_id: Uuid,
+        ok: bool,
+        #[serde(default)]
+        repo: String,
+        #[serde(default)]
+        number: u64,
+        #[serde(default)]
+        url: String,
         #[serde(default)]
         error: String,
     },

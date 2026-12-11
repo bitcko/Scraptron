@@ -92,6 +92,26 @@ export function checkName(v: string): string | null {
   return null
 }
 
+/** A GitHub issue's title: one line, 256 characters at most. */
+export function checkIssueTitle(v: string): string | null {
+  const s = v.trim()
+  if (!s) return 'required'
+  return [...s].length > 256 ? 'issueTitle' : null
+}
+
+/** Labels typed as `bug, ui`: the names, without blanks or repeats. */
+export function issueLabels(v: string): string[] {
+  const out: string[] = []
+  for (const l of v.split(',').map((x) => x.trim()).filter(Boolean)) if (!out.some((x) => x.toLowerCase() === l.toLowerCase())) out.push(l)
+  return out
+}
+
+/** At most 10 labels, each 50 characters at most. */
+export function checkIssueLabels(v: string): string | null {
+  const ls = issueLabels(v)
+  return ls.length > 10 || ls.some((l) => [...l].length > 50) ? 'issueLabels' : null
+}
+
 export function checkAgentName(v: string): string | null {
   const base = checkName(v)
   if (base) return base

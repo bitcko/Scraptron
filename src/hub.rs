@@ -54,6 +54,8 @@ pub struct AccountPrompt {
     pub sent: bool,
 }
 
+/// A worker's answer to CreateIssue: `(owner/name, number, url)`, or why it couldn't open it.
+pub type NewIssueAnswer = Result<(String, u64, String), String>;
 /// A worker's answer to ListIssues: `(owner/name, issues)`, or why it couldn't list them.
 pub type IssuesAnswer = Result<(String, Vec<crate::protocol::Issue>), String>;
 
@@ -86,6 +88,8 @@ pub struct Hub {
     comments: Mutex<HashMap<Uuid, oneshot::Sender<Result<(), String>>>>,
     /// Answers to ListIssues: Ok((owner/name, issues)) or Err(why).
     issues: Mutex<HashMap<Uuid, oneshot::Sender<IssuesAnswer>>>,
+    /// Answers to CreateIssue.
+    new_issues: Mutex<HashMap<Uuid, oneshot::Sender<NewIssueAnswer>>>,
     /// Assistant text streamed so far per session (saved as a message when the block ends).
     live: Mutex<HashMap<Uuid, String>>,
     /// Which worker runs a session, once looked up (see `routes::workers::handle`).
@@ -102,6 +106,31 @@ pub struct Hub {
     pub scheduling: tokio::sync::Mutex<()>,
     /// Tasks whose reviewer is being asked now, and whether another ask came for one meanwhile.
     reviews: Mutex<HashMap<Uuid, bool>>,
+    /// What each connected worker runs (from its Hello), and the update it was last told of.
+    builds: Mutex<HashMap<Uuid, Build>>,
+    /// Workers restarting for an update: what was sent to them meanwhile, handed over when they are back.
+    held: Mutex<HashMap<Uuid, Held>>,
+}
+
+/// A worker's program: its platform and SHA-256, and the build it was told to update to.
+#[derive(Clone, Default)]
+struct Build {
+    platform: String,
+    sha256: String,
+    offered: Option<String>,
+}
+
+struct Held {
+    since: std::time::Instant,
+    msgs: Vec<ServerMsg>,
+}
+
+impl Held {
+    /// A worker that isn't back within the reconnect grace (a minute at least) isn't coming back soon: its
+    /// turns end as for any lost worker (`routes::workers::await_return`).
+    fn fresh(&self) -> bool {
+        self.since.elapsed() < crate::protocol::reconnect_grace().max(std::time::Duration::from_secs(60))
+    }
 }
 
 impl Default for Hub {
@@ -120,6 +149,7 @@ impl Default for Hub {
             branches: Mutex::default(),
             links: Mutex::default(),
             issues: Mutex::default(),
+            new_issues: Mutex::default(),
             comments: Mutex::default(),
             speech: Mutex::default(),
             files: Mutex::default(),
@@ -131,6 +161,8 @@ impl Default for Hub {
             turnstile: Mutex::default(),
             scheduling: Default::default(),
             reviews: Mutex::default(),
+            builds: Mutex::default(),
+            held: Mutex::default(),
         }
     }
 }
@@ -140,6 +172,16 @@ impl Hub {
     pub fn connect(&self, worker_id: Uuid, tx: mpsc::UnboundedSender<ServerMsg>) -> u64 {
         let conn = self.next_conn.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         self.last_conn.lock().unwrap().insert(worker_id, conn);
+        // Back from a restart: what was held for it goes first, on this connection.
+        let held = self.held.lock().unwrap().remove(&worker_id);
+        if let Some(h) = held.filter(Held::fresh) {
+            for m in h.msgs {
+                if let ServerMsg::Run { session_id, .. } = &m {
+                    self.sent_on.lock().unwrap().insert(*session_id, conn);
+                }
+                let _ = tx.send(m);
+            }
+        }
         self.workers.lock().unwrap().insert(worker_id, (conn, tx));
         self.emit(UiEvent::Worker {
             worker_id,
@@ -194,6 +236,7 @@ impl Hub {
 
     /// Closes a worker's connection (its token was revoked).
     pub fn kick(&self, worker_id: Uuid) {
+        self.held.lock().unwrap().remove(&worker_id);
         if self.workers.lock().unwrap().remove(&worker_id).is_some() {
             self.emit(UiEvent::Worker {
                 worker_id,
@@ -202,16 +245,39 @@ impl Hub {
         }
     }
 
+    /// Connected workers, and those restarting for an update (what is sent to them waits for them).
     pub fn online(&self) -> Vec<Uuid> {
-        self.workers.lock().unwrap().keys().copied().collect()
+        let mut v: Vec<Uuid> = self.workers.lock().unwrap().keys().copied().collect();
+        v.extend(self.held.lock().unwrap().iter().filter(|(_, h)| h.fresh()).map(|(id, _)| *id));
+        v.sort();
+        v.dedup();
+        v
     }
 
+    /// Connected, or restarting for an update (and so back in a moment).
     pub fn is_online(&self, worker_id: Uuid) -> bool {
-        self.workers.lock().unwrap().get(&worker_id).is_some_and(|(_, tx)| !tx.is_closed())
+        self.holding(worker_id) || self.workers.lock().unwrap().get(&worker_id).is_some_and(|(_, tx)| !tx.is_closed())
     }
 
-    /// Sends to a worker; false when it is not connected.
+    /// Sends to a worker; false when it is not connected. While it restarts for an update, the message waits
+    /// for it.
     pub fn send(&self, worker_id: Uuid, msg: ServerMsg) -> bool {
+        {
+            let mut held = self.held.lock().unwrap();
+            match held.get_mut(&worker_id) {
+                Some(h) if h.fresh() => {
+                    if let ServerMsg::Run { session_id, .. } = &msg {
+                        self.sent_on.lock().unwrap().remove(session_id);
+                    }
+                    h.msgs.push(msg);
+                    return true;
+                }
+                Some(_) => {
+                    held.remove(&worker_id);
+                }
+                None => {}
+            }
+        }
         self.workers
             .lock()
             .unwrap()
@@ -223,6 +289,58 @@ impl Hub {
                 tx.send(msg).is_ok()
             })
             .unwrap_or(false)
+    }
+
+    /// The worker restarts for an update now: what is sent to it from here waits until it is back.
+    pub fn hold(&self, worker_id: Uuid) {
+        self.held.lock().unwrap().entry(worker_id).or_insert_with(|| Held { since: std::time::Instant::now(), msgs: Vec::new() });
+        self.emit(UiEvent::Worker { worker_id, online: true });
+    }
+
+    /// The worker doesn't restart after all: what was held goes to it now.
+    pub fn release(&self, worker_id: Uuid) {
+        let Some(h) = self.held.lock().unwrap().remove(&worker_id) else { return };
+        for m in h.msgs {
+            self.send(worker_id, m);
+        }
+        self.emit(UiEvent::Worker { worker_id, online: self.is_online(worker_id) });
+    }
+
+    /// Restarting for an update, and not away for too long yet.
+    pub fn holding(&self, worker_id: Uuid) -> bool {
+        self.held.lock().unwrap().get(&worker_id).is_some_and(Held::fresh)
+    }
+
+    /// What a worker said it runs when it connected: its platform and its program's SHA-256.
+    pub fn set_build(&self, worker_id: Uuid, platform: &str, sha256: &str) {
+        self.builds.lock().unwrap().insert(worker_id, Build { platform: platform.into(), sha256: sha256.into(), offered: None });
+    }
+
+    /// `(platform, sha256)` of the program the worker runs, when it said.
+    pub fn build_of(&self, worker_id: Uuid) -> Option<(String, String)> {
+        self.builds.lock().unwrap().get(&worker_id).map(|b| (b.platform.clone(), b.sha256.clone()))
+    }
+
+    /// Notes that the worker is told to update to `sha256`. False when it was told already.
+    pub fn offer(&self, worker_id: Uuid, sha256: &str) -> bool {
+        let mut b = self.builds.lock().unwrap();
+        let Some(b) = b.get_mut(&worker_id) else { return false };
+        if b.offered.as_deref() == Some(sha256) {
+            return false;
+        }
+        b.offered = Some(sha256.into());
+        true
+    }
+
+    /// Where a worker's update stands, for its owner: `updating` while it restarts, `ready` once it was told
+    /// of a newer build (it installs between turns), else nothing.
+    pub fn update_state(&self, worker_id: Uuid) -> Option<&'static str> {
+        if self.holding(worker_id) {
+            return Some("updating");
+        }
+        let b = self.builds.lock().unwrap();
+        let b = b.get(&worker_id)?;
+        b.offered.as_ref().filter(|o| **o != b.sha256).map(|_| "ready")
     }
 
     pub fn emit(&self, e: UiEvent) {
@@ -282,6 +400,18 @@ impl Hub {
 
     pub fn deliver_issues(&self, request_id: Uuid, r: IssuesAnswer) {
         if let Some(tx) = self.issues.lock().unwrap().remove(&request_id) {
+            let _ = tx.send(r);
+        }
+    }
+
+    pub fn expect_new_issue(&self, request_id: Uuid) -> oneshot::Receiver<NewIssueAnswer> {
+        let (tx, rx) = oneshot::channel();
+        self.new_issues.lock().unwrap().insert(request_id, tx);
+        rx
+    }
+
+    pub fn deliver_new_issue(&self, request_id: Uuid, r: NewIssueAnswer) {
+        if let Some(tx) = self.new_issues.lock().unwrap().remove(&request_id) {
             let _ = tx.send(r);
         }
     }
@@ -421,5 +551,76 @@ impl Hub {
             .get(&session_id)
             .cloned()
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stop(session_id: Uuid) -> ServerMsg {
+        ServerMsg::Stop { session_id, turn: 1 }
+    }
+
+    fn got(rx: &mut mpsc::UnboundedReceiver<ServerMsg>) -> Vec<Uuid> {
+        std::iter::from_fn(|| rx.try_recv().ok()).filter_map(|m| if let ServerMsg::Stop { session_id, .. } = m { Some(session_id) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_restarting_worker_gets_what_was_held_when_it_is_back() {
+        let hub = Hub::default();
+        let w = Uuid::new_v4();
+        let (tx, mut old) = mpsc::unbounded_channel();
+        let first = hub.connect(w, tx);
+        hub.hold(w);
+        let (a, b) = (Uuid::new_v4(), Uuid::new_v4());
+        assert!(hub.send(w, stop(a)) && hub.send(w, stop(b)), "taken, to be handed over");
+        assert!(got(&mut old).is_empty());
+        assert!(hub.disconnect(w, first));
+        assert!(hub.is_online(w), "back in a moment");
+        assert_eq!(hub.online(), [w], "chats and tasks may still be placed on it");
+        assert_eq!(hub.update_state(w), Some("updating"));
+        let (tx, mut new) = mpsc::unbounded_channel();
+        hub.connect(w, tx);
+        assert_eq!(got(&mut new), [a, b], "in order, on the new connection");
+        assert!(!hub.holding(w));
+        assert!(hub.send(w, stop(a)));
+        assert_eq!(got(&mut new), [a]);
+    }
+
+    #[test]
+    fn a_worker_that_does_not_restart_after_all_gets_what_was_held_at_once() {
+        let hub = Hub::default();
+        let w = Uuid::new_v4();
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        hub.connect(w, tx);
+        hub.hold(w);
+        let a = Uuid::new_v4();
+        hub.send(w, stop(a));
+        hub.release(w);
+        assert_eq!(got(&mut rx), [a]);
+        assert_eq!(hub.update_state(w), None);
+        // A revoked worker's held messages go with it.
+        hub.hold(w);
+        hub.send(w, stop(a));
+        hub.kick(w);
+        assert!(!hub.is_online(w));
+    }
+
+    #[test]
+    fn a_build_is_offered_once() {
+        let hub = Hub::default();
+        let w = Uuid::new_v4();
+        assert!(!hub.offer(w, "new"), "nothing known of it yet");
+        hub.set_build(w, "Linux-x86_64", "old");
+        assert_eq!(hub.update_state(w), None);
+        assert!(hub.offer(w, "new"));
+        assert!(!hub.offer(w, "new"));
+        assert_eq!(hub.update_state(w), Some("ready"));
+        assert!(hub.offer(w, "newer"), "a later build is offered again");
+        // Back on it: nothing left to do, and it may be offered the next one.
+        hub.set_build(w, "Linux-x86_64", "newer");
+        assert_eq!(hub.update_state(w), None);
+        assert_eq!(hub.build_of(w), Some(("Linux-x86_64".into(), "newer".into())));
     }
 }

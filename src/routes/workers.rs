@@ -64,6 +64,9 @@ pub struct Worker {
     /// What you may do on it, when someone shared it with you.
     #[sqlx(skip)]
     share: Option<Share>,
+    /// `ready`: told of a newer build, which it installs between turns; `updating`: restarting for it now.
+    #[sqlx(skip)]
+    update: Option<&'static str>,
 }
 
 const WORKER_SELECT: &str = "SELECT w.id, w.name, w.hostname, w.os, w.version, w.is_local, w.tools, w.max_sessions, w.idle_minutes, w.notify, w.last_seen,
@@ -75,6 +78,7 @@ const WORKER_SELECT: &str = "SELECT w.id, w.name, w.hostname, w.os, w.version, w
 /// Fills in what `actor` may do; `None` when they may not see the worker at all.
 async fn for_actor(s: &AppState, actor: &Actor, mut w: Worker) -> ApiResult<Option<Worker>> {
     w.online = s.hub.is_online(w.id);
+    w.update = s.hub.update_state(w.id);
     match access::worker_access(&s.db, actor, w.id).await? {
         Some(WorkerAccess::Owner) => {
             w.mine = true;
@@ -338,6 +342,10 @@ async fn run_socket(s: AppState, worker_id: Uuid, socket: WebSocket) {
 /// The worker's connection `conn` is gone: unless it comes back soon, its turns are over.
 pub async fn await_return(s: &AppState, worker_id: Uuid, conn: u64) {
     tokio::time::sleep(crate::protocol::reconnect_grace()).await;
+    // Restarting for an update: it has until its hold runs out.
+    while s.hub.holding(worker_id) && s.hub.last_conn(worker_id) == conn {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
     if !s.hub.is_online(worker_id) && s.hub.last_conn(worker_id) == conn {
         worker_lost(s, worker_id).await;
     }
@@ -409,6 +417,41 @@ pub async fn clean_worktrees(s: &AppState, worker_id: Uuid) -> Result<(), sqlx::
     Ok(())
 }
 
+/// Tells a connected worker to update when the server has a different `scraptron` for its platform than the
+/// one it runs, once per new build. Hashing a new build reads all of it: call it off the runtime
+/// (`spawn_blocking`).
+pub fn offer_update(s: &AppState, worker_id: Uuid) {
+    let Some((platform, running)) = s.hub.build_of(worker_id) else { return };
+    let Some(sha) = crate::network::settled_build(&platform) else { return };
+    if sha != running && s.hub.offer(worker_id, &sha) {
+        tracing::info!(%worker_id, "a new scraptron for {platform}: the worker updates between turns");
+        s.hub.send(worker_id, ServerMsg::Update { sha256: sha });
+        s.hub.emit(UiEvent::Worker { worker_id, online: true });
+    }
+}
+
+/// How often the worker-binaries folder is looked at (`SCRAPTRON_BINARIES_SECS`, default 30).
+fn binaries_every() -> std::time::Duration {
+    let secs = std::env::var("SCRAPTRON_BINARIES_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(30u64).max(1);
+    std::time::Duration::from_secs(secs)
+}
+
+/// Looks at the worker-binaries folder every so often and tells connected workers of new builds for their
+/// platform, so uploading new binaries (`scripts/deploy.sh workers-all`, `make worker-binaries`) reaches them
+/// without restarting the server. A look is a `stat` per platform; a file is hashed again only when it changed.
+pub async fn watch_binaries(s: AppState) {
+    loop {
+        tokio::time::sleep(binaries_every()).await;
+        let s2 = s.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            for w in s2.hub.online() {
+                offer_update(&s2, w);
+            }
+        })
+        .await;
+    }
+}
+
 /// A worker is gone, and its running sessions with it.
 pub async fn worker_lost(s: &AppState, worker_id: Uuid) {
     match super::sessions::active_on(&s.db, worker_id).await {
@@ -448,7 +491,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             busy: _,
             turns: _,
         } => {
-            let before: serde_json::Value = sqlx::query_scalar("SELECT tools FROM workers WHERE id = $1").bind(worker_id).fetch_one(&s.db).await?;
+            let (before, is_local): (serde_json::Value, bool) = sqlx::query_as("SELECT tools, is_local FROM workers WHERE id = $1").bind(worker_id).fetch_one(&s.db).await?;
             let missing = newly_missing(&before, &tools);
             sqlx::query("UPDATE workers SET hostname = $2, os = $3, version = $4, tools = $5, last_seen = now() WHERE id = $1")
                 .bind(worker_id)
@@ -464,14 +507,21 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             });
             tell_missing(s, worker_id, &missing).await?;
             super::accounts::on_connect(s, worker_id).await?;
-            // A different scraptron for its platform: tell it to update when idle (this Mac's own worker
-            // always runs the server's binary, so it never needs to).
-            if !binary_sha256.is_empty() {
-                if let Some(sha) = crate::network::binary_for(&platform).and_then(|p| crate::network::file_sha256(&p)) {
-                    if sha != binary_sha256 {
-                        s.hub.send(worker_id, ServerMsg::Update { sha256: sha });
-                    }
-                }
+            // A different scraptron for its platform: tell it to update between turns (this Mac's own worker
+            // always runs the server's binary, so it never needs to). Builds that appear later are offered
+            // by `watch_binaries`.
+            if !binary_sha256.is_empty() && !is_local {
+                s.hub.set_build(worker_id, &platform, &binary_sha256);
+                // Hashing a new build reads all of it: not on the runtime, which keeps the connections alive.
+                let s2 = s.clone();
+                tokio::task::spawn_blocking(move || offer_update(&s2, worker_id));
+            }
+        }
+        WorkerMsg::Restarting { now } => {
+            if now {
+                s.hub.hold(worker_id);
+            } else {
+                s.hub.release(worker_id);
             }
         }
         WorkerMsg::Status {
@@ -652,6 +702,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
         WorkerMsg::Transcribed { request_id, ok, text, error } => s.hub.deliver_speech(request_id, if ok { Ok(text) } else { Err(error) }),
         WorkerMsg::Commented { request_id, ok, error } => s.hub.deliver_comment(request_id, if ok { Ok(()) } else { Err(error) }),
         WorkerMsg::Issues { request_id, ok, repo, issues, error } => s.hub.deliver_issues(request_id, if ok { Ok((repo, issues)) } else { Err(error) }),
+        WorkerMsg::IssueCreated { request_id, ok, repo, number, url, error } => s.hub.deliver_new_issue(request_id, if ok { Ok((repo, number, url)) } else { Err(error) }),
         WorkerMsg::Linked { request_id, ok, url, error } => s.hub.deliver_link(request_id, if ok { Ok(url) } else { Err(error) }),
         WorkerMsg::Diff {
             request_id,
@@ -779,6 +830,7 @@ async fn fetch_worker(s: &AppState, id: Uuid) -> ApiResult<Worker> {
         .await?
         .ok_or_else(|| AppError::not_found("Worker"))?;
     w.online = s.hub.is_online(w.id);
+    w.update = s.hub.update_state(w.id);
     w.mine = true;
     w.own = true;
     Ok(w)

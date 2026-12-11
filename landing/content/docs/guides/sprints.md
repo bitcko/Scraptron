@@ -14,7 +14,7 @@ The Product Owner and the Scrum Master talk in plain words, like the CEO Manager
 
 ::shot po-stories | The Product Owner's proposed stories waiting to be added to the backlog
 
-> **Tip:** **Import from GitHub** brings a repository's issues in, as they are or refined into stories by the Product Owner.
+> **Tip:** **Import from GitHub** brings a repository's issues in, as they are or refined into stories by the Product Owner. **Write an issue** opens a new one there, with your own GitHub sign-in.
 
 ## A sprint from the Scrum Master
 

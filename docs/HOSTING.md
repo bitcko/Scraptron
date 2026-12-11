@@ -33,7 +33,7 @@ Like Hive: the server runs in the cloud and every worker **dials out** to it ove
 
 Workers in both modes:
 - **Heartbeat:** each side pings every 20 s. A connection silent for 60 s counts as gone (a sleeping Mac shows as offline), and the worker reconnects by itself.
-- **Self-update:** when the server has a different `scraptron` for a worker's platform, the worker waits until no session runs, downloads it, checks its SHA-256, replaces itself and restarts.
+- **Self-update:** when the server has a different `scraptron` for a worker's platform, the worker downloads it, checks its SHA-256 and, at the first moment no turn runs, replaces itself and restarts. Open chats don't hold it back: their agents' processes close, and the next message resumes them. A message sent during the few seconds of the restart waits for the worker instead of failing. The server looks at the binaries folder every 30 seconds (`SCRAPTRON_BINARIES_SECS`), so connected workers hear of a new build without a restart of the server. The Workers page shows **Update ready** and **Updating**.
 
 ## Before you start
 
@@ -111,7 +111,7 @@ make worker-binaries
 scp dist/workers/scraptron-* ec2-user@scraptron.example.com:/tmp/ && ssh ec2-user@scraptron.example.com 'sudo mv /tmp/scraptron-* /srv/scraptron/scraptron/worker-binaries/ && sudo chown 10001 /srv/scraptron/scraptron/worker-binaries/*'
 ```
 
-Do the same after each update; running workers then update themselves when idle.
+Do the same after each update. Connected workers hear of the new files within 30 seconds and install them between turns; nothing needs a restart. Copy each file in whole (to a temporary name, then `mv`): the server ignores a file changed in the last two seconds, but a copy that takes longer could be offered half written.
 
 ## 6. Workers
 
@@ -123,7 +123,7 @@ The machine shows **Online** in a few seconds. Share it with others from **Worke
 
 ## 7. Projects
 
-Use a git URL (`git@github.com:you/app.git` or `https://…`) for a project any of your workers can run. A folder path works too, for its owner only: pick the machine it is on under Runs on. That machine's worker clones the folder, and agents push their branches back to it (`origin`) and to its own remote (`upstream`, for pull requests). Its agents run only on the owner's machines.
+Use a git URL (`git@github.com:you/app.git` or `https://…`) for a project any of your workers can run. A folder path works too, for its owner only: pick the machine it is on under Runs on. That machine's worker clones the folder; agents push their branches and open pull requests on the folder's own remote (`origin`), and **Merge** merges into the folder (`folder`). Its agents run only on the owner's machines.
 
 **Bringing your local data:** `pg_dump` the local database (`127.0.0.1:5445`, database `scraptron`) and restore it into the server's Postgres before the first start, then change folder repositories to git URLs. Or start fresh and recreate the projects.
 
@@ -145,7 +145,7 @@ AWS_PROFILE=<your profile> scripts/deploy.sh app
 
 - `app` / `demo`: through Session Manager, the EC2 instance moves its checkout to `main`, builds the server image there (10 to 40 minutes on a t4g.small; skipped when that commit's image already exists), and restarts only that server and Caddy. `BUILD=local` builds the image on your machine and pushes it to ECR instead (needs Docker Hub to be reachable from your network).
 - `workers`: builds `scraptron` for this machine's platform (for example Darwin-arm64) and puts it in both servers' `worker-binaries`, so the install line and self-update can hand it to Macs like this one. It travels as a one-file image through the same ECR repository.
-- `workers-all`: the same for every platform `make worker-binaries` can build on this machine (both Macs, Linux aarch64 and x86_64 in Docker, Windows with mingw-w64). Every file in `dist/workers` goes up in one image, and each replaces its old file whole. Run it after a change to worker code, so every kind of worker gets it.
+- `workers-all`: the same for every platform `make worker-binaries` can build on this machine (both Macs, Linux aarch64 and x86_64 in Docker, Windows with mingw-w64). Every file in `dist/workers` goes up in one image, and each replaces its old file whole. Run it after a change to worker code, so every kind of worker gets it. Connected workers pick the new files up by themselves, between turns: no server restart is needed.
 - `landing`: the Lightsail instance checks `main` every 2 minutes and rebuilds the page by itself; the script waits until `https://<domain>/.well-known/landing-rev` shows the new commit.
 - Everything goes over HTTPS (no SSH), so it works on networks that block port 22.
 

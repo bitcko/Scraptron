@@ -124,6 +124,7 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
   - `add_to_project`, `remove_from_project`: put agents and whole teams on a project, or take them off;
   - `list_plans`: find plans again by project and state (proposed, approved, running, done, failed, rejected), with task counts, so a plan from an earlier chat isn't lost;
   - `create_task`: one task without a plan; it waits for your approval like a plan;
+  - `create_issue`: write a GitHub issue on a project's repository (title, Markdown text, labels that already exist there). It **waits for you**, showing the whole text and labels, since it goes out under your own GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines; the manager hears its number and link;
   - `reassign_task`: hand a task to another agent, with a note for them. A running task only with `force`: its chat stops and the new agent starts on it;
   - `cancel_task`: with a reason (a running chat stops). `retry_task`: run a failed or cancelled task again in a new chat, with a note on what to do differently; the earlier chats stay linked to the task;
   - `get_session_artifacts`, `read_session_file`: the files a chat created or changed (size, type, time) and their text (PDF, Word, Excel, PowerPoint, Markdown, text), read on its machine and only inside that chat's folder;
@@ -141,6 +142,7 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
 - **Schedules** (same card): **A task, queued each time** (a title, a brief and the agent who does it) or **A stand-up summary for you** (a notification: done in the last day, running, in review, failed, blocked, and the sprint's points), every day, Monday to Friday or once a week, at an hour of the server's clock. Pause or remove them any time. A queued task starts when a worker has room, as you.
 - **The Product Owner** (on each project's page): **Describe a feature** opens a chat with your Product Owner, an agent of yours like the CEO Manager (on the tool you pick in its **Settings**, with Scraptron's tools only: no files, no shell). It reads the project, its agents and its backlog, asks up to three questions if it must (a question card with options to pick, or your own words), and proposes user stories with "done when" criteria, points and subtasks with a suggested agent each. The proposal waits on the project page: untick stories or steps you don't want, then **Add … to the backlog** (a project manager's call). Nothing starts; leaving out a story leaves out its steps.
 - **Import GitHub issues** (a project with a GitHub repository → **Import from GitHub**): a machine of yours lists the issues with its own `gh` sign-in (nothing goes through a service of ours). Filter by state, label, milestone or assignee and tick the ones you want; issues already in the project are marked **Imported** and can't be picked again. Then either **As they are** (one backlog task per issue, its labels kept, a link back) or **Let the Product Owner refine them**: it turns them into stories, which you see next to the issues they came from and approve into the backlog. A story you leave out frees its issue to be imported again.
+- **Write GitHub issues** (a project with a GitHub repository → **Write an issue**, editors and managers): a title, a Markdown description and labels (comma-separated; they must already exist in the repository). It opens with `gh issue create` on one of **your own** online machines, so it goes out under your GitHub sign-in, never someone else's (a machine shared with you doesn't count); the dialog then links to the new issue, and the project's activity notes it. The CEO Manager can write one too (`create_issue`), but only after you approve it.
 - **Update GitHub issues** (Projects → Edit, git projects, off by default): a chat's pull request for a task imported from an issue ends with "Closes owner/name#N" (also for a step of a story that came from one), and accepting that task, or finishing its story, leaves one comment on the issue with the pull request's link. It goes through `gh` on one of your machines; when it can't, the project's activity says why and the next acceptance tries again.
 - **Backlog, stories and subtasks:** a task has a **Kind**: *Task*, *Epic* (a group of stories and tasks), *Story* (a user story) or *Subtask* (a step of a story or task, which it **Belongs to**). Give it **Done when** criteria (one per line) and **Points** if you like. New ideas can wait in the **Backlog** column until you schedule them. Open a story to see its subtasks, how many are finished, and add one by name. A story (and its epic) is done once everything under it is finished; it opens again when something under it does. Epics and stories with subtasks aren't started themselves: their steps are. An agent sees a step's story and every "done when" in its task and its instructions.
 - **Every dropdown can be searched:** open it and type (or start typing on it while it is closed) to narrow the list; arrows and Enter pick, Escape closes.
@@ -301,7 +303,7 @@ To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md
   - projects need git URLs;
   - the CEO Manager runs on one of your own workers.
 - **Workers in both modes** ping every 20 s, are dropped after 60 s of silence, and reconnect by themselves.
-- **Self-update:** they update themselves when the server has a newer `scraptron` for their platform (`make worker-binaries`).
+- **Self-update:** they update themselves when the server has a newer `scraptron` for their platform (`make worker-binaries`, `scripts/deploy.sh workers-all`). Connected workers hear of new files within 30 seconds, with no server restart, and install them between turns: a turn under way finishes first, open chats go on after the restart (the next message resumes them), and a message sent during the restart waits for it. The Workers page shows **Update ready** and **Updating**.
 
 ## Account security
 
@@ -351,7 +353,10 @@ If the repository isn't found, Scraptron warns you before saving. The project pa
 
 **What agents can do:**
 - Every session works in its own worktree on its own branch, and agents commit there.
-- For a local folder, `origin` in the workspace is that folder (`git push origin <branch>` puts the branch there). Its own remote is added as `upstream`.
+- For a local folder linked to a remote (GitHub or other), `origin` in the workspace is that remote, as for a URL: `git push origin <branch>` and pull requests go there. The folder itself is the `folder` remote; **Merge** still merges into it. A folder with no remote stays `origin` (`git push origin <branch>` puts the branch there).
+- A chat's branch starts from the remote's base branch (`origin/main`), not from your folder's: commits you haven't pushed stay out of agents' branches and pull requests. Push them first if agents should build on them. With **Worktrees in the project folder**, the worker fetches the remote's branch into the folder first. A folder with no remote (or a branch the remote hasn't got) starts from the folder's branch.
+- Workspaces made before this change are renamed in place (`origin` → `folder`, `upstream` → `origin`) the next time any chat of the project starts its agent or opens a pull request; their worktrees and branches stay as they are.
+- Every chat of a project shares one repository, and git won't check out one branch in two worktrees. Agents are told to stay on their own `scraptron/<agent>/<n>` branch (Merge and Pull request use it) and to name any other branch after it (`scraptron/<agent>/<n>-<what>`).
 - Agents with **Git and GitHub** turned on (Agents → Edit) may run `git` and `gh` without asking: pull, merge, push their branch, and `gh pr create`. They never force-push or push to the base branch.
 - Codex agents can commit, but their sandbox blocks the network, so they can't push.
 - **For now projects use the local folder**, and agents with git access use `git` and `gh` themselves (push their branch, `gh pr create`). The **Link to GitHub** flow below is built but hidden in the app until you want it.
@@ -471,7 +476,7 @@ The home page also has a **Your tools** chapter (pick an app to see what `scrapt
 - **Search** boxes (agents, projects, teams, people, the board, every dropdown, the office) filter as you type. Case and accents don't matter, and every word counts in any order: "fix login" finds "Login page fix". **Escape** or the **×** clears the box; when nothing matches, the page says so and offers **Clear search**.
 - **Long lists** show a page at a time with **Show more** and "Showing X of Y"; activity loads older lines from the server.
 - **Agent status:** each agent is **Working** (a chat is running), **Active** (a chat is open, waiting for your message) or **Inactive**. The Agents page shows it on every card, with what it works on, and filters by it; it changes live as chats start and end.
-- **The floating agent:** a small 3D robot in the bottom-right corner of every page (not the office, which has them all). It shows whoever is working now, else an agent with a chat open, else the CEO Manager, and switches by itself. It types while working, looks around while waiting and dozes when idle; hover and it looks at you and waves. Click it for what it is doing, **Open chat**, **Keep showing** (pin it), or another busy agent. It steps aside while you type, and **×** shrinks it to a small button.
+- **The floating agent:** a small 3D robot in the bottom-right corner of every page (not the office, which has them all). It shows whoever is working now, else an agent with a chat open, else the CEO Manager, and switches by itself. It types while working, looks around while waiting and dozes when idle; hover and it looks at you and waves. Click it for what it is doing, **Open chat**, **Keep showing** (pin it), or any other agent at work or with a chat open (all of them, with how many). It steps aside while you type, and **×** shrinks it to a small button.
 
 ## The office and chat
 
@@ -534,6 +539,8 @@ This runs the Rust unit tests, the API tests against a real Postgres (`sqlx::tes
 ```bash
 make check
 ```
+
+For a full pass by hand through every action in the app, in a real browser with real agents and the test repository `bitcko/scraptron-e2e-demo`, follow [docs/E2E.md](docs/E2E.md).
 
 ## How it is built
 

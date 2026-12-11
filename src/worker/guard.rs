@@ -238,6 +238,11 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>, repo: 
             (Some(up), Some(leaf)) => up.canonicalize().unwrap_or_else(|_| up.to_path_buf()).join(leaf),
             _ => a.to_path_buf(),
         };
+        // The accounts folder's own details (not its list): Codex resolves its folder's real path (`CODEX_HOME`)
+        // before anything else, and that looks at each folder above it.
+        if let Some(up) = a.parent() {
+            p.push_str(&format!("(allow file-read-metadata (literal {}))\n", quote(up)));
+        }
         p.push_str(&format!("(allow file-read* file-write* (subpath {}))\n", quote(&a)));
         // And the folder itself stays: removed, a link could take its name.
         p.push_str(&format!("(deny file-write-unlink (literal {}))\n", quote(&a)));
@@ -302,6 +307,27 @@ mod tests {
         let p = profile(std::slice::from_ref(&h), None, None, None);
         let own = std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg("/bin/cat").arg(h.join("accounts/a/creds")).output().unwrap();
         assert!(!own.status.success());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The profile, run for real: Codex resolves its own account folder's real path (`CODEX_HOME`) before
+    /// anything else, which looks at every folder above it. It still can't see which accounts there are.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_tool_finds_its_own_accounts_real_path() {
+        let h = std::env::temp_dir().join(format!("scraptron-guard-{}", uuid::Uuid::new_v4()));
+        for a in ["a", "b"] {
+            std::fs::create_dir_all(h.join("accounts").join(a)).unwrap();
+        }
+        let h = h.canonicalize().unwrap();
+        let p = profile(std::slice::from_ref(&h), None, Some(&h.join("accounts/a")), None);
+        let run = |bin: &str, f: &str| std::process::Command::new(SANDBOX).arg("-p").arg(&p).arg(bin).arg(h.join(f)).output().unwrap();
+        let real = run("/bin/realpath", "accounts/a");
+        assert!(real.status.success(), "{}", String::from_utf8_lossy(&real.stderr));
+        assert_eq!(String::from_utf8_lossy(&real.stdout).trim(), h.join("accounts/a").to_string_lossy());
+        let list = run("/bin/ls", "accounts");
+        assert!(!list.status.success() && list.stdout.is_empty(), "the accounts folder's list stays closed");
+        assert!(!run("/bin/realpath", "accounts/b").status.success(), "another account's folder stays closed");
         std::fs::remove_dir_all(&h).unwrap();
     }
 

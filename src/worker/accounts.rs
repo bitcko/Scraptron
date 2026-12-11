@@ -408,6 +408,24 @@ mod tests {
         assert!(profile.contains(r#"(deny file-read* file-write* file-link (literal "/h/token"))"#), "{profile}");
     }
 
+    /// Codex's own account commands, run for real under the guard, when Codex is on this machine: they get as far
+    /// as reading the account (it stopped at its folder's path before).
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn codex_account_commands_run_under_the_guard() {
+        let Some(codex) = super::super::codex::find_codex() else { return };
+        let h = std::env::temp_dir().join(format!("scraptron-acc-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(h.join("workspaces")).unwrap();
+        let h = h.canonicalize().unwrap();
+        let dir = folder(&h, Uuid::new_v4());
+        made(&dir, Tool::Codex).unwrap();
+        let out = guarded(&codex, Tool::Codex, &dir).args(["login", "status"]).output().await.unwrap();
+        let said = plain(&format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)));
+        assert!(said.to_ascii_lowercase().contains("not logged in"), "{said}");
+        assert!(!parse_status(Tool::Codex, &said).0);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
     #[test]
     fn a_new_sign_in_takes_over_from_the_one_waiting() {
         let a = Uuid::new_v4();

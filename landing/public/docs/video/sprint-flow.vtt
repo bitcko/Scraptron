@@ -1,34 +1,37 @@
 WEBVTT
 
-00:00:00.001 --> 00:00:11.175
+00:00:00.002 --> 00:00:11.179
 Describe a feature to the Product Owner.
 
-00:00:11.175 --> 00:00:17.721
+00:00:11.179 --> 00:00:17.198
 It writes user stories, with what "done" means and subtasks for your agents.
 
-00:00:17.721 --> 00:00:21.125
+00:00:17.198 --> 00:00:20.607
 Add them to the backlog. Nothing starts yet.
 
-00:00:21.125 --> 00:00:29.172
+00:00:20.607 --> 00:00:29.114
 The Scrum Master plans a sprint from the backlog, sized to your team.
 
-00:00:29.172 --> 00:00:37.422
+00:00:29.114 --> 00:00:37.378
 Each item has an agent. Start the sprint when it looks right.
 
-00:00:37.422 --> 00:00:43.356
+00:00:37.378 --> 00:00:42.116
+Queue the sprint on the board. Each item starts when its agent has room.
+
+00:00:42.116 --> 00:00:46.126
 Bo, Fay and Dee build it, each on a branch of their own.
 
-00:00:43.356 --> 00:00:49.359
+00:00:46.126 --> 00:00:52.131
 Everyone working shows up in the office.
 
-00:00:49.359 --> 00:00:57.740
+00:00:52.131 --> 00:01:01.577
 Rae, the reviewer agent, checks each story before you do.
 
-00:00:57.740 --> 00:01:00.654
+00:01:01.577 --> 00:01:07.626
 Accept the work and merge it into main.
 
-00:01:00.654 --> 00:01:08.732
+00:01:07.626 --> 00:01:16.116
 Everything is in main. Close the sprint…
 
-00:01:08.732 --> 00:01:15.736
+00:01:16.116 --> 00:01:23.133
 …and the Scrum Master runs a retrospective with the agents, then proposes the next sprint.

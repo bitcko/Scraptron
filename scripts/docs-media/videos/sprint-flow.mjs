@@ -24,7 +24,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
 
   rec.pause()
   log('waiting for stories')
-  await until(async () => (await api('GET', '/plans')).find((p) => !plansBefore.has(p.id) && p.kind === 'stories' && p.status === 'pending'), 10, 'the stories')
+  await until(async () => (await api('GET', '/plans')).find((p) => !plansBefore.has(p.id) && p.kind === 'stories' && p.status === 'pending'), 20, 'the stories')
   await sleep(3000)
   await tab.goto(project, 3500)
   await tab.scrollTo('Product Owner', 'start')
@@ -47,7 +47,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
 
   rec.pause()
   log('waiting for the sprint')
-  const sprint = await until(async () => (await api('GET', `${project}/sprints`)).find((s) => !sprintsBefore.has(s.id) && s.status === 'proposed'), 10, 'the sprint')
+  const sprint = await until(async () => (await api('GET', `${project}/sprints`)).find((s) => !sprintsBefore.has(s.id) && s.status === 'proposed'), 20, 'the sprint')
   await sleep(3000)
   await tab.goto(project, 3500)
   await tab.scrollTo('Scrum Master', 'start')
@@ -69,8 +69,21 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   await tab.scrollTo('Import from GitHub', 'start')
   await sleep(1500)
   const lead = leaves.find((t) => !t.waiting_for.length)
-  if (lead) await tab.drag('card:' + lead.title, 'css:section[aria-label="Queued"]').catch((e) => log(`drag: ${e.message}`))
+  if (lead) {
+    // A sprint fills To do with a long column: search for the first card so it and Queued are both on screen.
+    await tab.click('label:Search cards')
+    await tab.type(lead.title.split(' ').slice(0, 4).join(' '), { perKey: 30 })
+    await sleep(1200)
+    await tab.drag('card:' + lead.title, 'css:section[aria-label="Queued"]').catch((e) => log(`drag: ${e.message}`))
+    await sleep(1200)
+    await tab.click('label:Clear search').catch((e) => log(`clear search: ${e.message}`))
+  }
   for (const t of [...leaves].reverse()) if (t.id !== lead?.id) await api('POST', `/tasks/${t.id}/move`, { status: 'queued' })
+  // Everything else waits for the lead: if the drag missed, queue it the same way, or the sprint never starts.
+  if (lead && (await api('GET', `/tasks/${lead.id}`)).status === 'approved') {
+    log('the drag missed; queueing the first item through the API')
+    await api('POST', `/tasks/${lead.id}/move`, { status: 'queued' })
+  }
   await sleep(2500)
   await tab.caption('Bo, Fay and Dee build it, each on a branch of their own.')
   await sleep(4000)
@@ -92,12 +105,17 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const reviewed = await until(async () => {
     const all = await api('GET', `/tasks?project_id=${seed.tip}`)
     // A story is done when its subtasks are: accept those as Rae passes them (off camera).
-    for (const t of all.filter((x) => ids.has(x.parent_id) && x.status === 'review' && x.review_verdict === 'accepted' && !x.review_waiting)) {
+    // A review that ended without a verdict ("failed") is accepted by hand too, as the README says.
+    // So is one Rae sent back three times: it then waits for the person ("Your call"), with no verdict.
+    const yours = (x) => x.status === 'review' && !x.review_waiting && !x.review_verdict && x.review_rounds >= 3
+    // And one whose review chat stalled: no verdict 20 minutes after the task reached Review.
+    const stalled = (x) => x.kind === 'subtask' && x.status === 'review' && !x.review_verdict && Date.now() - Date.parse(x.updated_at) > 20 * 60e3
+    for (const t of all.filter((x) => (ids.has(x.parent_id) && x.status === 'review' && ['accepted', 'failed'].includes(x.review_verdict) && !x.review_waiting) || ((ids.has(x.id) || ids.has(x.parent_id)) && (yours(x) || stalled(x))))) {
       await api('POST', `/tasks/${t.id}/accept`, { merge: true }).catch(() => api('POST', `/tasks/${t.id}/accept`, { merge: false }))
     }
     const ts = all.filter((t) => ids.has(t.id) && t.kind !== 'subtask')
     return ts.length && ts.every((t) => (t.status === 'review' && t.review_verdict === 'accepted') || t.status === 'done') ? ts : null
-  }, 60, 'the reviews')
+  }, 90, 'the reviews')
   await tab.goto(project, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   rec.resume()

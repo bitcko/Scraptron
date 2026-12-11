@@ -1,5 +1,20 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-10): docs screenshots and videos made again
+
+Branch `docs/fresh-screens`.
+- **Why:** the owner: the docs and the social posts showed screens from before #38–#42 (the 2026-12-07 media). Everything in `landing/public/docs/shots` and `landing/public/docs/video` was made again from `main` at `9166015`, on a throwaway server with real Claude Code agents (`scripts/docs-media`).
+- **Made again:** shots `first-steps`, `manager-plan`, `add-machine`, `share-machine`, `po-stories`, `sprint-card`, `review-verdict`, `board`, `overview-board`, `new-project`, `chat-diff`; videos `hero`, `sprint-flow`, `board`, `second-machine`, `install` (with their `.vtt` and posters). No docs text changed: README and the landing pages already described Accept edits and worktrees in the folder.
+- **Script fixes** (`scripts/docs-media`):
+  - `cdp.mjs` `drag` measures both ends again until neither moves: measuring the drop target could scroll the page, and the drag let go in the wrong place.
+  - `videos/sprint-flow.mjs` searches the board for the first card before dragging it (a long To do column scrolled on camera), queues it through the API if the drag still missed (two other items wait for it), accepts by hand a review that ended without a verdict, one Rae sent back three times ("Your call") and one stalled 20 minutes in Review (a review chat once went an hour between tool calls), and waits 90 minutes, not 60.
+  - `record.mjs` gives Chrome 5 seconds to stop the screencast, so a dropped connection no longer hides the error.
+  - `videos/install.mjs` no longer switches the mode to Accept edits (#41 made it the default); it only turns on git.
+  - New `install-run.py` runs the real installer for the install video (database, port and home from arguments and `.env`, output to `out.jsonl`), so no password goes on a command line.
+- **Sprint video:** six recordings; the agents were slow on 2026-12-10 (a Product Owner chat took an hour to start, a review chat stalled an hour), and the later runs timed out. The one used is the second, all current UI; its first drag scrolled a long To do column on camera, so those 11 seconds were cut with ffmpeg (trim, a 3.5 s still, concat) and the `.vtt` shifted to match. The search-before-drag fix in the script is for the next recording.
+- **Checked:** each video looked at frame by frame around its captions; `cd landing && npm run typecheck && npm test && npm run build` (the docs test fails on any missing media file).
+- **Not checked:** the landing site after it rebuilds `main` (it does so by itself after the merge).
+
 ## Latest (2026-12-10): the floating agent lists every busy agent
 
 Branch `fix/companion-all-agents`.

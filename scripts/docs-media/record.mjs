@@ -151,8 +151,10 @@ try {
   holdFrame()
 } finally {
   clearInterval(ticker)
-  await tab.send('Page.stopScreencast').catch(() => {})
-  await tab.close().catch(() => {})
+  // Chrome may have dropped the connection during a long wait: don't let that hide the error.
+  const brief = (p) => Promise.race([p.catch(() => {}), sleep(5000)])
+  await brief(tab.send('Page.stopScreencast'))
+  await brief(tab.close())
 }
 
 // --- Encoding --------------------------------------------------------------------------------

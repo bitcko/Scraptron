@@ -28,6 +28,21 @@ esac
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+
+# The deploy settings (terraform.tfvars) and Terraform's state stay out of git, so they exist only in the
+# checkout that ran Terraform. Without them every lookup below comes back empty and `set -e` would end the
+# script without a word, so say where to run it instead.
+if [ ! -f deploy/terraform/terraform.tfvars ]; then
+  main=$(cd "$(git rev-parse --git-common-dir)/.." && pwd -P)
+  echo "No deploy settings here: $root/deploy/terraform/terraform.tfvars is missing." >&2
+  if [ "$main" != "$(pwd -P)" ] && [ -f "$main/deploy/terraform/terraform.tfvars" ]; then
+    echo "This is a git worktree. Run it from the main checkout, which has them:" >&2
+    echo "  cd $main && scripts/deploy.sh $target" >&2
+  else
+    echo "Run it from the checkout where you ran deploy/terraform/tf.sh apply (see deploy/terraform/README.md)." >&2
+  fi
+  exit 1
+fi
 tf="$root/deploy/terraform/tf.sh"
 export AWS_PROFILE=${AWS_PROFILE:-default}
 out() { "$tf" output -raw "$1" 2>/dev/null; }

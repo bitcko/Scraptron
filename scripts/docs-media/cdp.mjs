@@ -150,8 +150,18 @@ export async function openTab({ base, cookieFile, width = 1440, height = 900, th
     },
     /** Drags from one element to another with small mouse steps, so drag-and-drop libraries see it. */
     async drag(fromSel, toSel, { steps = 24 } = {}) {
-      const a = await tab.point(fromSel)
-      const b = await tab.point(toSel)
+      // Measuring one end can scroll the page and move the other (a long column on a short screen):
+      // measure again until neither moves, so the drag starts on the card and ends on the column.
+      let a = await tab.point(fromSel)
+      let b = await tab.point(toSel)
+      for (let i = 0; i < 3; i++) {
+        const a2 = await tab.point(fromSel)
+        const b2 = await tab.point(toSel)
+        const same = Math.abs(a2.x - a.x) + Math.abs(a2.y - a.y) + Math.abs(b2.x - b.x) + Math.abs(b2.y - b.y) < 2
+        a = a2
+        b = b2
+        if (same) break
+      }
       await tab.moveTo(a)
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', x: a.x, y: a.y, button: 'left', clickCount: 1 })
       for (let i = 1; i <= steps; i++) {

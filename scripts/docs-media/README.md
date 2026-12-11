@@ -30,10 +30,13 @@ When the dev database runs under another Compose project name (an older checkout
 
 1. A binary with the web app inside, where the installer can "download" it:
    `SCRAPTRON_EMBED_WEB=1 cargo build && mkdir -p /tmp/scraptron-test/rel/latest/download && cp target/debug/scraptron /tmp/scraptron-test/rel/latest/download/scraptron-$(uname -s)-$(uname -m)`
-2. A database of its own (`CREATE DATABASE scraptron_install` on the dev Postgres), then run `scripts/install.sh`
-   with `SCRAPTRON_HOME=/tmp/scraptron-test/install/home/.scraptron`, `SCRAPTRON_DOWNLOAD=file:///tmp/scraptron-test/rel`,
-   `DATABASE_URL=…/scraptron_install` and a free `SCRAPTRON_PORT`, saving each output line as `{"t": seconds, "line": …}`
-   to `/tmp/scraptron-test/install/out.jsonl`. Keep your own `HOME`, so agents keep their sign-in.
+2. A database of its own (`CREATE DATABASE scraptron_install` on the dev Postgres), then
+   `python3 -I scripts/docs-media/install-run.py <port>`. It runs `scripts/install.sh` with
+   `SCRAPTRON_HOME=/tmp/scraptron-test/install/home/.scraptron`, `SCRAPTRON_DOWNLOAD=file:///tmp/scraptron-test/rel`,
+   `DATABASE_URL=…/scraptron_install` and that `SCRAPTRON_PORT`, and saves each output line as `{"t": seconds, "line": …}`
+   to `/tmp/scraptron-test/install/out.jsonl`. It keeps your own `HOME`, so agents keep their sign-in.
+   To build that binary without touching the one a running throwaway server uses, add
+   `CARGO_TARGET_DIR=/tmp/scraptron-test/rel-target` to step 1 and copy from there.
 3. `node scripts/docs-media/record.mjs install <port> install`
 
 The terminal replays that output with the home folder shown as `/Users/you` and the port as 4780.
@@ -70,6 +73,10 @@ Keep agent tasks tiny: each video's prompts ask for one or two small changes.
   when its subtasks are).
 - **The reviewer can end a turn without a verdict** (seen on browser-check subtasks with nothing to diff). The task
   stays in Review with "failed"; accept it by hand.
+- **Rae sends a task back at most three times.** After that it waits in Review with no verdict for the person
+  ("Your call"); `sprint-flow.mjs` accepts those by hand too.
+- **A review chat can stall** (seen 2026-12-10: tool calls an hour apart). `sprint-flow.mjs` accepts a subtask
+  by hand when it has sat in Review for 20 minutes with no verdict.
 - **Merges can conflict** when several agents edit `index.html` and `README.md`. Ask the agent in its chat to merge
   main into its branch, then merge again. The 2026-12-07 sprint video had a conflict toast on camera; it was cut
   out with ffmpeg (`select='not(between(t,A,B))'`) and the `.vtt` shifted to match.

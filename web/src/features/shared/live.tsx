@@ -23,6 +23,8 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
             qc.invalidateQueries({ queryKey: ['activity'] })
           }
           if (e.type === 'plan' || e.type === 'session') qc.invalidateQueries({ queryKey: ['plans'] })
+          // A plan proposed or decided adds tasks or moves them (stories to the backlog), so boards follow.
+          if (e.type === 'plan') qc.invalidateQueries({ queryKey: ['tasks'] })
           // A sprint proposed or decided, its items' progress, its retrospective.
           if (e.type === 'sprint' || e.type === 'session') qc.invalidateQueries({ queryKey: ['sprints'] })
           if (e.type === 'worker') qc.invalidateQueries({ queryKey: ['workers'] })

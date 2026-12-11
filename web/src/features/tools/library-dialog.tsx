@@ -1,16 +1,13 @@
-import { useQuery } from '@tanstack/react-query'
 import { BookOpen, Check, KeyRound, Plug, Plus } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
-import { unwrap } from '@/domain/result'
 import { matchesSearch } from '@/domain/services'
-import { useAction } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
 import { Badge, Button } from '@/ui/atoms'
 import { SearchInput } from '@/ui/molecules'
 import { Dialog } from '@/ui/organisms'
 import { MCP_PRESETS, SKILL_PRESETS, type McpPreset } from './starter-library'
+import { useLibrary } from './use-tools'
 
 /**
  * The starter library: well-known skills and MCP servers. A skill is added at once; an MCP server opens its own
@@ -19,17 +16,9 @@ import { MCP_PRESETS, SKILL_PRESETS, type McpPreset } from './starter-library'
 export function LibraryDialog({ open, onOpenChange, onPickServer }: { open: boolean; onOpenChange: (open: boolean) => void; onPickServer: (preset: McpPreset) => void }) {
   const t = useTranslations('Library')
   const tc = useTranslations('Common')
-  const { agents } = useRepositories()
   const [tab, setTab] = useState<'mcp' | 'skills'>('mcp')
   const [query, setQuery] = useState('')
-  const servers = useQuery({ queryKey: ['mcp-servers'], queryFn: async () => unwrap(await agents.mcpServers()), enabled: open })
-  const skills = useQuery({ queryKey: ['skills'], queryFn: async () => unwrap(await agents.skills()), enabled: open })
-  const haveServer = new Set((servers.data ?? []).map((s) => s.name))
-  const haveSkill = new Set((skills.data ?? []).map((s) => s.name))
-  const add = useAction(async (name: string) => {
-    const k = SKILL_PRESETS.find((x) => x.name === name)!
-    return unwrap(await agents.saveSkill(null, { name: k.name, description: k.description, body: k.body }))
-  }, (k) => t('skillAdded', { name: k.name }))
+  const { haveServer, haveSkill, add } = useLibrary(open)
   const mcp = MCP_PRESETS.filter((m) => matchesSearch(query, m.name, t(`mcp.${m.id}`)))
   const found = SKILL_PRESETS.filter((k) => matchesSearch(query, k.name, k.description))
   return (

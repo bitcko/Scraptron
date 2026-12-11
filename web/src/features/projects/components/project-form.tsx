@@ -1,19 +1,16 @@
 import { useEffect, useState } from 'react'
 import { FolderOpen } from 'lucide-react'
-import { useQuery } from '@tanstack/react-query'
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
-import { unwrap } from '@/domain/result'
 import { PROJECT_STATUSES, WORKSPACE_KINDS, type Project, type ProjectInput } from '@/domain/models'
 import { checkBranch, checkFolder, checkName, checkRepo, isLocalRepo, templateOf, TEMPLATES, usableWorkers, type TemplateId } from '@/domain/services'
-import { toast } from 'sonner'
 import { Button, Input, Textarea } from '@/ui/atoms'
 import { Combobox, Field, Select } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { RepoStatus } from './repo-status'
 import { useRepoCheck } from '../use-repo-check'
 import { FolderPicker } from './folder-picker'
+import { useProjectForm } from './use-project-form'
 import { agentOption } from '@/features/shared/options'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { Link } from 'react-router-dom'
@@ -45,7 +42,6 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
     worktrees_in_folder: project?.worktrees_in_folder ?? false,
     template: project?.template ?? 'software',
   }
-  const { workers, agents, projects: projectRepo } = useRepositories()
   // A new project starts from a template: its kind of workspace, column limits and suggested agents.
   const [picked, setPicked] = useState<string[]>(() => templateOf('software')!.agents.map((a) => a.name))
   const pickTemplate = (id: TemplateId) => {
@@ -55,8 +51,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
     setValue('wip_running', tpl.wip.running?.toString() ?? '')
     setPicked(tpl.agents.map((a) => a.name))
   }
-  const ws = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workers.list()), enabled: open })
-  const as = useQuery({ queryKey: ['agents'], queryFn: async () => unwrap(await agents.list()), enabled: open })
+  const { workers: workerList, workersLoaded, agents: agentList, addAgents } = useProjectForm(open)
   const { register, control, handleSubmit, reset, getValues, setValue, formState: { errors } } = useForm<Values>({ defaultValues: defaults })
   const [browsing, setBrowsing] = useState(false)
   const repoCheck = useRepoCheck()
@@ -66,7 +61,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
   // Worktrees in the folder only make sense for a repository that is a folder on a machine.
   const localRepo = git && !!repo?.trim() && isLocalRepo(repo)
   // Only machines you may run agents on (yours, or shared with you to run); the one it has now stays listed.
-  const runnable = (ws.data ?? []).filter((w) => usableWorkers([w], project?.id ?? null).length > 0 || w.id === project?.preferred_worker_id)
+  const runnable = (workerList ?? []).filter((w) => usableWorkers([w], project?.id ?? null).length > 0 || w.id === project?.preferred_worker_id)
   const checkNow = (again = false) => {
     const v = getValues()
     if (!v.repo_url.trim() || checkRepo(v.repo_url.trim())) return Promise.resolve(null)
@@ -113,22 +108,9 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
       else delete wip_limits[k]
     }
     const r = await onSubmit({ ...rest, template: project ? undefined : v.template, wip_limits, name: v.name.trim(), repo_url: v.repo_url.trim(), default_branch: v.default_branch.trim(), folder: v.workspace_kind === 'folder' ? v.folder.trim() : '', worktrees_in_folder: v.workspace_kind === 'git' && isLocalRepo(v.repo_url) && v.worktrees_in_folder, preferred_worker_id: v.preferred_worker_id || null, reviewer_id: v.reviewer_id || null })
-    if (r !== undefined && !project) await addAgents(r as Project, v.template)
+    if (r !== undefined && !project) await addAgents(r as Project, v.template, picked)
     if (r !== undefined) onOpenChange(false)
   })
-  /** The template's agents you kept: found by name or made, then put on the new project. */
-  const addAgents = async (p: Project, id: string) => {
-    const want = (templateOf(id)?.agents ?? []).filter((a) => picked.includes(a.name))
-    if (!want.length || !p?.id) return
-    const have = await agents.list()
-    let n = 0
-    for (const a of want) {
-      const found = have.ok ? have.value.find((x) => x.name === a.name) : undefined
-      const made = found ? { ok: true as const, value: found } : await agents.create({ name: a.name, display_name: a.display_name, role: a.role, description: a.description, instructions: a.instructions, permission_mode: a.permission_mode, git_access: a.git_access })
-      if (made.ok && (await projectRepo.setAgent(p.id, made.value.id, true)).ok) n++
-    }
-    if (n) toast.success(t('Templates.agentsAdded', { n }))
-  }
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={project ? t('Projects.editTitle') : t('Projects.new')} closeLabel={t('Common.close')}>
@@ -180,7 +162,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
         )}
         {browsing && kind !== 'scratch' && (
           <FolderPicker
-            workers={ws.data ?? []}
+            workers={workerList ?? []}
             workerId={worker || undefined}
             start={(git ? repo : folder)?.trim() || undefined}
             git={git}
@@ -222,7 +204,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
             ]} />
           )} />
         </Field>
-        {!git && ws.isSuccess && runnable.length === 0 && (
+        {!git && workersLoaded && runnable.length === 0 && (
           <p role="status" className="-mt-2 text-[12px] text-muted">
             {t('Projects.noMachine')} <Link to={routes.workers} className="font-medium text-accent hover:underline">{t('Projects.connectMachine')}</Link>
           </p>
@@ -261,9 +243,9 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
         )}
         <Field label={t('Projects.reviewer')} hint={t('Projects.reviewerHint')}>
           <Controller control={control} name="reviewer_id" render={({ field }) => (
-            <Combobox {...field} searchable={(as.data?.length ?? 0) > 5} options={[
+            <Combobox {...field} searchable={(agentList?.length ?? 0) > 5} options={[
               { value: '', label: t('Projects.noReviewer') },
-              ...(as.data ?? []).map((a) => agentOption(a)),
+              ...(agentList ?? []).map((a) => agentOption(a)),
             ]} />
           )} />
         </Field>

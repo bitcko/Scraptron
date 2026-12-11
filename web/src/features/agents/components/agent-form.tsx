@@ -1,15 +1,13 @@
 import { useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
-import { unwrap } from '@/domain/result'
 import { LOCAL_SERVERS, PERMISSION_MODES, PROVIDERS, TOOL_INFO, type Agent, type AgentInput, type LocalServer, type PermissionMode, type Provider, type Team } from '@/domain/models'
 import { checkAgentName, checkColor, checkLocalModel, checkModel, initials, localModels, suggestName, toolModels } from '@/domain/services'
 import { ModelSelect } from '@/features/shared/model-select'
 import { Button, Input, Textarea, Switch } from '@/ui/atoms'
 import { AvatarPicker, CheckList, Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { useAgentFormWorkers } from './use-agent-form'
 
 interface Values {
   name: string
@@ -57,8 +55,7 @@ export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, bu
     local: agent?.local ?? '',
     team_ids: agent?.team_ids ?? [],
   }
-  const { workers } = useRepositories()
-  const ws = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workers.list()), enabled: open })
+  const workerList = useAgentFormWorkers(open)
   const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<Values>({ defaultValues: defaults })
   useEffect(() => {
     if (open) reset(defaults)
@@ -79,8 +76,8 @@ export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, bu
     if (open) was.current = { provider: defaults.provider, local: defaults.local }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, agent?.id])
-  const found = v.local ? localModels(ws.data ?? [], v.local) : []
-  const offered = v.local ? found.map((m) => m.name) : toolModels(ws.data ?? [], v.provider)
+  const found = v.local ? localModels(workerList ?? [], v.local) : []
+  const offered = v.local ? found.map((m) => m.name) : toolModels(workerList ?? [], v.provider)
   const rule = (check: (s: string) => string | null) => (s: string) => {
     const k = check(s)
     return k ? t(`Errors.${k}`) : true

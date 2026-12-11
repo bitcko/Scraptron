@@ -1,19 +1,16 @@
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Download, KeyRound, ShieldCheck, ShieldOff, Smartphone } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import type { TwoFactorSetup } from '@/domain/models'
-import { unwrap } from '@/domain/result'
 import { useMe } from '@/features/auth/use-auth'
-import { useAction } from '@/features/shared/use-action'
 import { Badge, Button, CodeInput, PasswordInput } from '@/ui/atoms'
 import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { AccessTokensCard } from './access-tokens-card'
 import { useAccountViewModel } from './use-people'
 import { PageGuide } from '@/features/shared/page-guide'
+import { useTwoFactorActions, useTwoFactorStatus } from './use-two-factor'
 
 /** Your password, two-factor sign-in, and the access tokens your own agent apps use. */
 export function SecurityScreen() {
@@ -62,13 +59,10 @@ function PasswordCard() {
 
 function TwoFactorCard() {
   const t = useTranslations()
-  const { auth } = useRepositories()
-  const qc = useQueryClient()
   const me = useMe()
-  const status = useQuery({ queryKey: ['auth', '2fa'], queryFn: async () => unwrap(await auth.twoFactor()) })
+  const { status, refresh } = useTwoFactorStatus()
   const [dialog, setDialog] = useState<'on' | 'off' | 'codes' | null>(null)
   const [codes, setCodes] = useState<string[] | null>(null)
-  const refresh = () => qc.invalidateQueries({ queryKey: ['auth'] })
   const on = status.data?.enabled ?? me?.two_factor ?? false
   return (
     <Card>
@@ -105,11 +99,9 @@ function TwoFactorCard() {
 /** Password, then scan the QR code, then a code from the app turns it on. */
 function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes: string[]) => void }) {
   const t = useTranslations()
-  const { auth } = useRepositories()
   const [setup, setSetup] = useState<TwoFactorSetup | null>(null)
   const { register, control, handleSubmit, formState: { errors } } = useForm<{ password: string; code: string }>({ defaultValues: { password: '', code: '' } })
-  const start = useAction(async (pw: string) => unwrap(await auth.startTwoFactor(pw)))
-  const enable = useAction(async (c: string) => unwrap(await auth.enableTwoFactor(c)), () => t('Security.turnedOn'))
+  const { start, enable } = useTwoFactorActions()
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t('Security.turnOnTitle')} closeLabel={t('Common.close')}>
       {!setup ? (
@@ -165,9 +157,8 @@ function EnableDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes
 
 function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const t = useTranslations()
-  const { auth } = useRepositories()
   const { register, handleSubmit, formState: { errors } } = useForm<{ password: string; code: string }>({ defaultValues: { password: '', code: '' } })
-  const off = useAction(async (password: string, code: string) => unwrap(await auth.disableTwoFactor(password, code.trim())), () => t('Security.turnedOff'))
+  const off = useTwoFactorActions().disable
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t('Security.turnOffTitle')} description={t('Security.turnOffBody')} closeLabel={t('Common.close')}>
       <form
@@ -194,9 +185,8 @@ function DisableDialog({ onClose, onDone }: { onClose: () => void; onDone: () =>
 
 function NewCodesDialog({ onClose, onDone }: { onClose: () => void; onDone: (codes: string[]) => void }) {
   const t = useTranslations()
-  const { auth } = useRepositories()
   const { register, handleSubmit, formState: { errors } } = useForm<{ password: string }>({ defaultValues: { password: '' } })
-  const make = useAction(async (password: string) => unwrap(await auth.newRecoveryCodes(password)))
+  const make = useTwoFactorActions().newCodes
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()} title={t('Security.newCodes')} description={t('Security.newCodesBody')} closeLabel={t('Common.close')}>
       <form

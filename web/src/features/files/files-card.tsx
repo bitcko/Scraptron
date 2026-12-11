@@ -1,14 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
 import { ChevronRight, Download, ExternalLink, File, Folder, FolderOpen } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import type { Project, ProjectFiles } from '@/domain/models'
-import { unwrap } from '@/domain/result'
 import { Button } from '@/ui/atoms'
 import { errorMessage } from '@/ui/error-message'
 import { Markdown } from '@/ui/markdown'
 import { Card, CardHeader, LoadingSkeleton } from '@/ui/molecules'
+import { useProjectFiles } from './use-project-files'
 
 type FileContent = NonNullable<ProjectFiles['file']>
 
@@ -33,12 +31,10 @@ function blobOf(f: FileContent): Blob {
 export function FilesCard({ project }: { project: Project }) {
   const t = useTranslations('Files')
   const tr = useTranslations()
-  const { projects } = useRepositories()
   const [open, setOpen] = useState(false)
   const [path, setPath] = useState('')
   const [file, setFile] = useState<string | null>(null)
-  const list = useQuery({ queryKey: ['files', project.id, path], queryFn: async () => unwrap(await projects.files(project.id, path, false)), enabled: open, retry: false })
-  const read = useQuery({ queryKey: ['file', project.id, file], queryFn: async () => unwrap(await projects.files(project.id, file!, true)), enabled: open && !!file, retry: false })
+  const { list, read } = useProjectFiles(project.id, path, file, open)
   const crumbs = path ? path.split('/') : []
   const go = (p: string) => {
     setPath(p)

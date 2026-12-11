@@ -1,18 +1,16 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
-import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronRight, Cpu, FolderKanban, ListTodo, Plus, Search, Server, Sparkles, UserRound } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import { PRIORITIES, PROVIDERS, type Agent, type Provider, type Priority, type Project, type Task } from '@/domain/models'
-import { unwrap } from '@/domain/result'
 import { displayName, isOwnWorker, matchesSearch, usableWorkers, workerTools } from '@/domain/services'
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
-import { useAction, useCatalog } from '@/features/shared/use-action'
+import { useCatalog } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
 import { Badge, Button, Input, Textarea } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { useAssignWizard } from './use-assign-wizard'
 
 type Tool = Provider
 const STEPS = ['project', 'worker', 'tool', 'agent', 'task'] as const
@@ -29,9 +27,7 @@ const AUTO = 'auto'
 export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedAgent, task: fixedTask }: { onClose: () => void; projectId?: string; agentId?: string; task?: Task }) {
   const t = useTranslations('Assign')
   const tc = useTranslations()
-  const { workers: workersRepo, tasks: tasksRepo } = useRepositories()
   const catalog = useCatalog()
-  const workersQ = useQuery({ queryKey: ['workers'], queryFn: async () => unwrap(await workersRepo.list()) })
   const presetAgent = catalog.agents.find((a) => a.id === fixedAgent)
 
   const [projectId, setProject] = useState<string | null>(fixedTask?.project_id ?? fixedProject ?? null)
@@ -44,10 +40,11 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
   type Details = { title: string; description: string; priority: Priority; startNow: boolean }
   const { register, control, handleSubmit, clearErrors, formState: { errors } } = useForm<Details>({ defaultValues: { title: '', description: '', priority: 'normal', startNow: true } })
   const startNow = useWatch({ control, name: 'startNow' })
+  const { workers: allWorkers, openTasks, save } = useAssignWizard(projectId, startNow)
 
   const projects = catalog.projects.filter((p) => (p.my_role ?? 'manager') !== 'viewer' && p.status !== 'archived')
   const project = catalog.projects.find((p) => p.id === projectId) ?? null
-  const workers = usableWorkers(workersQ.data ?? [], projectId)
+  const workers = usableWorkers(allWorkers ?? [], projectId)
   const worker = workers.find((w) => w.id === workerId) ?? null
   const toolsHere: Tool[] = worker ? workerTools(worker) : PROVIDERS.filter((tl) => workers.some((w) => w.online && workerTools(w).includes(tl)))
   const agents = useMemo(() => {
@@ -56,11 +53,6 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
     return [...list].sort((a, b) => Number(b.project_ids.includes(projectId ?? '')) - Number(a.project_ids.includes(projectId ?? '')) || a.name.localeCompare(b.name))
   }, [catalog.agents, tool, projectId])
   const agent = catalog.agents.find((a) => a.id === agentId) ?? null
-  const openTasks = useQuery({
-    queryKey: ['tasks', { project_id: projectId }],
-    queryFn: async () => unwrap(await tasksRepo.list({ project_id: projectId! })),
-    enabled: !!projectId,
-  })
   // Open tasks of the project that aren't running: unassigned first, then this agent's, then others' (reassign).
   const pickable = (openTasks.data ?? [])
     .filter((x) => ['proposed', 'approved', 'queued', 'failed', 'review'].includes(x.status))
@@ -68,19 +60,6 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
     .sort((a, b) => rankOf(a, agentId) - rankOf(b, agentId))
   const chosen = (openTasks.data ?? []).find((x) => x.id === existing) ?? (fixedTask?.id === existing ? fixedTask : undefined)
 
-  const save = useAction(
-    async ({ title, description, priority, startNow }: Details) => {
-      let task: Task
-      if (existing === 'new') {
-        task = unwrap(await tasksRepo.create({ project_id: projectId!, title: title.trim(), description: description.trim(), priority, assignee_id: agentId, worker_id: workerId === AUTO ? null : workerId, status: 'approved' }))
-      } else {
-        task = unwrap(await tasksRepo.update(existing, { assignee_id: agentId, worker_id: workerId === AUTO ? null : workerId }))
-      }
-      if (startNow) task = unwrap(await tasksRepo.start(task.id))
-      return task
-    },
-    (r) => (startNow ? t('started', { title: r.title }) : t('assigned', { title: r.title })),
-  )
 
   const done: Record<Step, boolean> = { project: !!project, worker: true, tool: !!tool, agent: !!agent, task: false }
   const go = (s: Step) => {
@@ -89,7 +68,7 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
   }
   const next = (from: Step) => go(STEPS[STEPS.indexOf(from) + 1]!)
   const submit = handleSubmit(async (v) => {
-    if ((await save.execute(v)) !== undefined) onClose()
+    if ((await save.execute({ ...v, existing, projectId: projectId!, agentId, workerId: workerId === AUTO ? null : workerId })) !== undefined) onClose()
   })
 
   const crumb: Record<Step, ReactNode> = {

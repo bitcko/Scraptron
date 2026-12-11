@@ -1,18 +1,15 @@
 import { useState } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { canEditTeam, checkEmail } from '@/domain/services'
-import { useQuery } from '@tanstack/react-query'
 import { LogOut, Trash2, UserPlus } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import { PROJECT_ROLES, type Agent, type ProjectRole, type Team } from '@/domain/models'
-import { unwrap } from '@/domain/result'
 import { useMe } from '@/features/auth/use-auth'
 import { AgentAvatar } from '@/features/shared/status'
-import { useAction } from '@/features/shared/use-action'
 import { Badge, Button, Input } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { useTeamRoles } from './use-team-roles'
 
 /**
  * Who works in a team and in what role. People's role applies on every project the team works on
@@ -20,14 +17,9 @@ import { Dialog, DialogFooter } from '@/ui/organisms'
  */
 export function TeamRolesDialog({ team, agents, onClose }: { team: Team; agents: readonly Agent[]; onClose: () => void }) {
   const t = useTranslations()
-  const { people, teams } = useRepositories()
   const me = useMe()
   const editable = canEditTeam(team, me)
-  const list = useQuery({ queryKey: ['team-people', team.id], queryFn: async () => unwrap(await people.teamPeople(team.id)) })
-  const add = useAction(async (email: string, role: ProjectRole) => unwrap(await people.addTeamPerson(team.id, email, role)), () => t('TeamRoles.added'))
-  const setRole = useAction(async (uid: string, role: ProjectRole) => unwrap(await people.setTeamPersonRole(team.id, uid, role)), () => t('TeamRoles.saved'))
-  const remove = useAction(async (uid: string) => unwrap(await people.removeTeamPerson(team.id, uid)), () => t('TeamRoles.removed'))
-  const agentRole = useAction(async (aid: string, role: string) => unwrap(await teams.setMemberRole(team.id, aid, role)), () => t('TeamRoles.saved'))
+  const { list, add, setRole, remove, agentRole } = useTeamRoles(team.id)
   const { register, control, handleSubmit, reset, formState: { errors } } = useForm<{ email: string; role: ProjectRole }>({ defaultValues: { email: '', role: 'editor' } })
   const role = useWatch({ control, name: 'role' })
   const members = agents.filter((a) => team.member_ids.includes(a.id))

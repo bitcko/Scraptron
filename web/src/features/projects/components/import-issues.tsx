@@ -1,17 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ArrowRight } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import type { Issue, IssueFilter, Project } from '@/domain/models'
-import { unwrap } from '@/domain/result'
 import { StoryProposal } from '@/features/product-owner/product-owner-card'
 import { useProductOwner } from '@/features/product-owner/use-product-owner'
-import { useAction } from '@/features/shared/use-action'
 import { Badge, Button, Input, Spinner } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { errorMessage } from '@/ui/error-message'
+import { useImportIssues } from './use-import-issues'
 
 type Step = 'pick' | 'how' | 'review' | 'refining'
 
@@ -24,16 +21,14 @@ export function ImportIssuesDialog({ project, open, onClose }: { project: Projec
   const t = useTranslations('Import')
   const tc = useTranslations('Common')
   const tr = useTranslations()
-  const { projects } = useRepositories()
   const [step, setStep] = useState<Step>('pick')
   const [filter, setFilter] = useState<IssueFilter>({ state: 'open' })
   const [asked, setAsked] = useState<IssueFilter | null>(null)
   const [picked, setPicked] = useState<number[]>([])
   const [mode, setMode] = useState<'as_is' | 'refine'>('as_is')
-  const list = useQuery({ queryKey: ['issues', project.id, asked], queryFn: async () => unwrap(await projects.issues(project.id, asked!)), enabled: open && !!asked, retry: false })
+  const { list, run } = useImportIssues(project.id, asked, open)
   const issues = list.data?.issues ?? []
   const chosen = issues.filter((x) => picked.includes(x.number))
-  const run = useAction(async (m: 'as_is' | 'refine') => unwrap(await projects.importIssues(project.id, { repo: list.data!.repo, mode: m, issues: chosen })), (r) => r.message)
   const po = useProductOwner(project.id)
   // The Product Owner's proposal from these issues, once it arrives.
   const refs = chosen.map((x) => `${list.data?.repo}#${x.number}`)
@@ -113,7 +108,7 @@ export function ImportIssuesDialog({ project, open, onClose }: { project: Projec
             {mode === 'as_is' ? (
               <Button variant="primary" onClick={() => setStep('review')}>{t('review')} <ArrowRight size={14} /></Button>
             ) : (
-              <Button variant="primary" loading={run.isRunning} onClick={async () => { if ((await run.execute('refine')) !== undefined) setStep('refining') }}>{t('askPo')}</Button>
+              <Button variant="primary" loading={run.isRunning} onClick={async () => { if ((await run.execute('refine', chosen)) !== undefined) setStep('refining') }}>{t('askPo')}</Button>
             )}
           </DialogFooter>
         </div>
@@ -131,7 +126,7 @@ export function ImportIssuesDialog({ project, open, onClose }: { project: Projec
           </ul>
           <DialogFooter>
             <Button onClick={() => setStep('how')}><ArrowLeft size={14} /> {t('back')}</Button>
-            <Button variant="primary" loading={run.isRunning} onClick={async () => { if ((await run.execute('as_is')) !== undefined) close() }}>{t('add', { n: chosen.length })}</Button>
+            <Button variant="primary" loading={run.isRunning} onClick={async () => { if ((await run.execute('as_is', chosen)) !== undefined) close() }}>{t('add', { n: chosen.length })}</Button>
           </DialogFooter>
         </div>
       )}

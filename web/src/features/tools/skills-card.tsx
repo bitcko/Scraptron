@@ -1,15 +1,12 @@
-import { useQuery } from '@tanstack/react-query'
 import { BookOpen, FileUp, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import type { McpUses, Skill } from '@/domain/models'
-import { unwrap } from '@/domain/result'
-import { useAction } from '@/features/shared/use-action'
 import { Badge, Button, Input, Textarea } from '@/ui/atoms'
 import { Card, CardHeader, Empty, Field } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { useSaveSkill, useSkills } from './use-tools'
 import { UsesPicker } from './uses-picker'
 
 /**
@@ -19,14 +16,10 @@ import { UsesPicker } from './uses-picker'
 export function SkillsCard() {
   const t = useTranslations('Skills')
   const tc = useTranslations('Common')
-  const { agents } = useRepositories()
-  const q = useQuery({ queryKey: ['skills'], queryFn: async () => unwrap(await agents.skills()) })
+  const { skills, remove, bring } = useSkills()
   const [editing, setEditing] = useState<Skill | 'new' | null>(null)
   const confirm = useConfirm()
-  const remove = useAction(async (id: string) => unwrap(await agents.deleteSkill(id)), () => t('deleted'))
   const file = useRef<HTMLInputElement>(null)
-  const bring = useAction(async (text: string) => unwrap(await agents.saveSkill(null, { skill_md: text })), (k) => t('broughtIn', { name: k.name }))
-  const skills = q.data ?? []
   return (
     <Card>
       <CardHeader
@@ -70,7 +63,6 @@ export function SkillsCard() {
 function SkillDialog({ skill, onClose }: { skill: Skill | 'new' | null; onClose: () => void }) {
   const t = useTranslations('Skills')
   const tc = useTranslations('Common')
-  const { agents } = useRepositories()
   const old = skill && skill !== 'new' ? skill : null
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -87,14 +79,11 @@ function SkillDialog({ skill, onClose }: { skill: Skill | 'new' | null; onClose:
       setUses({ agent_ids: old?.agent_ids ?? [], team_ids: old?.team_ids ?? [], project_ids: old?.project_ids ?? [] })
     }
   }
-  const save = useAction(async () => {
-    const saved = unwrap(await agents.saveSkill(old?.id ?? null, { name: name.trim(), description: description.trim(), body }))
-    return unwrap(await agents.setSkillUses(saved.id, uses))
-  }, () => t('saved'))
+  const save = useSaveSkill()
   const files = Object.keys(old?.files ?? {})
   return (
     <Dialog open={!!skill} onOpenChange={(o) => !o && onClose()} title={old ? t('editTitle', { name: old.name }) : t('newTitle')} closeLabel={tc('close')} wide>
-      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await save.execute()) !== undefined) onClose() }}>
+      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await save.execute(old?.id ?? null, { name: name.trim(), description: description.trim(), body }, uses)) !== undefined) onClose() }}>
         <Field label={t('name')} hint={t('nameHint')}><Input value={name} placeholder="release-steps" onChange={(e) => setName(e.target.value)} /></Field>
         <Field label={t('description')} hint={t('descriptionHint')}><Input value={description} placeholder={t('descriptionPlaceholder')} onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label={t('body')} hint={t('bodyHint')}><Textarea rows={10} className="font-mono text-[12.5px]" value={body} onChange={(e) => setBody(e.target.value)} /></Field>

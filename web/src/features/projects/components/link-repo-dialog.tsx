@@ -1,12 +1,10 @@
 import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
 import type { Project, RepoCheck } from '@/domain/models'
-import { unwrap } from '@/domain/result'
-import { useAction } from '@/features/shared/use-action'
 import { Button, Input, Switch } from '@/ui/atoms'
 import { Combobox, Field } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { useLinkRepo } from './use-link-repo'
 
 const NAME = /^[A-Za-z0-9_.][A-Za-z0-9_.-]{0,99}$/
 
@@ -22,7 +20,6 @@ function nameFrom(folder: string) {
  */
 export function LinkRepoDialog({ project, check, onClose, onLinked }: { project: Project; check: RepoCheck; onClose: () => void; onLinked: () => void }) {
   const t = useTranslations()
-  const { projects } = useRepositories()
   const owners = [check.info.gh_user, ...check.info.gh_orgs].filter(Boolean)
   type Values = { owner: string; name: string; private: boolean }
   const { register, control, handleSubmit, formState: { errors } } = useForm<Values>({
@@ -30,10 +27,7 @@ export function LinkRepoDialog({ project, check, onClose, onLinked }: { project:
     defaultValues: { owner: owners[0] ?? '', name: nameFrom(project.repo_url), private: true },
   })
   const [owner, name, priv] = useWatch({ control, name: ['owner', 'name', 'private'] })
-  const link = useAction(
-    async (v: Values) => unwrap(await projects.linkRepo(project.id, { worker_id: check.worker_id, owner: v.owner, name: v.name.trim(), private: v.private })),
-    (r) => t('Link.done', { repo: r.github }),
-  )
+  const link = useLinkRepo(project.id, check.worker_id)
   const submit = handleSubmit(async (v) => {
     if ((await link.execute(v)) !== undefined) {
       onLinked()

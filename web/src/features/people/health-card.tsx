@@ -1,20 +1,14 @@
-import { useQuery } from '@tanstack/react-query'
 import { Activity, Check, X } from 'lucide-react'
 import { useTranslations } from 'use-intl'
-import { useRepositories } from '@/composition/repositories'
-import { unwrap } from '@/domain/result'
-import { useAction } from '@/features/shared/use-action'
 import { timeAgo } from '@/ui/format'
 import { Badge, Button } from '@/ui/atoms'
 import { Card, CardHeader } from '@/ui/molecules'
+import { useHealth } from './use-health'
 
 /** Admins: is the server well? The database, its workers, and what failed lately (method, path, message). */
 export function HealthCard() {
   const t = useTranslations('Health')
-  const { people } = useRepositories()
-  const q = useQuery({ queryKey: ['health'], queryFn: async () => unwrap(await people.health()), refetchInterval: 30_000 })
-  const clear = useAction(async () => unwrap(await people.clearErrors()), () => t('cleared'))
-  const h = q.data
+  const { health: h, clear } = useHealth()
   const online = h?.workers.filter((w) => w.online).length ?? 0
   return (
     <Card className="mb-4">

@@ -1,6 +1,5 @@
-// Video 1, the hero (about 45 s): a goal → the CEO Manager's plan → approve → the agents work in
-// the office → the reviewer agent's verdict → accept and merge. Real agents; the waits are cut.
-// Also takes the `manager-plan` screenshot.
+// The manager flow: a goal → the CEO Manager's plan → approve → the agents work in the office → the
+// reviewer agent's verdict → accept and merge. Real agents. Takes the `manager-plan` screenshot.
 const GOAL = 'Add a currency picker ($, €, £) next to the bill field, and show the totals in that currency. Keep it to one small task for Fay.'
 
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {

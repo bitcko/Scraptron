@@ -2,8 +2,6 @@
 
 Scraptron runs a company of AI coding agents on machines you own. You are the CEO: you create projects, group agents into teams, give them work, chat with any of them, and approve what they plan and build before it merges.
 
-::video hero | Scraptron in under a minute: a goal becomes a plan, the agents build it, and you merge it
-
 ## The pieces
 
 | Piece | What it is |

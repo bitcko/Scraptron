@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { type Block, type Inline } from '@/lib/docs/markdown'
-import { mediaExists, shotFile, videoCaptions, videoFile, videoPoster, webpSize } from '@/lib/docs/load'
+import { mediaExists, shotFile, webpSize } from '@/lib/docs/load'
 import { CopyCode } from '../copy-code'
 
 /** A docs page's blocks as React nodes. Nothing from a page is ever put in as HTML. */
@@ -40,8 +40,6 @@ function DocBlock({ b }: { b: Block }) {
       )
     case 'shot':
       return <Shot name={b.name} alt={b.alt} />
-    case 'video':
-      return <Video name={b.name} title={b.title} />
   }
 }
 
@@ -62,36 +60,6 @@ function Shot({ name, alt }: { name: string; alt: string }) {
         <img src={src} alt={alt} loading="lazy" decoding="async" {...webpSize(src)} />
       </a>
       <figcaption>{alt}</figcaption>
-    </figure>
-  )
-}
-
-/**
- * A demo video with controls (never autoplay), or a placeholder until it is recorded. Its captions are
- * burned into the picture; the caption track is there for those who want them as text, so it starts off.
- */
-function Video({ name, title }: { name: string; title: string }) {
-  const src = videoFile(name)
-  if (!mediaExists(src)) {
-    return (
-      <figure className="doc-media doc-media-missing" data-video={name}>
-        <div className="doc-media-frame" role="img" aria-label={`Video coming: ${title}`}><span>Video coming</span></div>
-        <figcaption>{title}</figcaption>
-      </figure>
-    )
-  }
-  const captions = videoCaptions(name)
-  const poster = videoPoster(name)
-  const size = webpSize(poster)
-  return (
-    <figure className="doc-media">
-      <div className="doc-media-frame">
-        <video controls preload="none" playsInline poster={mediaExists(poster) ? poster : undefined} aria-label={title} {...size}>
-          <source src={src} type="video/mp4" />
-          {mediaExists(captions) && <track kind="captions" src={captions} srcLang="en" label="English" />}
-        </video>
-      </div>
-      <figcaption>{title}</figcaption>
     </figure>
   )
 }

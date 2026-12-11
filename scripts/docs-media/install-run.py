@@ -5,7 +5,7 @@
 Needs the binary in /tmp/scraptron-test/rel (README step 1) and an empty `scraptron_install` database on the
 dev Postgres (its address comes from .env, so the password never goes on a command line). The server keeps
 running in the background; its pid is in /tmp/scraptron-test/install/pid and its log in server.log. Each line
-of the first 8 seconds goes to out.jsonl as {"t": seconds, "line": …}, which `record.mjs … install` replays.
+of the first 8 seconds goes to out.jsonl as {"t": seconds, "line": …}, which `flows.mjs … install` replays.
 """
 import json
 import os

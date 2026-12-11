@@ -8,6 +8,7 @@ Make a project from a repository, add an agent, and have it change something you
 
 - **A git repository:** a folder on this machine (`~/code/shop`) or a URL (`git@github.com:you/shop.git`). **Check** makes sure the machine can reach it.
 - **A folder without git:** designs, documents, anything. Agents work in the folder itself, one at a time, and every turn can be undone.
+- **A new folder:** no files yet. Scraptron makes an empty folder for the project, worked the same way.
 
 **Start from** a template (Software, Design, Writing, Research, Marketing) to get agents with instructions for that kind of work, or start blank.
 
@@ -15,15 +16,15 @@ Make a project from a repository, add an agent, and have it change something you
 
 ## 2. An agent
 
-**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do without asking; the default asks before every change.
+**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands.
 
-Put it on the project (**Projects → the project → Who works on this project**), or in a team that is.
+Put it on the project (**Projects → the project → Agents → Manage**), or in a team that is.
 
 ## 3. A chat
 
 Open the agent and write what you want, for example: "Add a README section that explains how to run the tests."
 
-- The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched. It may still read your checkout for context, but not its `.env` or key files.
+- The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched. It may still read your checkout for context; a Claude Code agent can't read its `.env` or key files.
 - For a project whose repository is a folder on your machine, **Worktrees in the project folder** (Projects → Edit) puts each chat's worktree in that folder's `.claude/worktrees/`, on a branch of its own repository, so you see the agent's branch and files right there. Agents can't change that repository's git settings or hooks: on a Mac they are blocked, and on Mac, Linux and Windows whatever a turn changed there is put back when it ends.
 - Its steps and to-do list show as it works. When it needs a decision it asks with a question card: pick one option, tick several, or write your own answer. **Copy answer** under each reply copies it. Messages you send while it works wait and go together when its turn ends.
 - **Changes** shows the diff of its branch.
@@ -35,7 +36,7 @@ Open the agent and write what you want, for example: "Add a README section that 
 
 ## 4. Merge
 
-When you are happy, **Merge** puts the branch into the project's main branch, or **Pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit gets a **Commit changes** button first.
+When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit gets a **Commit changes** button first.
 
 ## 5. Tasks instead of chats
 

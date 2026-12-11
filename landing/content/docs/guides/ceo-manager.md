@@ -35,11 +35,11 @@ The chat is on the left and the plans are on the right, in their own column that
 - **Search plans** finds a plan by its summary, what you asked, the project, who asked, or any task's title, brief or agent. It searches the changes the manager asked for too.
 - **Waiting for you**, **Earlier plans** and **Earlier changes** fold away with a click on their name.
 - Each plan opens and closes on its title. The first waiting plan is open; the others say how many tasks are picked. An earlier plan shows how many of its tasks are done. A search opens the plans it finds.
-- Earlier plans come 8 at a time: **Show more** for the next ones.
+- Earlier plans come 8 at a time: **Show 8 more** for the next ones.
 
 ## Approve a plan
 
-A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start**, or **Reject plan**.
+A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start 3 tasks** (the count follows what you ticked), or **Reject plan**.
 
 - Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
 - When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.

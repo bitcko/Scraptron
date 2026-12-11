@@ -1,4 +1,4 @@
-// A small Chrome DevTools Protocol driver for the docs' screenshots and videos: no browser
+// A small Chrome DevTools Protocol driver for the docs' screenshots: no browser
 // automation package, only the headless Chrome the live checks already use.
 //
 //   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new \

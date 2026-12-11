@@ -44,7 +44,6 @@ function blockText(b: Block): string {
     case 'code': return b.body
     case 'table': return [...b.head, ...b.rows.flat()].map(plain).join(' ')
     case 'shot': return b.alt
-    case 'video': return b.title
   }
 }
 
@@ -67,11 +66,8 @@ export function searchIndex(): SearchEntry[] {
   })
 }
 
-/** The files a screenshot or video uses, and whether they exist yet (until then the page shows a placeholder). */
+/** The file a screenshot uses, and whether it exists yet (until then the page shows a placeholder). */
 export const shotFile = (name: string) => `/docs/shots/${name}.webp`
-export const videoFile = (name: string) => `/docs/video/${name}.mp4`
-export const videoCaptions = (name: string) => `/docs/video/${name}.vtt`
-export const videoPoster = (name: string) => `/docs/video/${name}.webp`
 export const mediaExists = (publicPath: string) => existsSync(join(PUBLIC, publicPath))
 
 /**

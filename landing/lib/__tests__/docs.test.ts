@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadDoc, searchIndex, shotFile, videoCaptions, videoFile, videoPoster } from '../docs/load'
+import { loadDoc, searchIndex, shotFile } from '../docs/load'
 import { type Block, inline, parseDoc, plain, safeHref } from '../docs/markdown'
 import { DOC_SECTIONS, DOC_SLUGS, docHref, neighbours } from '../docs/pages'
 import { searchDocs } from '../docs/search'
@@ -32,7 +32,6 @@ make dev
 > **Tip:** use a VPN.
 
 ::shot board | The board
-::video hero | The hero
 
 ## What can go wrong
 `)
@@ -40,7 +39,7 @@ make dev
   it('reads the title, the summary and each kind of block', () => {
     expect(doc.title).toBe('A page')
     expect(doc.summary).toBe('The first paragraph goes on here.')
-    expect(doc.blocks.map((b) => b.k)).toEqual(['p', 'h', 'list', 'list', 'code', 'table', 'note', 'shot', 'video', 'h'])
+    expect(doc.blocks.map((b) => b.k)).toEqual(['p', 'h', 'list', 'list', 'code', 'table', 'note', 'shot', 'h'])
     const list = doc.blocks[2] as Extract<Block, { k: 'list' }>
     expect(list.ordered).toBe(false)
     expect(plain(list.items[1]!)).toBe('two, with a link wrapped')
@@ -97,18 +96,21 @@ describe('docs pages', () => {
   it('names media in a way the files can follow', () => {
     for (const slug of DOC_SLUGS) {
       for (const b of loadDoc(slug)!.blocks) {
-        if (b.k === 'shot' || b.k === 'video') expect(b.name, slug).toMatch(/^[a-z0-9-]+$/)
+        if (b.k === 'shot') expect(b.name, slug).toMatch(/^[a-z0-9-]+$/)
       }
     }
   })
 
-  it('has every screenshot and video a page shows (make docs-shots, make docs-videos)', () => {
+  it('refuses a ::video line, since the docs have no videos any more', () => {
+    expect(() => parseDoc('# A page\n\n::video hero | The hero\n')).toThrow(/no videos any more/)
+  })
+
+  it('has every screenshot a page shows (make docs-shots, make docs-flows)', () => {
     const missing: string[] = []
     const has = (p: string) => existsSync(join(process.cwd(), 'public', p)) || !missing.push(p)
     for (const slug of DOC_SLUGS) {
       for (const b of loadDoc(slug)!.blocks) {
         if (b.k === 'shot') has(shotFile(b.name))
-        if (b.k === 'video') [videoFile(b.name), videoPoster(b.name), videoCaptions(b.name)].forEach(has)
       }
     }
     expect(missing).toEqual([])

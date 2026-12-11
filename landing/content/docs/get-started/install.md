@@ -2,8 +2,6 @@
 
 One line installs Scraptron and starts it: the server, the web app and this machine's worker, with a database of its own.
 
-::video install | Installing Scraptron and running a first agent on a clean Mac
-
 ## Before you start
 
 - **An agent tool, signed in:** [Claude Code](https://docs.anthropic.com/en/docs/claude-code), Codex, Gemini CLI (with an API key) or Antigravity CLI (`agy`, with a Google sign-in). Agents use the tool's own sign-in on each machine.
@@ -53,7 +51,7 @@ Open <http://localhost:5173>. This starts Postgres in Docker on `127.0.0.1:5445`
 
 ## What can go wrong
 
-- **"Claude Code is missing"** on the Workers page: install the tool on that machine and sign in; the worker looks again every minute, no restart needed.
+- **Claude Code "not installed"** on the Workers page: install the tool on that machine and sign in; the worker looks again every minute, no restart needed.
 - **Port 4780 is busy:** set `SCRAPTRON_PORT` before starting.
 - **An agent can't clone:** run `git clone <the repository>` yourself on that machine first, so its sign-in works.
 

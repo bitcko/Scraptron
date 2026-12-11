@@ -202,6 +202,19 @@ pub struct WorkspaceSpec {
     /// on branches of its own repository, instead of in a clone under the workspaces folder.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub worktrees_in_folder: bool,
+    /// A task's chat: the branches of the tasks it waits for, whose work may not be in `branch` yet. A new
+    /// worktree merges them in, so the task builds on that work (`git::build_on`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builds_on: Vec<BuildOn>,
+}
+
+/// An earlier task's work for a new task's worktree: its branch, and its chat's worktree on the same machine,
+/// whose uncommitted changes count too (Codex can't commit from its sandbox).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct BuildOn {
+    pub branch: String,
+    #[serde(default)]
+    pub worktree: String,
 }
 
 impl WorkspaceSpec {

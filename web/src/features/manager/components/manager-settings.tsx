@@ -33,16 +33,16 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
   const ts = useTranslations('Status')
   const tc = useTranslations('Common')
   const te = useTranslations('Errors')
-  const { settings: q, workers: workerList, save } = useAssistantSettings(who, open)
+  const { settings: q, workers: workerList, accounts, save } = useAssistantSettings(who, open)
   const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<Values>({
     mode: 'onTouched',
-    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto' },
+    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto', account: 'default' },
   })
   // Until the saved settings are in the form, a change of tool is theirs arriving, not the person's.
   const loaded = useRef(false)
   useEffect(() => {
     if (q.data && open) {
-      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local, worker: q.data.worker })
+      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local, worker: q.data.worker, account: q.data.account })
       loaded.current = true
     }
     if (!open) loaded.current = false
@@ -59,6 +59,14 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
     setValue('model', '')
     if (v.local && (!tool || !TOOL_INFO[tool].localModels)) setValue('local', '')
   }, [v.tool, v.local, tool, setValue])
+  // Its own account decides its tool and machine: picking one sets them, and they stay as long as it is picked.
+  const usable = accounts.filter((a) => a.status === 'ready' && TOOL_INFO[a.tool].assistants)
+  const account = v.account && v.account !== 'default' ? usable.find((a) => a.id === v.account) ?? null : null
+  useEffect(() => {
+    if (!loaded.current || !account) return
+    if (v.tool !== account.tool) setValue('tool', account.tool)
+    if (v.worker !== account.worker_id) setValue('worker', account.worker_id)
+  }, [account, v.tool, v.worker, setValue])
   const all = workerList ?? []
   // Its tools act as you, so only your own machines; a picked one that is gone still shows until you change it.
   const own = all.filter((w) => w.own ?? w.mine ?? true)
@@ -102,9 +110,18 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
               <Field label={t('name')} className="sm:col-span-2">
                 <Input placeholder={name.charAt(0).toUpperCase() + name.slice(1)} {...register('display_name')} />
               </Field>
+              {who === 'manager' && (
+                <Field label={t('account')} hint={t('accountHint')} className="sm:col-span-2">
+                  <Select {...register('account')}>
+                    <option value="default">{t('accountDefault')}</option>
+                    {usable.map((a) => (<option key={a.id} value={a.id}>{t('accountOption', { label: a.label, tool: ts(a.tool), worker: a.worker_name })}</option>))}
+                    {v.account !== 'default' && !account && <option value={v.account}>{t('accountGone')}</option>}
+                  </Select>
+                </Field>
+              )}
               {who === 'manager' ? (
-                <Field label={t('worker')} hint={t('workerHint')} className="sm:col-span-2">
-                  <Select {...register('worker')}>
+                <Field label={t('worker')} hint={account ? t('accountDecides') : t('workerHint')} className="sm:col-span-2">
+                  <Select disabled={!!account} {...register('worker')}>
                     <option value="auto">{t('workerAuto')}</option>
                     {own.map((w) => (<option key={w.id} value={w.id}>{w.online ? w.name : t('workerOffline', { name: w.name })}</option>))}
                     {picked && <option value={picked}>{t('workerGone')}</option>}
@@ -113,8 +130,8 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
               ) : (
                 <p className="text-[13px] text-muted sm:col-span-2">{t('projectWorker', { who: name })}</p>
               )}
-              <Field label={t('tool')} hint={t('toolHint', { who: name })} className="sm:col-span-2">
-                <Select {...register('tool')}>
+              <Field label={t('tool')} hint={account ? t('accountDecides') : t('toolHint', { who: name })} className="sm:col-span-2">
+                <Select disabled={!!account} {...register('tool')}>
                   {MANAGER_TOOLS.filter((m) => m === 'auto' || TOOL_INFO[m].assistants).map((m) => (<option key={m} value={m}>{m === 'auto' ? t('toolAuto') : ts(m)}</option>))}
                 </Select>
               </Field>

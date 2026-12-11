@@ -27,7 +27,8 @@ export function ProductOwnerCard({ project, canEdit }: { project: Project; canEd
         action={
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setSettings(true)} aria-label={ts('product_owner.title')}><Settings2 size={14} aria-hidden /> {ts('open')}</Button>
-            {canEdit && !open && <Button size="sm" variant="primary" onClick={() => setOpen(true)} disabled={!vm.agent}>{t('describe')}</Button>}
+            {/* Open at once: the chat shows it loading until the Product Owner is there. */}
+            {canEdit && !open && <Button size="sm" variant="primary" onClick={() => setOpen(true)}>{t('describe')}</Button>}
           </div>
         }
       />

@@ -7,7 +7,7 @@ import { AssistantSettingsDialog } from '@/features/manager/components/manager-s
 import { agentOption } from '@/features/shared/options'
 import { Badge, Button, Input, Switch, Textarea } from '@/ui/atoms'
 import { Markdown } from '@/ui/markdown'
-import { Card, CardHeader, Combobox, Field, Select } from '@/ui/molecules'
+import { Card, CardHeader, Combobox, Field, LoadingSkeleton, Select } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useScrum } from './use-scrum'
 
@@ -22,6 +22,7 @@ const donePoints = (s: Sprint) => s.items.filter((x) => x.status === 'done').red
  */
 export function ScrumCard({ project, agents, canEdit, canManage }: { project: Project; agents: readonly Agent[]; canEdit: boolean; canManage: boolean }) {
   const t = useTranslations('Scrum')
+  const tc = useTranslations('Common')
   const vm = useScrum(project.id)
   const confirm = useConfirm()
   const ts = useTranslations('ManagerSettings')
@@ -33,11 +34,15 @@ export function ScrumCard({ project, agents, canEdit, canManage }: { project: Pr
         action={
           <div className="flex items-center gap-2">
             <Button size="sm" variant="ghost" onClick={() => setSettings(true)} aria-label={ts('scrum_master.title')}><Settings2 size={14} aria-hidden /> {ts('open')}</Button>
-            {canEdit && !open && <Button size="sm" variant="primary" disabled={!vm.agent} onClick={() => setOpen(true)}>{t('plan')}</Button>}
+            {canEdit && !open && <Button size="sm" variant="primary" onClick={() => setOpen(true)}>{t('plan')}</Button>}
           </div>
         } />
       <AssistantSettingsDialog who="scrum_master" open={settings} onOpenChange={setSettings} />
-      {open && vm.agent && <ChatPanel agent={vm.agent} projects={[project]} fixedProjectId={project.id} className="h-[26rem] border-b border-line" />}
+      {open && (vm.agent ? (
+        <ChatPanel agent={vm.agent} projects={[project]} fixedProjectId={project.id} className="h-[26rem] border-b border-line" />
+      ) : (
+        <LoadingSkeleton variant="chat" className="h-[26rem] border-b border-line p-4" label={tc('loading')} />
+      ))}
       <div className="flex flex-col gap-4 p-4">
         {vm.active && (
           <section aria-label={t('activeLabel', { name: vm.active.name })} className="rounded-xl border border-line p-3">

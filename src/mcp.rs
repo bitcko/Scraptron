@@ -31,7 +31,7 @@ fn sm_tools() -> Value {
     let mut t = json!([
         {
             "name": "get_board",
-            "description": "This chat's project: its open work (id, title, kind, status, points, agent, what it waits for, in the sprint or not), its active sprint, the team's open work per agent, and how many sessions the machines have room for now. Call it first.",
+            "description": "This chat's project: its open work (id, title, kind, status, points, agent, what it waits for, in the sprint or not, a story's subtasks), its active sprint, the team's open work per agent, and how many sessions the machines have room for now. Call it first.",
             "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
         },
         {

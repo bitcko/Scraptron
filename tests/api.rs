@@ -3186,6 +3186,73 @@ async fn a_chats_branch_is_merged_or_proposed(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn accepting_with_merge_commits_what_was_left_uncommitted(db: PgPool) {
+    use scraptron::protocol::{BranchAction, BranchOutcome, WorkspaceSpec};
+    let w = world(db).await;
+    // A folder project whose task chat left its work uncommitted, as Codex does from its sandbox.
+    let dir = std::env::temp_dir().join(format!("scraptron-api-accept-{}", Uuid::new_v4()));
+    let (folder, root) = (dir.join("app"), dir.join("workspaces"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    sh_git(&folder, &["init", "-q", "-b", "main"]);
+    std::fs::write(folder.join("README.md"), "hi\n").unwrap();
+    sh_git(&folder, &["add", "."]);
+    sh_git(&folder, &["commit", "-q", "-m", "init"]);
+    sqlx::query("UPDATE projects SET repo_url = $2, default_branch = 'main' WHERE id = $1").bind(w.project).bind(folder.to_string_lossy().to_string()).execute(&w.db).await.unwrap();
+    let cody = w.agent(json!({"name": "cody", "display_name": "Cody", "provider": "codex"})).await;
+    let (wid, _) = w.worker("Mac", w.owner, 4).await;
+    let chat = Uuid::new_v4();
+    let ws = WorkspaceSpec { slug: "app-1".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), ..Default::default() };
+    let wt = scraptron::worker::git::create_worktree(&root, &ws, "cody", chat).await.unwrap();
+    std::fs::write(wt.path.join("sqrt.py"), "def sqrt(x): ...\n").unwrap();
+    sqlx::query("INSERT INTO sessions (id, agent_id, project_id, provider, title, status, user_id, worker_id, worktree, branch, base_commit) VALUES ($1, $2, $3, 'codex', 'Add sqrt', 'idle', $4, $5, $6, $7, $8)")
+        .bind(chat).bind(cody).bind(w.project).bind(w.owner).bind(wid).bind(wt.path.to_string_lossy().to_string()).bind(&wt.branch).bind(&wt.base).execute(&w.db).await.unwrap();
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id, session_id) VALUES ($1, 'Add sqrt', 'review', $2, $3) RETURNING id")
+        .bind(w.project).bind(cody).bind(chat).fetch_one(&w.db).await.unwrap();
+    // The worker answers for real.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    w.state.hub.connect(wid, tx);
+    let (hub, wroot) = (w.state.hub.clone(), root.clone());
+    tokio::spawn(async move {
+        while let Some(m) = rx.recv().await {
+            match m {
+                ServerMsg::GetDiff { request_id, worktree, base_commit, .. } => {
+                    let work = scraptron::worker::git::work_state(std::path::Path::new(&worktree), &base_commit).await.ok();
+                    hub.deliver_diff(request_id, scraptron::hub::DiffReply { ok: true, stat: String::new(), patch: String::new(), error: String::new(), work });
+                }
+                ServerMsg::Branch { request_id, worktree, branch, workspace, action, .. } => {
+                    let wt = std::path::Path::new(&worktree);
+                    let outcome = match action {
+                        BranchAction::Merge => match scraptron::worker::git::merge_branch(&wroot, wt, &branch, &workspace).await {
+                            Ok((message, cleaned)) => BranchOutcome { ok: true, message, cleaned, ..Default::default() },
+                            Err(r) => BranchOutcome { conflict: r.conflict, message: r.message, ..Default::default() },
+                        },
+                        BranchAction::Commit { message, name, email } => match scraptron::worker::git::commit_all(&wroot, wt, &branch, &message, &name, &email).await {
+                            Ok(message) => BranchOutcome { ok: true, message, ..Default::default() },
+                            Err(r) => BranchOutcome { message: r.message, ..Default::default() },
+                        },
+                        _ => unreachable!(),
+                    };
+                    hub.deliver_branch(request_id, outcome);
+                }
+                _ => {}
+            }
+        }
+    });
+
+    // Accepted with "also merge": the change is committed under the task's title, then merged into main.
+    let (s, v) = by(&w.cookie, "POST", &format!("/api/tasks/{task}/accept")).json(json!({"merge": true})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.contains("Committed 1 file") && message.contains("Merged") && message.contains("is done"), "{v}");
+    assert_eq!(v["task"]["status"], "done");
+    assert_eq!(std::fs::read_to_string(folder.join("sqrt.py")).unwrap(), "def sqrt(x): ...\n");
+    let log = std::process::Command::new("git").arg("-C").arg(&folder).args(["log", "-1", "--format=%s"]).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&log.stdout).trim(), "Add sqrt");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn a_finished_task_says_what_it_left_in_git(db: PgPool) {
     let w = world(db).await;
     w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
@@ -3292,15 +3359,29 @@ async fn a_task_in_a_plan_waits_for_the_ones_before_it(db: PgPool) {
     assert!(e["error"].as_str().unwrap().contains("waits for \"Build the login API\""), "{e}");
     assert!(runs(&mut rx).is_empty());
 
-    // The build finishes: the review starts on its own.
+    // The build finishes: the review starts on its own, with the build's work (its branch, and its worktree for
+    // what it left uncommitted) to merge into its own.
+    sqlx::query("UPDATE sessions SET branch = 'scraptron/sara/1234abcd', worktree = '/w/app/wt/1234abcd' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
     w.reports(wid, chat, "idle").await;
     w.task_becomes(build, "review").await;
     w.task_becomes(review, "running").await;
-    let mut next = runs_soon(&mut rx, 1).await;
+    let mut next = vec![];
+    for _ in 0..250 {
+        while let Ok(m) = rx.try_recv() {
+            if let ServerMsg::Run { prompt, workspace, .. } = m {
+                next.push((prompt, workspace));
+            }
+        }
+        if !next.is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    next.extend(runs(&mut rx));
-    assert_eq!(next.len(), 1, "only the review starts");
-    assert!(next[0].1.contains("Review the login API"));
+    assert_eq!(next.len() + runs(&mut rx).len(), 1, "only the review starts");
+    assert!(next[0].0.contains("Review the login API"));
+    let earlier = scraptron::protocol::BuildOn { branch: "scraptron/sara/1234abcd".into(), worktree: "/w/app/wt/1234abcd".into() };
+    assert_eq!(next[0].1.builds_on, vec![earlier]);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -4594,6 +4675,8 @@ async fn the_scrum_master_plans_sprints_and_schedules_repeat(db: PgPool) {
     let (s, board) = w.pm(chat, "GET", "/api/pm/sm/board", None).await;
     assert_eq!(s, StatusCode::OK, "{board}");
     assert_eq!((board["items"].as_array().unwrap().len(), board["team"][0]["agent"].as_str()), (2, Some("Sara")), "subtasks aren't sprint items");
+    let story_row = board["items"].as_array().unwrap().iter().find(|i| i["id"] == json!(story)).unwrap();
+    assert_eq!(story_row["subtasks"], json!([{"title": "API", "status": "backlog", "agent": null}]), "a story shows its subtasks");
     for (body, why) in [
         (json!({"name": "S1", "tasks": [step]}), "a subtask"),
         (json!({"name": "S1", "tasks": ["nope"]}), "not an id"),
@@ -7362,6 +7445,56 @@ async fn account_in_use_cannot_be_removed(db: PgPool) {
     let (st, e) = Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(&w.cookie).send(&w.app).await;
     assert_eq!(st, StatusCode::CONFLICT);
     assert_eq!(e["error"], "Work is used by MyApp. Pick another account there first.");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_manager_runs_on_its_own_account(db: PgPool) {
+    let w = world(db).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let (bob, _) = w.person("bob", "member").await;
+    let (bwid, _brx) = w.worker("Bob's PC", bob, 4).await;
+    let theirs = w.ready_account(bwid, "claude", "Bob").await;
+    let set = |v: Value| Call::new("PUT", "/api/manager/settings").as_user(&w.cookie).json(v);
+    // Only the person's own, signed-in account of a tool that can run it.
+    assert_eq!(set(json!({"account": theirs.to_string()})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    let agy = w.ready_account(wid, "antigravity", "Agy").await;
+    let (st, e) = set(json!({"account": agy.to_string()})).send(&w.app).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST, "{e}");
+    let out: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Old', 'signed_out') RETURNING id").bind(wid).fetch_one(&w.db).await.unwrap();
+    assert_eq!(set(json!({"account": out.to_string()})).send(&w.app).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(by(&w.cookie, "PUT", "/api/product-owner/settings").json(json!({"account": out.to_string()})).send(&w.app).await.0, StatusCode::BAD_REQUEST);
+
+    // Picked: it sets the manager's tool and machine, and its chats run there on that account.
+    let acc = w.ready_account(wid, "claude", "Personal").await;
+    let (st, v) = set(json!({"account": acc.to_string()})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!((v["account"].as_str(), v["tool"].as_str(), v["worker"].as_str()), (Some(acc.to_string().as_str()), Some("claude"), Some(wid.to_string().as_str())));
+    let (st, v) = by(&w.cookie, "POST", "/api/manager/chat").json(json!({"prompt": "Plan the login work"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let mut run = None;
+    for _ in 0..250 {
+        while let Ok(m) = rx.try_recv() {
+            if let ServerMsg::Run { agent, .. } = m {
+                run = Some(agent);
+            }
+        }
+        if run.is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let agent = run.expect("the manager's chat started on Mac");
+    assert_eq!((agent.kind.as_str(), agent.account), ("manager", Some(acc)));
+    // It can't be removed while the manager uses it.
+    let (st, e) = Call::new("DELETE", &format!("/api/accounts/{acc}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert!(e["error"].as_str().unwrap().contains("CEO Manager"), "{e}");
+    // Another tool drops it, and Default clears it.
+    let (_, v) = set(json!({"tool": "codex"})).send(&w.app).await;
+    assert_eq!(v["account"], "default", "{v}");
+    set(json!({"account": acc.to_string()})).send(&w.app).await;
+    let (_, v) = set(json!({"account": "default"})).send(&w.app).await;
+    assert_eq!(v["account"], "default");
 }
 
 /// The next message the server sent a fake worker, skipping others.

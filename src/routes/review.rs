@@ -132,7 +132,13 @@ pub async fn accept_task(s: &AppState, actor: &Actor, t: &Task, merge: bool) -> 
     let mut message = format!("\"{}\" is done.", t.title);
     if merge {
         let chat = t.session_id.ok_or_else(|| AppError::bad("This task has no chat whose branch could be merged."))?;
-        message = format!("{} {message}", sessions::merge_chat(s, actor, chat).await?);
+        // Accepted is accepted: what the agent left uncommitted (Codex can't commit from its sandbox) goes in too.
+        let mut done = Vec::new();
+        if sessions::work_state(s, chat).await.is_some_and(|w| w.dirty) {
+            done.push(sessions::commit_chat(s, actor, chat, "").await?);
+        }
+        done.push(sessions::merge_chat(s, actor, chat).await?);
+        message = format!("{} {message}", done.join(" "));
     }
     let n = sqlx::query("UPDATE tasks SET status = 'done', completed_at = now(), updated_at = now() WHERE id = $1 AND status = 'review'")
         .bind(id)

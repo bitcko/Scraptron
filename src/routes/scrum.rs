@@ -21,7 +21,7 @@ use crate::state::AppState;
 pub const SM_INSTRUCTIONS: &str = concat!("You are the Scrum Master. You help the person keep a project's work moving: plan the next sprint, notice what is stuck, and say plainly how things stand. You work on the project of this chat.
 
 Your tools (Scraptron):
-- get_board: the project's open work (status, kind, points, who has it, what it waits for), its active sprint, and the team: each agent's open work and how many machines have room.
+- get_board: the project's open work (status, kind, points, who has it, what it waits for, a story's subtasks), its active sprint, and the team: each agent's open work and how many machines have room.
 - propose_sprint: propose a sprint: a name, a one-line goal, how many days, the backlog or to-do items it takes (by id), and who does each (assign, by agent name from the team). It waits for a project manager's approval; then those items move to To do, assigned as you said where nobody had them.
 - get_retrospective: the sprint whose retrospective you run: what was done, what is carried over and why, who worked on it, and what each agent you asked has answered so far.
 - list_teammates and ask_agent: the project's agents, and a question to one of them. Their answer arrives as a later message.
@@ -353,9 +353,23 @@ async fn pm_board(State(s): State<AppState>, Extension(pm): Extension<PmSession>
     .bind(project)
     .fetch_all(&s.db)
     .await?;
+    // Each item's subtasks (the Product Owner's steps of a story), so it can see what a story holds.
+    let ids: Vec<Uuid> = rows.iter().map(|r| r.0).collect();
+    let steps: Vec<(Uuid, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT t.parent_id, t.title, t.status, COALESCE(NULLIF(a.display_name, ''), a.name)
+         FROM tasks t LEFT JOIN agents a ON a.id = t.assignee_id
+         WHERE t.parent_id = ANY($1) AND t.kind = 'subtask' AND t.status NOT IN ('rejected', 'proposed')
+         ORDER BY t.position, t.created_at",
+    )
+    .bind(&ids)
+    .fetch_all(&s.db)
+    .await?;
     let items: Vec<Value> = rows
         .iter()
-        .map(|r| json!({ "id": r.0, "title": r.1, "kind": r.2, "status": r.3, "points": r.4, "agent": r.5, "waits_for": r.6, "in_sprint": r.7.is_some(), "priority": r.8 }))
+        .map(|r| {
+            let subtasks: Vec<Value> = steps.iter().filter(|x| x.0 == r.0).map(|x| json!({ "title": x.1, "status": x.2, "agent": x.3 })).collect();
+            json!({ "id": r.0, "title": r.1, "kind": r.2, "status": r.3, "points": r.4, "agent": r.5, "waits_for": r.6, "in_sprint": r.7.is_some(), "priority": r.8, "subtasks": subtasks })
+        })
         .collect();
     let sprint: Option<(String, String, NaiveDate)> = sqlx::query_as("SELECT name, goal, ends_on FROM sprints WHERE project_id = $1 AND status = 'active'").bind(project).fetch_optional(&s.db).await?;
     let team: Vec<(String, String, i64)> = sqlx::query_as(

@@ -605,7 +605,13 @@ impl Sessions {
             self.status_at(id, turn, "starting", "", String::new(), dir.to_string_lossy().into_owned(), String::new());
             dir
         } else if worktree.is_empty() {
-            let w = git::create_worktree(&self.root, &workspace, &agent.name, id).await.map_err(|e| format!("Could not prepare the workspace: {e}"))?;
+            let mut w = git::create_worktree(&self.root, &workspace, &agent.name, id).await.map_err(|e| format!("Could not prepare the workspace: {e}"))?;
+            // A task that waits for others starts with their work, which may not be in the project's branch yet.
+            if !workspace.builds_on.is_empty() {
+                let (base, note) = git::build_on(&self.root, &w, &workspace.builds_on).await;
+                w.base = base;
+                agent.instructions.push_str(&note);
+            }
             self.status_at(id, turn, "starting", "", w.branch, w.path.to_string_lossy().into_owned(), w.base);
             w.path
         } else {

@@ -657,11 +657,16 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentS
         }
     }
     // The worker the person picked for their manager (Automatic: none).
-    let prefer: Option<Uuid> = if agent.kind == "manager" {
-        sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten()
-    } else {
-        None
-    };
+    let mut prefer: Option<Uuid> = None;
+    if agent.kind == "manager" {
+        prefer = sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten();
+        // Its own account decides where and on what it runs: that account's machine and tool.
+        if let Some(a) = super::accounts::for_manager(s, agent_id).await? {
+            let tool = crate::tools::Tool::parse(&a.tool).filter(|t| t.runs_assistants());
+            let tool = tool.ok_or_else(|| AppError::bad(format!("{} is a {} account, which can't run the manager. Pick another in its settings.", a.label, a.tool)))?;
+            return Ok(Picked { worker_id: a.worker_id, limits: None, tool: Some(tool), account: Some(a.id) });
+        }
+    }
     let mut picked = choose_worker(s, actor, agent, provider, project_id, wanted, prefer).await?;
     picked.account = account;
     // The Product Owner and the Scrum Master work in a project too: once their tool is chosen, its account (if
@@ -1054,7 +1059,7 @@ pub(crate) async fn project_workspace(s: &AppState, project_id: Uuid) -> ApiResu
     validate::repo(&p.repo_url)?;
     validate::branch(&p.default_branch)?;
     let worktrees_in_folder = p.worktrees_in_folder && validate::is_local_path(&p.repo_url);
-    Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new(), worktrees_in_folder })
+    Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new(), worktrees_in_folder, builds_on: Vec::new() })
 }
 
 /// What the worker needs to run a session: the agent and its workspace (the project, or the manager's folder).
@@ -1119,6 +1124,20 @@ async fn specs(
         account: None,
     };
     Ok((agent, workspace, provider))
+}
+
+/// The work of the tasks this one waits for, oldest first: a task's chat starts with it merged in
+/// (`worker::git::build_on`), since a task in review, or done but not merged, has it only on its branch (or,
+/// from Codex, not even committed).
+async fn builds_on(s: &AppState, task: Uuid) -> ApiResult<Vec<crate::protocol::BuildOn>> {
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT se.branch, se.worktree FROM tasks me JOIN tasks d ON d.id = ANY(me.depends_on) JOIN sessions se ON se.id = d.session_id
+         WHERE me.id = $1 AND d.status IN ('review', 'done') AND se.branch <> '' ORDER BY d.completed_at NULLS LAST, d.updated_at",
+    )
+    .bind(task)
+    .fetch_all(&s.db)
+    .await?;
+    Ok(rows.into_iter().filter(|(b, _)| validate::branch(b).is_ok()).map(|(branch, worktree)| crate::protocol::BuildOn { branch, worktree }).collect())
 }
 
 /// The agent's notes for this chat (its own and its project's, or the manager's for this person).
@@ -1281,7 +1300,10 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
             return Err(AppError::not_found("Task"));
         }
     }
-    let (mut agent, workspace, provider) = specs(s, agent_id, project_id).await?;
+    let (mut agent, mut workspace, provider) = specs(s, agent_id, project_id).await?;
+    if let Some(t) = task_id {
+        workspace.builds_on = builds_on(s, t).await?;
+    }
     // The manager has its own chats, which belong to no project.
     if agent.kind == "manager" && project_id.is_some() {
         return Err(AppError::not_found("Agent"));

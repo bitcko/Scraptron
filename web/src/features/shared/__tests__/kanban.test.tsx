@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { createContainer } from '@/composition/container'
+import type { LocalLiveEvents } from '@/data/http/event-stream'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import type { Task, TaskInput } from '@/domain/models'
 import { TasksScreen } from '@/features/tasks/components/tasks-screen'
@@ -155,5 +156,17 @@ describe('The Kanban board', () => {
     await user.click(within(table).getByRole('button', { name: 'Title' }))
     const rows = within(table).getAllByRole('row').slice(1).map((r) => r.textContent ?? '')
     expect(rows.map((r) => r.split('Task')[0])).toEqual(['Docs', 'Login', 'Signup'])
+  })
+})
+
+describe('A board kept fresh by live events', () => {
+  it('follows a plan decided elsewhere: its stories move to the backlog', async () => {
+    const { db } = await board()
+    const r = renderApp(<TasksScreen />, { db })
+    await waitFor(() => expect(card('To do', 'Docs')).toBeInTheDocument())
+    // Decided in another tab or by another person: only the plan's live event says so.
+    db.tasks.find((x) => x.title === 'Docs')!.status = 'backlog'
+    ;(r.container.live as unknown as LocalLiveEvents).emit({ type: 'plan', plan_id: 'p1' } as never)
+    await waitFor(() => expect(card('Backlog', 'Docs')).toBeInTheDocument())
   })
 })

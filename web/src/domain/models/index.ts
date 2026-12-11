@@ -675,6 +675,9 @@ export const ManagerSettingsSchema = z.object({
   runs_on: z.union([z.enum(PROVIDERS), z.literal('')]).catch(''),
   /** The manager's: `auto`, or the id of your own worker its new chats start on when it can. */
   worker: z.string().default('auto'),
+  /** The manager's: `default` (the tool's usual login), or the id of one of your accounts, which then decides its
+   * tool and machine. */
+  account: z.string().default('default'),
 })
 export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
 

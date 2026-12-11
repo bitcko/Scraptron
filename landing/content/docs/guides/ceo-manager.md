@@ -43,7 +43,7 @@ A plan waits under **Waiting for you**. Untick tasks you don't want, change who 
 
 - Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
 - When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.
-- A task that waits for others shows **Waits for …** and starts when they are finished.
+- A task that waits for others shows **Waits for …** and starts when they are finished, with their work already merged into its branch, even what they left uncommitted. Work it can't get (another machine, a conflict) is left out, and the agent is told which.
 
 ## GitHub issues
 
@@ -57,6 +57,6 @@ When a task's agent finishes, the task moves to **Review** and the manager is to
 
 ## Settings
 
-**Settings** on the CEO Manager page: its name, the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat.
+**Settings** on the CEO Manager page: its name, the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
 
 **Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would (your least busy machine), so the manager is never stuck. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.

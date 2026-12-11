@@ -7,7 +7,7 @@ import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
 import { ActivityList, TaskRow } from '@/features/shared/status'
 import { Button } from '@/ui/atoms'
-import { Card, CardHeader, LoadMore, PageHeader, StatCard } from '@/ui/molecules'
+import { Card, CardHeader, LoadMore, PageHeader } from '@/ui/molecules'
 import { useDashboardViewModel } from '../use-dashboard-view-model'
 import { ImportAgentsDialog } from '@/features/agents/components/import-dialog'
 import { PageGuide } from '@/features/shared/page-guide'
@@ -22,7 +22,7 @@ export function DashboardScreen() {
 
   return (
     <>
-      <PageHeader guide={<PageGuide page="dashboard" />} title={t('title')} sub={t('sub')} />
+      <PageHeader guide={<PageGuide page="dashboard" />} title={t('title')} sub={vm.counts ? t('summary', { waiting: vm.counts.tasks_pending, working: vm.activeSessions }) : t('sub')} />
       <QueryState skeleton="dashboard" loading={vm.loading} error={vm.error} onRetry={vm.retry}>
         {vm.counts && (
           <>
@@ -47,13 +47,11 @@ export function DashboardScreen() {
               </Card>
             )}
 
-            <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-              <StatCard label={t('projects')} value={vm.counts.projects} sub={t('activeProjects', { n: vm.counts.active_projects })} />
-              <StatCard label={t('teams')} value={vm.counts.teams} />
-              <StatCard label={t('agents')} value={vm.counts.agents} />
-              <StatCard label={t('pending')} value={vm.counts.tasks_pending} sub={t('pendingCount', { n: vm.counts.tasks_pending })} />
-              <StatCard label={t('sessions')} value={vm.activeSessions} sub={t('sessionsSoon')} />
-            </div>
+            <ul aria-label={t('figures')} className="mb-6 flex flex-wrap gap-x-7 gap-y-2 text-[13px] text-muted">
+              <Figure to={routes.projects} n={vm.counts.projects} label={t('projectsN', { n: vm.counts.projects })} note={t('activeProjects', { n: vm.counts.active_projects })} />
+              <Figure to={routes.teams} n={vm.counts.teams} label={t('teamsN', { n: vm.counts.teams })} />
+              <Figure to={routes.agents} n={vm.counts.agents} label={t('agentsN', { n: vm.counts.agents })} />
+            </ul>
 
             <div className="grid gap-4 lg:grid-cols-3">
               <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
@@ -84,6 +82,19 @@ function Step({ done, label, hint, to, children }: { done: boolean; label: strin
         {!done && <span className="text-[12px] text-muted">{hint}</span>}
         {!done && children}
       </span>
+    </li>
+  )
+}
+
+/** One count on the dashboard's line of figures, linking to its page. */
+function Figure({ to, n, label, note }: { to: string; n: number; label: string; note?: string }) {
+  return (
+    <li>
+      <Link to={to} className="group inline-flex items-baseline gap-1.5 rounded-md hover:text-fg">
+        <span className="text-[17px] font-semibold text-fg tabular-nums">{n}</span>
+        <span className="group-hover:underline">{label}</span>
+        {note && <span>· {note}</span>}
+      </Link>
     </li>
   )
 }

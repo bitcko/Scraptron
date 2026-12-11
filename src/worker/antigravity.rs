@@ -162,6 +162,32 @@ fn tool_name(name: &str) -> String {
     }
 }
 
+/// Antigravity calls every MCP tool through its own `call_mcp_tool`, with the server, the tool and its arguments
+/// as the input (`{"ServerName":"scraptron","ToolName":"update_plan","Arguments":{…}}`). The name and input of the
+/// tool really called, so a plan shows as a plan and a question as a question. Other tools are kept as they are.
+fn unwrap_mcp(raw: &str, input: Value) -> (String, Value) {
+    let server = input["ServerName"].as_str().or(input["server_name"].as_str());
+    let tool = input["ToolName"].as_str().or(input["tool_name"].as_str());
+    match (raw, server, tool) {
+        ("call_mcp_tool", Some(server), Some(tool)) => {
+            let name = if server == "scraptron" { tool_name(&format!("scraptron/{tool}")) } else { format!("mcp__{server}__{tool}") };
+            let args = match input.get("Arguments").or(input.get("arguments")) {
+                Some(Value::String(t)) => serde_json::from_str(t).unwrap_or(Value::Null),
+                Some(v) => v.clone(),
+                None => Value::Null,
+            };
+            (name, args)
+        }
+        _ => (tool_name(raw), input),
+    }
+}
+
+/// A read of the tool descriptions Antigravity keeps under `.gemini/antigravity-cli/mcp/`.
+fn reads_own_tools(name: &str, input: &Value) -> bool {
+    let path = input["Path"].as_str().or(input["path"].as_str()).or(input["AbsolutePath"].as_str()).or(input["file_path"].as_str()).unwrap_or("");
+    name == "Read" && path.replace('\\', "/").contains(".gemini/antigravity-cli/mcp/")
+}
+
 /// What one run has shown so far: the conversation it is in, and its steps.
 #[derive(Default)]
 pub struct Reader {
@@ -238,14 +264,18 @@ impl Reader {
                     return vec![];
                 }
                 self.shown.insert(index);
+                let input = match &info["parameters"] {
+                    Value::String(t) => serde_json::from_str(t).unwrap_or(Value::Null),
+                    v => v.clone(),
+                };
+                let (name, input) = unwrap_mcp(raw, input);
+                // It reads its copy of an MCP tool's description before calling it: not a step of the work.
+                if reads_own_tools(&name, &input) {
+                    return vec![];
+                }
                 let mut out = self.close();
-                let name = tool_name(raw);
                 // Asking a teammate shows as the message it sends, not as a step.
                 if name != "mcp__scraptron__ask_agent" {
-                    let input = match &info["parameters"] {
-                        Value::String(t) => serde_json::from_str(t).unwrap_or(Value::Null),
-                        v => v.clone(),
-                    };
                     out.push(super::claude::tool_event(&name, &input));
                 }
                 out
@@ -337,6 +367,31 @@ mod tests {
         assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text == "Quota exceeded"));
         let failed = Reader::default().line(r#"{"event":"result","result":{"status":"CANCELED"}}"#);
         assert!(matches!(&failed[0], SessionEvent::Result { is_error: true, text, .. } if text.contains("CANCELED")));
+    }
+
+    /// Lines as a real `agy` 1.5.29 run wrote them: every MCP call is `call_mcp_tool`, its input a JSON string, and
+    /// it first reads its copy of the tool's description.
+    #[test]
+    fn mcp_calls_show_as_the_tool_called() {
+        let mut r = Reader::default();
+        let mut all = vec![];
+        for l in [
+            r#"{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"tool","tool_info":{"name":"view_file","parameters":"{\"Path\":\"/Users/a/.gemini/antigravity-cli/mcp/scraptron/update_plan.json\"}"}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":"{\"Arguments\":{\"todos\":[{\"activeForm\":\"Saying hello\",\"content\":\"Say hello\",\"status\":\"completed\"}]},\"ServerName\":\"scraptron\",\"ToolName\":\"update_plan\"}"}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"Arguments":{"questions":[{"question":"DB?","options":[{"label":"Postgres"}]}]},"ServerName":"scraptron","ToolName":"ask_user"}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":4,"state":"DONE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"Arguments":{"to":"ana","message":"hi"},"ServerName":"scraptron","ToolName":"ask_agent"}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":5,"state":"DONE","step_type":"tool","tool_info":{"name":"call_mcp_tool","parameters":{"Arguments":{"q":"x"},"ServerName":"github","ToolName":"search_issues"}}}}"#,
+            r#"{"event":"step_update","step_update":{"step_index":6,"state":"DONE","step_type":"tool","tool_info":{"name":"view_file","parameters":{"Path":"/w/README.md"}}}}"#,
+        ] {
+            all.extend(r.line(l));
+        }
+        let kinds: Vec<String> = all.iter().map(|e| serde_json::to_value(e).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+        assert_eq!(kinds, ["todos", "question", "tool", "tool"], "its own tool files hidden, ask_agent shown as the message");
+        assert!(matches!(&all[0], SessionEvent::Todos { items } if items[0]["content"] == "Say hello"));
+        assert!(matches!(&all[1], SessionEvent::Question { questions } if questions[0]["options"][0]["label"] == "Postgres"));
+        let tool = serde_json::to_value(&all[2]).unwrap();
+        assert!(tool.to_string().contains("search_issues"), "another server's tool keeps its name: {tool}");
+        assert!(!tool.to_string().contains("call_mcp_tool"));
     }
 
     #[test]

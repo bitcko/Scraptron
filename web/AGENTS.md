@@ -69,7 +69,7 @@ The `web-feature` skill (`.claude/skills/web-feature`) has the full recipe:
 
 - `useAction` refreshes everything after a write. In local mode no live events arrive, so tests rely on that refresh.
 - jsdom has no `scrollTo`; call it as `el.scrollTo?.(...)`.
-- **The board** (`features/tasks/components/kanban-board.tsx`, `@dnd-kit`): a card's pointer listener is on the whole card, its keyboard listener on its handle only (so Space on the card's open button still opens it). Left/Right use `boardKeys`, not the stock `sortableKeyboardCoordinates`. Where a drop lands is the pure `dropTarget` in `use-board.ts` (jsdom has no layout, so tests drive moves through it and the selection bar's **Move to…**). The card has no status select.
+- **The board** (`features/tasks/components/kanban-board.tsx` and the files beside it: `lane-board.tsx`, `board-column.tsx`, `board-toolbar.tsx`, …; `@dnd-kit`): a card's pointer listener is on the whole card, its keyboard listener on its handle only (so Space on the card's open button still opens it). Left/Right use `boardKeys` (`board-helpers.ts`), not the stock `sortableKeyboardCoordinates`. Where a drop lands is the pure `dropTarget` in `use-board.ts` (jsdom has no layout, so tests drive moves through it and the selection bar's **Move to…**). The card has no status select.
 - Never nest a `<form>` in another (the folder picker sits inside the project form, so it uses a div and Enter keys).
 - The confirm dialog is a normal `dialog` role named by its title (in tests: `findByRole('dialog', { name: '…' })`).
 - `Field` wraps its children in a `<label>`, so buttons inside a Field are part of the label. `getByLabelText` still works by the label text.

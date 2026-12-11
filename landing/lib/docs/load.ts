@@ -44,7 +44,6 @@ function blockText(b: Block): string {
     case 'code': return b.body
     case 'table': return [...b.head, ...b.rows.flat()].map(plain).join(' ')
     case 'shot': return b.alt
-    case 'video': return b.title
   }
 }
 

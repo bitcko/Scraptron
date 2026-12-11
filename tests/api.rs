@@ -4675,6 +4675,8 @@ async fn the_scrum_master_plans_sprints_and_schedules_repeat(db: PgPool) {
     let (s, board) = w.pm(chat, "GET", "/api/pm/sm/board", None).await;
     assert_eq!(s, StatusCode::OK, "{board}");
     assert_eq!((board["items"].as_array().unwrap().len(), board["team"][0]["agent"].as_str()), (2, Some("Sara")), "subtasks aren't sprint items");
+    let story_row = board["items"].as_array().unwrap().iter().find(|i| i["id"] == json!(story)).unwrap();
+    assert_eq!(story_row["subtasks"], json!([{"title": "API", "status": "backlog", "agent": null}]), "a story shows its subtasks");
     for (body, why) in [
         (json!({"name": "S1", "tasks": [step]}), "a subtask"),
         (json!({"name": "S1", "tasks": ["nope"]}), "not an id"),

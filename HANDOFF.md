@@ -1,5 +1,22 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): web audit: MVVM, large files, bundle, a less templated look
+
+One PR per change, opened together; each was checked for conflicts against `main` and every other open PR.
+- **#53 `perf/remote-only-bundle`:** the server's repositories moved to `composition/container.remote.ts`; `providers.tsx` builds the in-memory container only when `VITE_DATA_MODE=local`, so a normal build drops the demo data. Main bundle 271 to 252 kB gzipped.
+- **#54 `refactor/split-board-workers`:** `kanban-board.tsx` (545 lines) and `workers-screen.tsx` (388) split into one component per file. Conflicts with #52 only in the imports of `workers-screen.tsx`; whichever merges second keeps both.
+- **#55 `refactor/split-chat-panel`:** `chat-panel.tsx` (about 500 lines) split into the `useChatPanel` view model and nine parts. Checked by hand on the demo app: sending, the Changes dialog, no console errors.
+- **#56 `refactor/view-models-for-data`:** 16 components that ran their own `useRepositories()` queries now use a hook beside them. Six small read-only ones are left as the rule allows (memory panel, folder picker, agent tasks, the shell, live events, auth screens).
+- **#57 `feat/dashboard-usage-look`:** the dashboard's five number cards and slogan became a header sentence (what waits, what runs) and one line of linked counts; Usage leads with its totals as a sentence and its chart has a scale and the latest day in colour.
+
+Looked at and left as it is:
+- **Lazy loading:** every route but the dashboard is already lazy, and three.js loads after paint. Nothing else large loads up front.
+- **Still large:** `office-scene.ts` (1165 lines, one three.js scene), `scraptron-repositories.local.ts` (1137, the in-memory backend), `domain/models` (889, zod schemas); in `landing/`, `lib/scene.ts` (614) and `lib/main.ts` (452). Each is one cohesive thing, so they weren't split.
+- **Landing:** copy-lint finds no failures on the eight pages (a "stat strip" warning on the home page and How it works). Its own 3D office and real product panels keep it from reading as a template.
+- **Violet:** the brand accent (`#5038d7`, `#a89aff` dark) is violet, the colour most AI-made sites use. It is in the logo, favicon, robots and office scene, so changing it is a brand decision, not a fix; not changed.
+
+Not checked: the docs screenshot of the dashboard (`first-steps`) still shows the old number cards until the docs screenshots are made again.
+
 ## Latest (2026-12-11): a quick guide on every page
 
 Branch `feat/quick-guides`.

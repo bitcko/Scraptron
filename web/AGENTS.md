@@ -19,7 +19,7 @@ The public landing page is its own Next.js app in `../landing/`. It imports the 
 ```
 src/app/app.tsx          routes → one feature screen each (the 3D office is lazy-loaded)
 src/features/<x>/        use-<x>-view-model.ts (queries, commands) + components/ (presentational)
-src/composition/         container.ts (wires repositories), providers.tsx (Query, i18n, confirm, toasts, live events)
+src/composition/         container.ts (in-memory repositories: tests, demo), container.remote.ts (the server's), providers.tsx (Query, i18n, confirm, toasts, live events)
 src/domain/              models/ (zod schemas + types), repositories/ (interfaces), services/ (pure functions), result.ts
 src/data/                http/ (client, event stream), services/remote/ (raw JSON calls), repositories/*.impl.ts (parse with zod) and *.local.ts (in memory)
 src/ui/                  atoms, molecules, organisms, markdown.tsx, format.ts, theme.ts
@@ -38,7 +38,7 @@ The `web-feature` skill (`.claude/skills/web-feature`) has the full recipe:
 1. A zod schema and type in `domain/models/index.ts`.
 2. A method on the interface in `domain/repositories/index.ts`.
 3. The remote call in `data/services/remote/*.ts`, the impl in `*.impl.ts`, and the in-memory version in `*.local.ts`, with the same rules as the server.
-4. Wiring in `composition/container.ts` (both local and remote) if it's a new repository.
+4. Wiring if it's a new repository: the in-memory one in `composition/container.ts`, the remote one in `composition/container.remote.ts` (a normal build leaves the in-memory side out, so keep remote imports out of `container.ts`).
 5. The view model or hook, then the component.
 6. Strings in `en.json` under a namespace, used with `useTranslations('Ns')`.
 7. A test in `src/features/shared/__tests__/` using `renderApp(ui, { db, people, notifications })` from `src/test/render-app.tsx`.

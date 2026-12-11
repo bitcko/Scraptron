@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-11): Antigravity plans and questions show in the chat
+
+Branch `fix/antigravity-mcp-calls`.
+- **Why:** the first real Antigravity chat (agy 1.5.29, the "Agy test" agent on app.scraptron.com) called `update_plan`, but the chat showed a raw `call_mcp_tool` line and no checklist. Antigravity wraps every MCP call in its own tool: `tool_info.name` is `call_mcp_tool` and `parameters` (a JSON string) is `{"ServerName":"scraptron","ToolName":"update_plan","Arguments":{…}}`. Before each call it also reads its copy of the tool's description (`view_file` of `~/.gemini/antigravity-cli/mcp/scraptron/<tool>.json`).
+- **Change** (`worker/antigravity.rs`): `unwrap_mcp` turns `call_mcp_tool` into the tool called (Scraptron's as `mcp__scraptron__<tool>`, so `update_plan` → plan, `ask_user` → question, `ask_agent` hidden as before; another server's as `mcp__<server>__<tool>`) with its `Arguments` as the input. `reads_own_tools` hides those description reads.
+- **Tests:** `antigravity::tests::mcp_calls_show_as_the_tool_called` with the lines the real run wrote.
+- **Checked live** before this fix, on app.scraptron.com with agy 1.5.29: a chat answered, a second message resumed the conversation, Scraptron's tool server ran under agy (`mcp(scraptron/*)` rule written; the workspace `.agents/mcp_config.json` loaded without `trustedWorkspaces` and was removed after), `agy models` lists `slug<TAB>Label`. Still not seen: the error for an unknown `--conversation`, and a manual-mode (`--mode=`) run.
+
 ## Latest (2026-12-11): Antigravity CLI as a fourth agent tool
 
 Branch `feat/antigravity-tool`.

@@ -1,4 +1,4 @@
-import { Check, Circle, Download } from 'lucide-react'
+import { Activity, Bot, Check, Circle, Download, FolderKanban, Users, type LucideIcon } from 'lucide-react'
 import type { Task } from '@/domain/models'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -11,6 +11,7 @@ import { Card, CardHeader, LoadMore, PageHeader } from '@/ui/molecules'
 import { useDashboardViewModel } from '../use-dashboard-view-model'
 import { ImportAgentsDialog } from '@/features/agents/components/import-dialog'
 import { PageGuide } from '@/features/shared/page-guide'
+import { DayChart, StatusChart } from './dashboard-charts'
 
 export function DashboardScreen() {
   const t = useTranslations('Dashboard')
@@ -47,11 +48,18 @@ export function DashboardScreen() {
               </Card>
             )}
 
-            <ul aria-label={t('figures')} className="mb-6 flex flex-wrap gap-x-7 gap-y-2 text-[13px] text-muted">
-              <Figure to={routes.projects} n={vm.counts.projects} label={t('projectsN', { n: vm.counts.projects })} note={t('activeProjects', { n: vm.counts.active_projects })} />
-              <Figure to={routes.teams} n={vm.counts.teams} label={t('teamsN', { n: vm.counts.teams })} />
-              <Figure to={routes.agents} n={vm.counts.agents} label={t('agentsN', { n: vm.counts.agents })} />
+            <ul aria-label={t('figures')} className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <Figure to={routes.projects} icon={FolderKanban} n={vm.counts.projects} label={t('projectsN', { n: vm.counts.projects })} note={t('activeProjects', { n: vm.counts.active_projects })} />
+              <Figure to={routes.teams} icon={Users} n={vm.counts.teams} label={t('teamsN', { n: vm.counts.teams })} />
+              <Figure to={routes.agents} icon={Bot} n={vm.counts.agents} label={t('agentsN', { n: vm.counts.agents })} />
+              <Figure to={routes.office} icon={Activity} n={vm.activeSessions} label={t('workingN', { n: vm.activeSessions })} />
             </ul>
+
+            <div className="mb-6 grid gap-4 lg:grid-cols-3">
+              <StatusChart counts={vm.counts} />
+              <DayChart title={t('turnsChart')} tone="bg-accent" days={vm.daily.map((d) => ({ date: d.date, n: d.turns }))} line={(date, n) => t('dayTurns', { date, n })} />
+              <DayChart title={t('doneChart')} tone="bg-ok" days={vm.daily.map((d) => ({ date: d.date, n: d.done }))} line={(date, n) => t('dayDone', { date, n })} />
+            </div>
 
             <div className="grid gap-4 lg:grid-cols-3">
               <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
@@ -86,14 +94,17 @@ function Step({ done, label, hint, to, children }: { done: boolean; label: strin
   )
 }
 
-/** One count on the dashboard's line of figures, linking to its page. */
-function Figure({ to, n, label, note }: { to: string; n: number; label: string; note?: string }) {
+/** One count as a card at the top of the dashboard, linking to its page. */
+function Figure({ to, icon: Icon, n, label, note }: { to: string; icon: LucideIcon; n: number; label: string; note?: string }) {
   return (
-    <li>
-      <Link to={to} className="group inline-flex items-baseline gap-1.5 rounded-md hover:text-fg">
-        <span className="text-[17px] font-semibold text-fg tabular-nums">{n}</span>
-        <span className="group-hover:underline">{label}</span>
-        {note && <span>· {note}</span>}
+    <li className="min-w-0">
+      <Link to={to} className="group flex h-full flex-col rounded-xl border border-line bg-surface p-4 transition-colors hover:border-accent/50 hover:bg-surface-2">
+        <span className="flex items-start justify-between gap-2">
+          <span className="text-[26px] leading-none font-semibold tracking-[-0.025em] tabular-nums">{n}</span>
+          <Icon size={18} aria-hidden className="shrink-0 text-muted transition-colors group-hover:text-accent" />
+        </span>
+        <span className="mt-2 text-[13px] font-medium"> {label}</span>
+        {note && <span className="mt-0.5 text-[12px] text-muted">{note}</span>}
       </Link>
     </li>
   )

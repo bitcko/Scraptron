@@ -31,8 +31,19 @@ export function seedDemo(db: LocalDb, sessions: LocalSessionRepository) {
   const titles = ['Add retry to invoice sync', 'Fix login redirect loop', 'Write the API reference', 'Speed up the nightly import', 'Dark mode for settings']
   titles.forEach((title, i) =>
     db.tasks.push({ id: db.id(), project_id: projects[i % projects.length]!.id, title, description: '', status: (['approved', 'running', 'review', 'done', 'proposed'] as const)[i]!,
-      priority: (['high', 'normal', 'low'] as const)[i % 3]!, assignee_id: agents[i]!.id, worker_id: null, worker_name: null, session_id: null, depends_on: [], waiting_for: [], chats: [], work: null, review_rounds: 0, review_verdict: '' as const, review_note: '', review_by: '', completed_at: null, ...stamp }),
+      priority: (['high', 'normal', 'low'] as const)[i % 3]!, assignee_id: agents[i]!.id, worker_id: null, worker_name: null, session_id: null, depends_on: [], waiting_for: [], chats: [], work: null, review_rounds: 0, review_verdict: '' as const, review_note: '', review_by: '', completed_at: i === 3 ? now : null, ...stamp }),
   )
+  // Two weeks of history for the dashboard's charts: tasks finished on earlier days, and agents' turns each day.
+  const daysAgo = (d: number, h = 0) => new Date(Date.now() - d * 86_400_000 - h * 3_600_000).toISOString()
+  ;['Rotate the API keys', 'Cache the search index', 'Fix flaky upload test', 'Add CSV export', 'Split the billing module', 'Upgrade the router'].forEach((title, i) => {
+    const at = daysAgo([1, 2, 4, 5, 8, 11][i]!)
+    db.tasks.push({ id: db.id(), project_id: projects[i % projects.length]!.id, title, description: '', status: 'done', priority: 'normal', assignee_id: agents[i % agents.length]!.id,
+      worker_id: null, worker_name: null, session_id: null, depends_on: [], waiting_for: [], chats: [], work: null, review_rounds: 0, review_verdict: '' as const, review_note: '', review_by: '',
+      completed_at: at, created_at: at, updated_at: at })
+  })
+  ;[6, 9, 4, 12, 15, 7, 3, 10, 14, 18, 11, 16, 13, 8].forEach((n, d) => {
+    for (let k = 0; k < n; k++) db.turnLog.push(daysAgo(13 - d, k % 6))
+  })
   const ada = agents[0]!
   const p = projects[0]!
   sessions.sessions.push({

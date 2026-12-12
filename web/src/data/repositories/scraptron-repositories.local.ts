@@ -81,6 +81,8 @@ export class LocalDb {
   agents: Row<Agent>[] = []
   tasks: TaskRow[] = []
   activity: Activity[] = []
+  /** When agents' turns started (ISO times): the dashboard's chart of turns per day. Only the demo fills it. */
+  turnLog: string[] = []
   teamMembers: [string, string][] = [] // [team, agent]
   /** MCP servers, with their secrets' values (never returned). */
   mcp: (McpServer & { secrets: Record<string, string> })[] = []
@@ -717,6 +719,14 @@ export class LocalDashboardRepository implements DashboardRepository {
         tasks_review: by('review').length,
         tasks_done: by('done').length,
       },
+      daily: Array.from({ length: 14 }, (_, i) => {
+        const date = new Date(Date.now() - (13 - i) * 86_400_000).toISOString().slice(0, 10)
+        return {
+          date,
+          turns: this.db.turnLog.filter((at) => at.slice(0, 10) === date).length,
+          done: tasks.filter((t) => t.status === 'done' && t.completed_at?.slice(0, 10) === date).length,
+        }
+      }),
       setup: {
         worker: online.length > 0,
         agent_tool: online.some((w) => !!(w.tools.claude || w.tools.codex)),
@@ -724,7 +734,7 @@ export class LocalDashboardRepository implements DashboardRepository {
         projects: this.db.projects.length > 0,
         chats: (this.sessions?.sessions.length ?? 0) > 0,
       },
-      active_sessions: [],
+      active_sessions: (this.sessions?.sessions ?? []).filter((s) => s.status === 'running' || s.status === 'starting'),
       pending: by('proposed', 'approved', 'queued').slice(0, 8),
       in_progress: by('running', 'review').slice(0, 8),
       completed: by('done').slice(0, 8),

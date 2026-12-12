@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
-import { LocalDb, LocalAgentRepository, LocalProjectRepository, LocalTeamRepository, LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
+import { LocalDb, LocalAgentRepository, LocalProjectRepository, LocalTaskRepository, LocalTeamRepository, LocalWorkerRepository } from '@/data/repositories/scraptron-repositories.local'
 import { AgentsScreen } from '@/features/agents/components/agents-screen'
 import { DashboardScreen } from '@/features/dashboard/components/dashboard-screen'
 import { ProjectScreen } from '@/features/projects/components/project-screen'
@@ -148,6 +148,25 @@ describe('Dashboard', () => {
     expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/agents')
     // The header says what waits and what runs, instead of a slogan.
     expect(screen.getByText('Nothing waits for you, and no agent is working right now.')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /0\s*agents working now/ })).toHaveAttribute('href', '/office')
+    expect(screen.getByText('No tasks yet.')).toBeInTheDocument()
+  })
+
+  it('charts tasks by status and the ones finished today', async () => {
+    const db = new LocalDb()
+    const project = await new LocalProjectRepository(db).create({ name: 'MyApp' })
+    if (!project.ok) throw new Error('no project')
+    const tasks = new LocalTaskRepository(db)
+    await tasks.create({ project_id: project.value.id, title: 'Login' })
+    await tasks.create({ project_id: project.value.id, title: 'Docs', status: 'done' })
+    renderApp(<DashboardScreen />, { db })
+    const status = await screen.findByRole('list', { name: 'Tasks by status' })
+    expect(within(status).getByText('Waiting').parentElement).toHaveTextContent('Waiting1')
+    expect(within(status).getByText('Done').parentElement).toHaveTextContent('Done1')
+    // The finished task is today's bar; the table says so for screen readers.
+    expect(screen.getByText('Most in a day: 1')).toBeInTheDocument()
+    expect(screen.getAllByText(/: 1 task finished$/)).not.toHaveLength(0)
+    expect(screen.getByText('Nothing in the last 14 days.')).toBeInTheDocument()
   })
 })
 

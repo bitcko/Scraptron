@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-12): Dashboard cards and charts
+
+Branch `feat/dashboard-cards-charts`.
+- **What:** the Dashboard's line of figures ("2 projects · 2 active, 7 teams, 33 agents") is now four cards (projects with how many are active, teams, agents, agents working now → the office), each a link. Below them, three charts: tasks by status (one bar in four parts, with a labelled count for each), and agents' turns and tasks finished per day over the last 14 days (bars, a tooltip on hover, a screen-reader table). No chart library: plain elements, like Usage's daily bars.
+- **Server:** `GET /api/dashboard` has `daily` (`routes/dashboard.rs`): 14 days, oldest first, `turns` (from `turns`, in the person's projects or their own chats) and `done` (tasks finished in their projects). API test `tasks_activity_dashboard` checks today's finished task.
+- **Web:** `DashboardSchema.daily`; `features/dashboard/components/dashboard-charts.tsx` (`StatusChart`, `DayChart`); the local repository counts `turnLog` (filled by the demo only) and finished tasks, and now reports running chats. Tests in `screens.test.tsx` (`Dashboard`).
+- **Checked:** in the browser on demo data (desktop: four cards in a row, three charts; 375 px: cards two by two, charts stacked, no overflow). Screenshots weren't looked at; layout was checked by measuring elements.
+
 ## Latest (2026-12-12): deploy.sh says when the AWS sign-in has expired
 
 Branch `fix/deploy-aws-signin`.

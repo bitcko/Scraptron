@@ -1028,6 +1028,14 @@ pub async fn commit_all(root: &Path, worktree: &Path, branch: &str, message: &st
     if files == 0 {
         return Err(refused("Nothing to commit: everything in the chat's worktree is committed already."));
     }
+    // A merge in the worktree whose conflicts aren't resolved yet: their markers would be committed.
+    if git(Some(worktree), &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).await.is_ok() {
+        let marked = git(Some(worktree), &["diff", "--cached", "--name-only", "-G", "^<<<<<<< "]).await.map_err(refused)?;
+        if !marked.trim().is_empty() {
+            let list: Vec<&str> = marked.lines().take(10).collect();
+            return Err(refused(format!("Conflict markers are still in {}. Send it back so the agent resolves them, then commit.", list.join(", "))));
+        }
+    }
     let (who, mail) = (format!("user.name={name}"), format!("user.email={email}"));
     git_nohooks(root, worktree, &["-c", &who, "-c", &mail, "commit", "--quiet", "--no-verify", "-m", message]).await.map_err(refused)?;
     Ok(format!("Committed {files} file{} on {branch}.", if files == 1 { "" } else { "s" }))
@@ -1060,7 +1068,11 @@ pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &Works
         git(Some(&repo), &["worktree", "add", "--quiet", "--detach", &tmp_s, &target]).await.map_err(refused)?;
         let merged = merge_in(root, &tmp, branch, base).await;
         let _ = git(Some(&repo), &["worktree", "remove", "--force", &tmp_s]).await;
-        let (commit, ff) = merged?;
+        let (commit, ff) = match merged {
+            Ok(m) => m,
+            Err(r) if r.conflict => return Err(mark_conflicts(root, worktree, &target, branch, base, r).await),
+            Err(r) => return Err(r),
+        };
         // A name for the result while it is handed over.
         let mref = format!("refs/scraptron/merges/{name}");
         git(Some(&repo), &["update-ref", &mref, &commit]).await.map_err(refused)?;
@@ -1100,6 +1112,30 @@ async fn merge_in(root: &Path, tmp: &Path, branch: &str, base: &str) -> Result<(
     let head = git(Some(tmp), &["rev-parse", "HEAD"]).await.map_err(refused)?;
     let parents = git(Some(tmp), &["rev-list", "--parents", "-n", "1", "HEAD"]).await.map_err(refused)?;
     Ok((head.clone(), head != before && parents.split_whitespace().count() <= 2))
+}
+
+/// After a merge into the base branch conflicted: merges the base branch (`target`) into the chat's own worktree
+/// and leaves the conflicts marked there, so the agent only has to edit the files. Codex can't run git in its
+/// sandbox, and an agent that copies the other side by hand makes a branch that conflicts again. Committing
+/// (the agent, or Commit changes) then makes the merge commit. Returns why the merge didn't happen; `r`, as it
+/// was, when the worktree couldn't take the merge.
+async fn mark_conflicts(root: &Path, worktree: &Path, target: &str, branch: &str, base: &str, r: Refused) -> Refused {
+    let msg = format!("Merge {base} into {branch}");
+    let args = ["-c", "user.name=Scraptron", "-c", "user.email=scraptron@localhost", "merge", "--no-commit", "--no-ff", "--no-verify", "-m", &msg, target];
+    let _ = git_nohooks(root, worktree, &args).await;
+    let files = git(Some(worktree), &["diff", "--name-only", "--diff-filter=U"]).await.unwrap_or_default();
+    if git(Some(worktree), &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).await.is_err() || files.trim().is_empty() {
+        let _ = git(Some(worktree), &["merge", "--abort"]).await;
+        return r;
+    }
+    let list: Vec<&str> = files.lines().take(10).collect();
+    Refused {
+        conflict: true,
+        message: format!(
+            "{branch} conflicts with {base} in {}. {base} is now merged into the chat's worktree with the conflicts marked: send it back so the agent resolves them and commits (or commit them yourself with Commit changes), then merge again.",
+            list.join(", ")
+        ),
+    }
 }
 
 /// Gives the project the merged commit: pushed to its remote, or brought into its folder.
@@ -1772,6 +1808,27 @@ mod repo_tests {
     }
 
     #[tokio::test]
+    async fn a_conflict_is_resolved_by_editing_files_only() {
+        let (dir, root, ws, wt) = project_with_chat().await;
+        let folder = dir.join("app");
+        commit(&folder, "feature.txt", "theirs\n").await;
+        let r = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap_err();
+        assert!(r.conflict, "{r:?}");
+        // Committing with the markers still in is refused.
+        let r = commit_all(&root, &wt.path, &wt.branch, "Resolve", "Ana", "ana@example.com").await.unwrap_err();
+        assert!(r.message.contains("Conflict markers are still in feature.txt"), "{r:?}");
+        // The agent edits the file, as Codex can in its sandbox: no git.
+        std::fs::write(wt.path.join("feature.txt"), "new\ntheirs\n").unwrap();
+        commit_all(&root, &wt.path, &wt.branch, "Resolve", "Ana", "ana@example.com").await.unwrap();
+        let parents = git(Some(&wt.path), &["rev-list", "--parents", "-n", "1", "HEAD"]).await.unwrap();
+        assert_eq!(parents.split_whitespace().count(), 3, "a merge commit: main's history is in the branch");
+        let (msg, _) = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+        assert!(msg.contains("into main"), "{msg}");
+        assert_eq!(git(Some(&folder), &["show", "main:feature.txt"]).await.unwrap(), "new\ntheirs");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn refuses_conflicts_and_work_that_would_be_lost() {
         let (dir, root, ws, wt) = project_with_chat().await;
         let folder = dir.join("app");
@@ -1784,9 +1841,12 @@ mod repo_tests {
         commit(&folder, "feature.txt", "theirs\n").await;
         let before = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
         let r = merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap_err();
-        assert!(r.conflict && r.message.contains("feature.txt"), "{r:?}");
+        assert!(r.conflict && r.message.contains("feature.txt") && r.message.contains("merged into the chat's worktree"), "{r:?}");
         assert_eq!(git(Some(&folder), &["rev-parse", "main"]).await.unwrap(), before);
         assert!(wt.path.exists(), "the chat keeps its worktree");
+        assert!(git(Some(&wt.path), &["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).await.is_ok(), "main is being merged into the chat's branch");
+        assert!(std::fs::read_to_string(wt.path.join("feature.txt")).unwrap().contains("<<<<<<< "), "the conflict is marked for the agent");
+        git(Some(&wt.path), &["merge", "--abort"]).await.unwrap();
         assert!(!root.join("app-1234abcd").join(format!("merge-{}", wt.path.file_name().unwrap().to_string_lossy())).exists(), "no scratch worktree left");
         // The folder has uncommitted changes on main: left alone.
         git(Some(&folder), &["reset", "-q", "--hard", "HEAD~1"]).await.unwrap();

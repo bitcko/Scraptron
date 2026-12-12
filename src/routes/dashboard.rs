@@ -33,9 +33,19 @@ pub struct Setup {
     chats: bool,
 }
 
+/// One day of the dashboard's charts: agent turns and tasks finished.
+#[derive(Serialize, FromRow)]
+pub struct Day {
+    date: String,
+    turns: i64,
+    done: i64,
+}
+
 #[derive(Serialize)]
 pub struct Dashboard {
     counts: Counts,
+    /// The last 14 days, oldest first: turns in your projects or your own chats, and tasks finished in your projects.
+    daily: Vec<Day>,
     setup: Setup,
     active_sessions: Vec<super::sessions::Session>,
     pending: Vec<Task>,
@@ -63,6 +73,18 @@ pub async fn get(State(s): State<AppState>, actor: Actor) -> ApiResult<Json<Dash
     .bind(&teams)
     .bind(&agents)
     .fetch_one(&s.db)
+    .await?;
+    let daily = sqlx::query_as::<_, Day>(
+        "SELECT to_char(d, 'YYYY-MM-DD') AS date,
+                (SELECT count(*) FROM turns tu WHERE tu.started_at >= d AND tu.started_at < d + interval '1 day'
+                   AND (tu.project_id = ANY($1) OR tu.user_id = $2)) AS turns,
+                (SELECT count(*) FROM tasks t WHERE t.status = 'done' AND t.completed_at >= d AND t.completed_at < d + interval '1 day'
+                   AND t.project_id = ANY($1)) AS done
+         FROM generate_series(current_date - 13, current_date, interval '1 day') d ORDER BY d",
+    )
+    .bind(&projects)
+    .bind(actor.id)
+    .fetch_all(&s.db)
     .await?;
     let online = s.hub.online();
     let setup = sqlx::query_as::<_, Setup>(
@@ -123,6 +145,7 @@ pub async fn get(State(s): State<AppState>, actor: Actor) -> ApiResult<Json<Dash
     .await?;
     Ok(Json(Dashboard {
         counts,
+        daily,
         setup,
         active_sessions,
         pending,

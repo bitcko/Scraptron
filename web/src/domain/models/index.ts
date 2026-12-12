@@ -213,6 +213,8 @@ export const DashboardSchema = z.object({
     tasks_review: count,
     tasks_done: count,
   }),
+  /** The last 14 days, oldest first: agent turns and tasks finished. */
+  daily: z.array(z.object({ date: z.string(), turns: count, done: count })).default([]),
   /** A new account's first steps, each done or not. */
   setup: z.object({ worker: z.boolean(), agent_tool: z.boolean(), agents: z.boolean(), projects: z.boolean(), chats: z.boolean() }).partial().default({}),
   active_sessions: z.array(z.lazy(() => SessionSchema)).default([]),

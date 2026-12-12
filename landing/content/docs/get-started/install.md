@@ -35,7 +35,7 @@ Options, set before the command: `SCRAPTRON_NO_START=1` installs only, `SCRAPTRO
 
 ## Create your account
 
-Open <http://localhost:4780>. The first account is the owner (an admin). Then the Dashboard's **First steps** checklist walks you through the rest.
+Open <http://localhost:4780>. The first account is the owner (an admin). Then the Dashboard's **First steps** checklist walks you through the rest. After that, the Dashboard shows cards for your projects, teams, agents and the agents working now, your tasks by status, and charts of the last 14 days: agents' turns and tasks finished per day.
 
 ::shot first-steps | The Dashboard with the First steps checklist
 

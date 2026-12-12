@@ -14,6 +14,8 @@ export function useDashboardViewModel() {
     retry: () => q.refetch(),
     counts: d?.counts,
     activeSessions: d?.active_sessions.length ?? 0,
+    /** The last 14 days for the charts, oldest first. */
+    daily: d?.daily ?? [],
     pending: d?.pending ?? [],
     inProgress: d?.in_progress ?? [],
     completed: d?.completed ?? [],

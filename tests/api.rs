@@ -376,6 +376,15 @@ async fn tasks_activity_dashboard(db: PgPool) {
     let (_, ana) = Call::new("POST", "/api/agents").json(json!({"name": "writer", "display_name": "Ana"})).send(&app).await;
     let (_, t2) = Call::new("POST", "/api/tasks").json(json!({"project_id": pid, "title": "Docs", "assignee_id": ana["id"]})).send(&app).await;
     assert_eq!(t2["assignee_name"], "Ana", "{t2}");
+
+    // The dashboard's charts: 14 days, today last, with the task finished today.
+    Call::new("PATCH", &format!("/api/tasks/{task}")).json(json!({"status": "done"})).send(&app).await;
+    let (_, d) = Call::new("GET", "/api/dashboard").send(&app).await;
+    let days = d["daily"].as_array().unwrap();
+    assert_eq!(days.len(), 14, "{d}");
+    assert_eq!(days[13]["done"], 1, "{d}");
+    assert_eq!(days[13]["turns"], 0);
+    assert_eq!(days.iter().map(|x| x["done"].as_i64().unwrap()).sum::<i64>(), 1);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

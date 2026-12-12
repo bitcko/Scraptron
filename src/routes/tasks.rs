@@ -391,6 +391,12 @@ async fn start(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) ->
     if matches!(t.status.as_str(), "running") {
         return Err(AppError::Conflict("This task is already running.".into()));
     }
+    // As on the board: taking work out of the backlog is the project manager's call.
+    if t.status == "backlog" {
+        access::require_project(&s.db, &actor, t.project_id, Role::Manager)
+            .await
+            .map_err(|_| AppError::Forbidden("Taking work out of the backlog needs the manager role on this project.".into()))?;
+    }
     crate::routes::sessions::start_task(&s, &actor, id, None).await?;
     activity::log(
         &s.db,

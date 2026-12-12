@@ -17,6 +17,8 @@ const STEPS = ['project', 'worker', 'tool', 'agent', 'task'] as const
 type Step = (typeof STEPS)[number]
 /** "auto": let Scraptron pick the worker. */
 const AUTO = 'auto'
+/** Task statuses the wizard offers (not running, not finished). */
+const OPEN: string[] = ['proposed', 'approved', 'queued', 'failed', 'review']
 
 
 /**
@@ -54,8 +56,10 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
   }, [catalog.agents, tool, projectId])
   const agent = catalog.agents.find((a) => a.id === agentId) ?? null
   // Open tasks of the project that aren't running: unassigned first, then this agent's, then others' (reassign).
+  // The backlog too for the project's managers (taking work out of it is theirs); never a group to start.
+  const statuses = (project?.my_role ?? 'manager') === 'manager' ? [...OPEN, 'backlog'] : OPEN
   const pickable = (openTasks.data ?? [])
-    .filter((x) => ['proposed', 'approved', 'queued', 'failed', 'review'].includes(x.status))
+    .filter((x) => statuses.includes(x.status) && x.kind !== 'epic' && x.children === 0)
     .filter((x) => matchesSearch(search, x.title, x.description, x.assignee_name))
     .sort((a, b) => rankOf(a, agentId) - rankOf(b, agentId))
   const chosen = (openTasks.data ?? []).find((x) => x.id === existing) ?? (fixedTask?.id === existing ? fixedTask : undefined)

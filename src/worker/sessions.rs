@@ -1034,10 +1034,14 @@ impl Sessions {
             }
             let mut reader = antigravity::Reader::default();
             let mut lost = false;
+            // The turn's result waits for what it said on stderr: a turn with no reply says why there.
+            let mut result = None;
             let each = |line: String| {
                 for event in reader.line(&line) {
-                    if let SessionEvent::Result { is_error: true, text, .. } = &event {
-                        lost = antigravity::no_such_conversation(text);
+                    if let SessionEvent::Result { is_error, text, .. } = &event {
+                        lost = *is_error && antigravity::no_such_conversation(text);
+                        result = Some(event);
+                        continue;
                     }
                     self.emit(id, event);
                 }
@@ -1057,6 +1061,14 @@ impl Sessions {
                 }
             }
             let tail = tail_of(err_tail).await;
+            if let Some(r) = result {
+                // A run that ended well but said nothing (a refused command, say): the chat hears why.
+                if !reader.said() && !tail.is_empty() && matches!(r, SessionEvent::Result { is_error: false, .. }) {
+                    self.emit(id, SessionEvent::TextDelta { text: format!("{} ended the turn without a reply. It said: {tail}", Tool::Antigravity) });
+                    self.emit(id, SessionEvent::TextDone { text: String::new() });
+                }
+                self.emit(id, r);
+            }
             self.finish(id, if tail.is_empty() { ended(Tool::Antigravity.name(), status) } else { tail });
             return Ok(());
         }

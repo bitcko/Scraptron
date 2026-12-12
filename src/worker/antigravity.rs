@@ -32,7 +32,7 @@ pub fn find_antigravity() -> Option<PathBuf> {
 
 /// Antigravity's mode for a Scraptron permission mode. Nobody can approve anything in a headless run, so what
 /// would ask is refused. Its `auto` needs its own sandbox, which can't start inside the worker's guard: full auto
-/// works as Accept edits (file edits, no commands). Empty: its default mode, which asks for edits too.
+/// runs as Accept edits with commands allowed ([`settings`]). Empty: its default mode, which asks for edits too.
 pub fn mode(permission: &str) -> &'static str {
     match permission {
         "plan" => "plan",
@@ -41,10 +41,24 @@ pub fn mode(permission: &str) -> &'static str {
     }
 }
 
+/// Settings for this run only (`--settings`, never saved): in Auto, every command is allowed, as Claude Code's and
+/// Codex's Auto run commands. Without it a headless run refuses its first command and ends the turn with no reply.
+/// Scraptron's own tools are allowed in every mode.
+pub fn settings(permission: &str) -> String {
+    let mut allow = vec![ALLOW_SCRAPTRON];
+    if permission == "auto" {
+        allow.push(ALLOW_COMMANDS);
+    }
+    json!({ "permissions": { "allow": allow } }).to_string()
+}
+
+/// The allow rule for every shell command (Auto only).
+const ALLOW_COMMANDS: &str = "command(*)";
+
 /// The command line. The prompt goes to stdin, so nothing a person typed reaches the command line. The mode is
 /// always given: unset, a headless run would pick `auto`.
 pub fn args(agent: &AgentSpec, conversation: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode))];
+    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode)), format!("--settings={}", settings(&agent.permission_mode))];
     if let Some(c) = conversation.filter(|c| valid_id(c)) {
         a.push(format!("--conversation={c}"));
     }
@@ -204,6 +218,11 @@ pub struct Reader {
 }
 
 impl Reader {
+    /// Some reply text reached the chat this turn.
+    pub fn said(&self) -> bool {
+        self.said
+    }
+
     fn close(&mut self) -> Vec<SessionEvent> {
         if std::mem::take(&mut self.in_text) {
             vec![SessionEvent::TextDone { text: String::new() }]
@@ -328,7 +347,13 @@ mod tests {
     #[test]
     fn command_line_has_no_prompt_and_maps_modes() {
         let a = args(&agent("acceptEdits"), None);
-        assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode=accept-edits", "--model=gemini-4-neon-high"]);
+        let only_tools = format!("--settings={}", json!({ "permissions": { "allow": [ALLOW_SCRAPTRON] } }));
+        assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode=accept-edits", &only_tools, "--model=gemini-4-neon-high"]);
+        let auto: Value = serde_json::from_str(&settings("auto")).unwrap();
+        assert_eq!(auto["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "command(*)"]), "Auto runs commands");
+        for m in ["acceptEdits", "plan", "manual", "bypassPermissions"] {
+            assert!(!settings(m).contains("command("), "{m}: no commands");
+        }
         let id = "0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d";
         assert!(args(&agent("plan"), Some(id)).contains(&format!("--conversation={id}")));
         assert!(!args(&agent("plan"), Some("--evil")).iter().any(|x| x.contains("evil")), "only ids go on the command line");

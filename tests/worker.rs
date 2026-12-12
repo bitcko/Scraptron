@@ -154,6 +154,12 @@ hidden=yes; git status --porcelain | grep -q agents && hidden=no
 allowed=no; grep -q 'mcp(scraptron/\*)' "$SCRAPTRON_ANTIGRAVITY_SETTINGS" 2>/dev/null && allowed=yes
 inst=no; case "$line" in *"<instructions>"*) inst=yes ;; esac
 printf '{"event":"init","conversation_id":"%s","init":{"cwd":"%s"}}\n' "$conv" "$PWD"
+# A turn whose command headless mode refused: no reply, and why on stderr.
+if [ "$line" != "${line#*REFUSED}" ]; then
+  echo "jetski: no output produced, a tool required the command permission" >&2
+  printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":""}}\n' "$conv"
+  exit 0
+fi
 printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"tools=%s private=%s "}}\n' "$tools" "$private"
 printf '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"hidden=%s allowed=%s instructions=%s"}}\n' "$hidden" "$allowed" "$inst"
 printf '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Look","status":"in_progress"}]}}}}\n'
@@ -1252,6 +1258,14 @@ async fn an_antigravity_agent_works_a_turn_at_a_time(db: PgPool) {
     assert!(!starts(&dir)[3].contains("--conversation"), "{:?}", starts(&dir));
     assert_eq!(o.said(chat, "assistant").await.iter().filter(|m| m.contains("instructions=yes")).count(), 2);
     assert!(o.said(chat, "error").await.is_empty(), "{:?}", o.said(chat, "error").await);
+
+    // A turn that ends with no reply: the chat says why, from what agy said on stderr.
+    o.say(chat, "REFUSED").await;
+    o.until("the fifth run", 20, || async { starts(&dir).len() == 5 }).await;
+    o.becomes(chat, "idle").await;
+    o.has_said(chat, "Antigravity CLI ended the turn without a reply. It said: jetski: no output produced, a tool required the command permission").await;
+    // Auto runs commands; the other modes don't.
+    assert!(!starts(&dir)[0].contains("command("), "{:?}", starts(&dir));
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

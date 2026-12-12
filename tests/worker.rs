@@ -125,7 +125,7 @@ printf '{"type":"result","status":"success","stats":{}}\n'
 /// Reads one stream-json message from stdin like `agy --input-format stream-json`, and says what it found:
 /// Scraptron's tools in the chat folder's `.agents/mcp_config.json` (owner-only, hidden from git), the allow rule
 /// in its settings, and the instructions in the prompt. It notes each start in `agy-starts`; a conversation it
-/// doesn't know is an error on stderr.
+/// doesn't know is an error on stderr. Like the real agy, the answer's last piece comes with its `DONE` update.
 const FAKE_AGY: &str = r#"#!/bin/sh
 [ "$1" = "--version" ] && { echo "1.6.0"; exit 0; }
 # Its login, as agy keeps it away from the keychain: a file in its home.
@@ -155,8 +155,7 @@ allowed=no; grep -q 'mcp(scraptron/\*)' "$SCRAPTRON_ANTIGRAVITY_SETTINGS" 2>/dev
 inst=no; case "$line" in *"<instructions>"*) inst=yes ;; esac
 printf '{"event":"init","conversation_id":"%s","init":{"cwd":"%s"}}\n' "$conv" "$PWD"
 printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"tools=%s private=%s "}}\n' "$tools" "$private"
-printf '{"event":"step_update","step_update":{"step_index":1,"state":"ACTIVE","step_type":"agent_response","text_delta":"hidden=%s allowed=%s instructions=%s"}}\n' "$hidden" "$allowed" "$inst"
-printf '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"(whole)"}}\n'
+printf '{"event":"step_update","step_update":{"step_index":1,"state":"DONE","step_type":"agent_response","text_delta":"hidden=%s allowed=%s instructions=%s"}}\n' "$hidden" "$allowed" "$inst"
 printf '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","step_type":"tool","tool_info":{"name":"scraptron/update_plan","parameters":{"todos":[{"content":"Look","status":"in_progress"}]}}}}\n'
 [ "$line" != "${line#*WHICHHOME}" ] && printf '{"event":"step_update","step_update":{"step_index":3,"state":"DONE","step_type":"agent_response","text_delta":"home=%s"}}\n' "$HOME"
 printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"x"}}\n' "$conv"

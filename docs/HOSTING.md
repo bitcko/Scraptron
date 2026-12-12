@@ -148,6 +148,7 @@ AWS_PROFILE=<your profile> scripts/deploy.sh app
 - `workers-all`: the same for every platform `make worker-binaries` can build on this machine (both Macs, Linux aarch64 and x86_64 in Docker, Windows with mingw-w64). Every file in `dist/workers` goes up in one image, and each replaces its old file whole. Run it after a change to worker code, so every kind of worker gets it. Connected workers pick the new files up by themselves, between turns: no server restart is needed.
 - `landing`: the Lightsail instance checks `main` every 2 minutes and rebuilds the page by itself; the script waits until `https://<domain>/.well-known/landing-rev` shows the new commit.
 - Everything goes over HTTPS (no SSH), so it works on networks that block port 22.
+- It checks the AWS session first. An `aws login` session runs out after a while; when it has, the script says so and stops before deploying anything: run `aws login --profile <your profile>` and start it again.
 
 ## Updates, backups, logs
 

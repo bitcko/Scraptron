@@ -45,7 +45,21 @@ if [ ! -f deploy/terraform/terraform.tfvars ]; then
 fi
 tf="$root/deploy/terraform/tf.sh"
 export AWS_PROFILE=${AWS_PROFILE:-default}
-out() { "$tf" output -raw "$1" 2>/dev/null; }
+# A value Terraform made (the instance, the registry). When it can't be read, say why and stop: called as
+# `x=$(out name)`, a quiet failure would end the script under `set -e` without a word.
+out() {
+  local value err
+  err=$(mktemp)
+  if value=$("$tf" output -no-color -raw "$1" 2>"$err") && [ -n "$value" ]; then
+    rm -f "$err"
+    printf '%s' "$value"
+    return
+  fi
+  echo "Can't read $1 from Terraform's state:" >&2
+  sed 's/^/  /' "$err" >&2
+  rm -f "$err"
+  return 1
+}
 tfvar() { sed -n "s/^ *$1 *= *\"\(.*\)\".*/\1/p" deploy/terraform/terraform.tfvars 2>/dev/null | head -1; }
 
 region=$(tfvar region)
@@ -55,6 +69,14 @@ repo_url=${repo_url:-https://github.com/bitcko/Scraptron.git}
 branch=$(tfvar repo_ref)
 branch=${branch:-main}
 build=${BUILD:-server}
+
+# Every step needs a live AWS session, and an `aws login` session runs out after a while. Check first, so an
+# expired one says so instead of failing halfway through a deploy.
+if ! aws sts get-caller-identity --profile "$AWS_PROFILE" --region "$region" >/dev/null 2>&1; then
+  echo "No AWS session for the profile $AWS_PROFILE, or it has expired. Sign in, then run this again:" >&2
+  echo "  aws login --profile $AWS_PROFILE" >&2
+  exit 1
+fi
 
 say() { printf '\n== %s\n' "$*"; }
 

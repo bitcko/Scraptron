@@ -2038,6 +2038,7 @@
           "Add a card in a column, or ask the CEO Manager or the Product Owner to fill the backlog.",
           "Drag a card to move it. Start a task to give it to its agent on a free worker.",
           "Finished work goes to Review. Accept it, or ask for changes and the agent goes again.",
+          "A merge that conflicts leaves main merged into the agent's branch with the conflicts marked: send it back to resolve them, then accept again.",
           "Filters and search narrow the board by agent, label, sprint or text."
         ]
       },

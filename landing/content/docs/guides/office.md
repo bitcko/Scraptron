@@ -28,7 +28,7 @@ On the left of the office:
 - **Navigator** lists every place: the **Solar system**, the **Command deck** with the manager, each team's room with its agents, and the **Lounge**. Click a place to fly there. In the solar system every project is a planet; click one to travel to it.
 - **Tasks** shows the open work in this office, and tasks with no agent.
 - **Find an agent:** type a name or a role; Enter flies to that agent.
-- **Assign work** goes step by step: the project, the machine (or let Scraptron pick), the tool, the agent, and a new or open task. Then assign it, or assign and start now.
+- **Assign work** goes step by step: the project, the machine (or let Scraptron pick), the tool, the agent, and a new or open task (backlog tasks too, if you manage the project). Then assign it, or assign and start now.
 - **Show everyone else** (in a project's office) and **Sci-fi** (starships around the station) switch the view.
 
 The office is made for a bigger screen. On a phone, tap a robot to chat, or use the list.

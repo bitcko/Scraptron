@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-12): deploy.sh says when the AWS sign-in has expired
+
+Branch `fix/deploy-aws-signin`.
+- **Why:** with an expired `aws login` session, `scripts/deploy.sh all` printed "Deploying all…" and stopped with exit 1. `out()` sent Terraform's stderr to `/dev/null`, so `tf.sh`'s "No AWS session for the profile default. Sign in first" never showed, and `x=$(out …)` ended the script under `set -e`.
+- **Change:** before anything else that needs AWS, `deploy.sh` runs `aws sts get-caller-identity` for the profile; with no live session it prints the `aws login --profile <profile>` line and exits 1. `out()` now prints "Can't read <name> from Terraform's state:" with Terraform's own message (`-no-color`) when a value can't be read or is empty.
+- **Checked:** `shellcheck -S warning`, `bash -n`; from the main checkout with a profile that doesn't exist, the script prints the sign-in line and exits 1 before any git, Docker or deploy step; `out()` alone returns a real output with a live session, and prints Terraform's error for a missing output name or a missing session. Not run as a full deploy (nothing needed deploying).
+
 ## Latest (2026-12-12): fixes from the end-to-end run on app.scraptron.com
 
 Branch `fix/e2e-findings`, one commit per fix. A full run on the hosted app (Claude Code, Codex, Gemini CLI and Antigravity CLI agents; chats, Changes, board tasks, review, the CEO Manager's plan, Product Owner stories, a sprint and its retrospective) found these:

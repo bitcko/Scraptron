@@ -4101,6 +4101,10 @@ async fn board_moves_mean_what_their_columns_mean(db: PgPool) {
     w.member_of(w.project, eve, "editor").await;
     let (s, v) = by(&eve_cookie, "POST", &format!("/api/tasks/{e}/move")).json(json!({"status": "approved"})).send(&w.app).await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
+    sqlx::query("UPDATE tasks SET assignee_id = $2 WHERE id = $1").bind(e).bind(sara).execute(&w.db).await.unwrap();
+    let (s, v) = by(&eve_cookie, "POST", &format!("/api/tasks/{e}/start")).send(&w.app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "starting it is taking it out of the backlog too: {v}");
+    assert_eq!(by(&w.cookie, "GET", &format!("/api/tasks/{e}")).send(&w.app).await.1["status"], "backlog");
     let (s, _) = by(&eve_cookie, "POST", &format!("/api/tasks/{e}/move")).json(json!({"status": "backlog", "after": e})).send(&w.app).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "itself isn't a neighbour");
     let (s, v) = mv(e, json!({"status": "approved"})).await;

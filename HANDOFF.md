@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-12): Antigravity commands in Auto, conflicts left for the agent, backlog in Assign work
+
+Found by the end-to-end run of a Next.js coffee-shop landing page (project coffee-shop-landing on app.scraptron.com).
+
+- **Antigravity in Auto runs commands** (`src/worker/antigravity.rs` `settings`): `--settings` (this run only, never saved) allows `command(*)` in Auto, and Scraptron's own tools in every mode. Before, Auto ran as Accept edits: a headless `agy` refused its first shell command and ended the turn with an empty reply. Accept edits stays file edits only.
+- **A silent Antigravity turn says why** (`worker/sessions.rs` `antigravity_turn`): the turn's result waits for stderr; a run that ended well with no reply puts "Antigravity CLI ended the turn without a reply. It said: …" in the chat.
+- **Merge conflicts are left for the agent** (`worker/git.rs` `mark_conflicts`): when merging a chat's branch into main conflicts, main is merged into the chat's own worktree with the conflicts marked (`merge --no-commit`). The agent only edits files, which Codex can do in its sandbox (it can't run git there and used to copy main's files by hand, which conflicted again). `commit_all` (Commit changes, and Accept's commit) then makes the merge commit, and refuses while a `<<<<<<<` marker is left.
+- **Assign work offers the backlog** to the project's managers (`assign-wizard.tsx`), never a group (epic, or a story with subtasks). `POST /tasks/{id}/start` on a backlog task now needs the manager role, as the board's move out of the backlog does.
+
+Checked: real `agy` 1.5 with `--mode=accept-edits --settings '{"permissions":{"allow":["command(*)"]}}'` ran `ls` and answered (without it: "jetski: no output produced"); unit tests (`a_conflict_is_resolved_by_editing_files_only`, modes and settings), the worker test (a stand-in agy's silent turn shows its stderr), an API test (an editor can't start a backlog task), a web test (the wizard lists a backlog task, not a story with subtasks). Not checked live on app.scraptron.com yet: needs a deploy and new workers.
+
 ## Latest (2026-12-12): Dashboard cards and charts
 
 Branch `feat/dashboard-cards-charts`.

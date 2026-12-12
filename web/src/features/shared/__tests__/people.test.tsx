@@ -312,6 +312,31 @@ describe('Assign an existing task', () => {
   })
 })
 
+describe('Assign a backlog task', () => {
+  it('offers the backlog to the project manager and starts it, but never a story with subtasks', async () => {
+    const user = userEvent.setup()
+    const db = new LocalDb()
+    const p = await new LocalProjectRepository(db).create({ name: 'MyApp' })
+    const lina = await new LocalAgentRepository(db).create({ name: 'ios-dev', display_name: 'Lina' })
+    if (!p.ok || !lina.ok) throw new Error('setup')
+    const tasks = new LocalTaskRepository(db)
+    await tasks.create({ project_id: p.value.id, title: 'Sticky navbar', status: 'backlog' })
+    const story = await tasks.create({ project_id: p.value.id, title: 'Loyalty card', status: 'backlog', kind: 'story' })
+    if (!story.ok) throw new Error('setup')
+    const sub = await tasks.create({ project_id: p.value.id, title: 'Stamp slots', status: 'backlog', kind: 'subtask', parent_id: story.value.id })
+    if (!sub.ok) throw new Error(JSON.stringify(sub))
+    renderApp(<AssignWizard projectId={p.value.id} agentId={lina.value.id} onClose={() => {}} />, { db })
+    const dialog = await screen.findByRole('dialog', { name: 'Assign work' })
+    await user.click(await within(dialog).findByRole('option', { name: /This Mac/ }))
+    await user.click(within(dialog).getByRole('option', { name: /Claude Code/ }))
+    await user.click(within(dialog).getByRole('option', { name: /Lina/ }))
+    expect(within(dialog).queryByRole('option', { name: /^Loyalty card/ })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('option', { name: /Sticky navbar/ }))
+    await user.click(within(dialog).getByRole('button', { name: 'Assign and start' }))
+    await waitFor(() => expect(db.tasks.find((x) => x.title === 'Sticky navbar')?.status).toBe('running'))
+  })
+})
+
 describe('Project repository check', () => {
   it('warns when the repository is not on the worker, and shows a local-only repo', async () => {
     const user = userEvent.setup()

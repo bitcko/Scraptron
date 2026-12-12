@@ -29,5 +29,5 @@ From a chat's **Changes** view: **Merge into main** (the project's main branch) 
 
 ## What can go wrong
 
-- **Merge conflict:** the toast says so. Send the task back asking the agent to merge main into its branch and resolve it.
+- **Merge conflict:** the toast says which files. Scraptron merges main into the chat's own worktree and leaves the conflicts marked there. Send the task back so the agent resolves them (it only edits files, so Codex can too), then Accept again: if the agent didn't commit, Accept commits the merge for it. Commit changes refuses while conflict markers are left.
 - **"Nothing changed on its branch":** the agent answered without changing files. Send it back with what you expected.

@@ -111,8 +111,8 @@ describe('sitemap and robots', () => {
     expect(lastModified(['no/such/file.md'], root)).toBeUndefined()
   })
 
-  it('lets everything be crawled but the API, and names the sitemap', () => {
-    expect(robots()).toEqual({ rules: { userAgent: '*', allow: '/', disallow: '/api/' }, sitemap: `${SITE}/sitemap.xml` })
+  it('lets everything be crawled (the static site has no API), and names the sitemap', () => {
+    expect(robots()).toEqual({ rules: { userAgent: '*', allow: '/' }, sitemap: `${SITE}/sitemap.xml` })
   })
 })
 

@@ -5,7 +5,7 @@
 #
 #   app      build the server image on the EC2 instance from the public repository's main, restart the main server
 #   demo     the same image, for the demo server on the same instance
-#   landing  wait until the landing page server (Lightsail) has rebuilt main; it checks every 2 minutes by itself
+#   landing  build the landing site (a static Next.js export) from main and publish it to S3 behind CloudFront
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
 #            install line and self-update can hand it to workers like this one (the server is Linux)
 #   workers-all  the same for every platform `make worker-binaries` builds here (Macs, Linux in Docker,
@@ -163,21 +163,44 @@ $get
 docker image prune -f >/dev/null"
 }
 
-# landing: the Lightsail instance checks main every 2 minutes and rebuilds; wait until it says it runs the
-# published commit (https://<domain>/.well-known/landing-rev).
+# landing: builds the published commit as a static site (Next.js export, landing/out) with the public values
+# Terraform gives (landing_build_env), uploads it to the private S3 bucket and clears CloudFront's cache.
+# Hashed assets (/_next/static) are kept a year; pages a few minutes in browsers, until the next deploy at
+# CloudFront. Nothing secret goes into the site: the contact form posts to the Scraptron server.
 deploy_landing() {
-  local domain ip live
+  local bucket dist cf domain env dir live inv
+  bucket=$(out landing_bucket)
+  dist=$(out landing_distribution_id)
+  cf=$(out landing_cloudfront_domain)
   domain=$(tfvar landing_domain)
-  # Ask the server itself, so a stale DNS cache on this machine can't answer instead.
-  ip=$(out landing_ip)
-  say "Waiting for https://$domain ($ip) to run ${published:0:7} (it checks every 2 minutes, then builds for a few)"
-  for _ in $(seq 1 60); do
-    live=$(curl -fsS --max-time 10 --resolve "$domain:443:$ip" "https://$domain/.well-known/landing-rev" 2>/dev/null | tr -d '[:space:]' || true)
-    [ "$live" = "$published" ] && { echo "https://$domain runs ${published:0:7}"; return 0; }
-    sleep 20
-  done
-  echo "https://$domain still runs ${live:0:7} after 20 minutes. In the Lightsail browser console: sudo tail /var/log/landing-update.log" >&2
-  return 1
+  env=$("$tf" output -no-color -json landing_build_env)
+  dir=$(mktemp -d)
+  say "Building the landing site at ${published:0:7}"
+  git fetch -q "$repo_url" "$branch"
+  git archive "$published" landing web/src | tar -x -C "$dir"
+  (
+    cd "$dir/landing"
+    # Only the four public build values, from Terraform's output (never the environment of this shell).
+    eval "$(python3 -c 'import json,shlex,sys; e=json.load(sys.stdin); [print("export %s=%s" % (k, shlex.quote(e[k]))) for k in ("SCRAPTRON_SITE_URL","SCRAPTRON_CONTACT_API","SCRAPTRON_CONTACT_EMAIL","SCRAPTRON_RECAPTCHA_SITE_KEY")]' <<<"$env")"
+    export NEXT_TELEMETRY_DISABLED=1
+    npm ci --no-audit --no-fund --silent
+    npm run build >/dev/null
+    mkdir -p out/.well-known
+    printf '%s\n' "$published" >out/.well-known/landing-rev
+  )
+  say "Uploading to s3://$bucket"
+  aws s3 sync "$dir/landing/out/_next/static" "s3://$bucket/_next/static" --region "$region" --only-show-errors \
+    --cache-control 'public, max-age=31536000, immutable'
+  aws s3 sync "$dir/landing/out" "s3://$bucket" --region "$region" --only-show-errors --delete --exclude '_next/static/*' \
+    --cache-control 'public, max-age=300, s-maxage=31536000'
+  # Assets of older builds are kept (pages still open may load them); versioning drops them after 30 days.
+  inv=$(aws cloudfront create-invalidation --distribution-id "$dist" --paths '/*' --query Invalidation.Id --output text)
+  say "Clearing CloudFront's cache ($inv)"
+  aws cloudfront wait invalidation-completed --distribution-id "$dist" --id "$inv"
+  rm -rf "$dir"
+  live=$(curl -fsS --max-time 10 "https://$cf/.well-known/landing-rev" | tr -d '[:space:]' || true)
+  [ "$live" = "$published" ] || { echo "https://$cf answers ${live:0:7}, not ${published:0:7}." >&2; return 1; }
+  echo "https://$cf runs ${published:0:7} (https://$domain once its DNS points there)"
 }
 
 # workers: the binary rides in a one-file image (FROM scratch, nothing to download) through the ECR repository

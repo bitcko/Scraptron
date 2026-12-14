@@ -35,12 +35,12 @@ export function GitHubLink({ count }: { count?: number | null }) {
   )
 }
 
-/** Asks GitHub for the count on the server (kept an hour), then draws the link with it. */
+/** Asks GitHub for the count when the site is built, then draws the link with it. */
 async function GitHubLinkWithCount() {
   return <GitHubLink count={await contributorCount()} />
 }
 
-/** The link straight away, with the count streamed in when GitHub answers, so a slow GitHub never holds the page. */
+/** The link, with the count when GitHub answered at build time (the plain link when it didn't). */
 export function GitHubNavLink() {
   return (
     <Suspense fallback={<GitHubLink />}>

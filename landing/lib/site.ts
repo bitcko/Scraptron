@@ -1,5 +1,6 @@
 /**
- * Addresses the landing page needs, read on the server at each request so one build serves any deployment.
+ * Addresses the landing page needs, read when the site is built (it is static): build it with the values of
+ * the place it will be published.
  * Only http(s) addresses are used; anything else falls back to the local default.
  */
 const httpUrl = (value: string | undefined, fallback: string) => {
@@ -31,13 +32,14 @@ export const analyticsId = () => {
 /** Where the source and the issue tracker live. */
 export const REPO_URL = 'https://github.com/bitcko/Scraptron'
 
-/** Where scraptron.com's own contact form goes: the demo server, where admins make demo accounts from it. */
-export const OWN_CONTACT_API = 'https://demo.scraptron.com/api/contact'
+/** Where scraptron.com's own contact form goes: the hosted app, where admins answer it (Demo requests). */
+export const OWN_CONTACT_API = 'https://app.scraptron.com/api/contact'
 
 /**
  * The Scraptron server's contact endpoint (`SCRAPTRON_CONTACT_API`, e.g. https://app.example.com/api/contact).
- * With it, the contact form sends through the server's email (Amazon SES); without it, the form falls back
- * to the visitor's own email app. Unset at scraptron.com, it is Scraptron's own demo server; elsewhere empty.
+ * The visitor's browser posts the form there (the server must have this site as `SCRAPTRON_SITE_URL`), and the
+ * server emails it (Amazon SES); without it, the form falls back to the visitor's own email app. Unset at
+ * scraptron.com, it is Scraptron's own hosted app; elsewhere empty.
  */
 export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_CONTACT_API : '')
 

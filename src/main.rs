@@ -290,7 +290,8 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
             match std::env::var("SCRAPTRON_CONTACT_TO").ok().filter(|v| !v.trim().is_empty()).map(|v| scraptron::validate::email(&v)) {
                 Some(Ok(to)) => {
                     tracing::info!("contact form on");
-                    security = security.with_contact(to);
+                    let site = std::env::var("SCRAPTRON_SITE_URL").unwrap_or_else(|_| "https://scraptron.com".into());
+                    security = security.with_contact(to).with_contact_site(&site);
                     if let Some(c) = scraptron::captcha::Captcha::from_env() {
                         tracing::info!("contact form: reCAPTCHA on");
                         security = security.with_captcha(c);

@@ -18,7 +18,7 @@ use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, Salt
 use argon2::Argon2;
 use axum::body::Body;
 use axum::extract::{ConnectInfo, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, Request};
+use axum::http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use sha2::{Digest, Sha256};
@@ -215,14 +215,39 @@ fn public(path: &str) -> bool {
 pub async fn guard(State(state): State<AppState>, mut req: Request<Body>, next: Next) -> Response {
     let method = req.method().to_string();
     let path = req.uri().path().to_string();
-    let res = match check(&state, &mut req).await {
+    // The website's contact form, sent from the visitor's browser on another origin (a static page).
+    let website = state
+        .security
+        .contact_origin(&path, req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok()))
+        .and_then(|o| HeaderValue::from_str(o).ok());
+    if let (Some(o), true) = (&website, req.method() == Method::OPTIONS) {
+        return contact_preflight(o.clone());
+    }
+    let mut res = match check(&state, &mut req).await {
         Ok(()) => whole(next.run(req)).await,
         Err(e) => e.into_response(),
     };
+    if let Some(o) = website {
+        let h = res.headers_mut();
+        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, o);
+        h.append(header::VARY, HeaderValue::from_static("origin"));
+    }
     if res.status().is_server_error() && path.starts_with("/api/") && path != "/api/health" {
         let note = res.extensions().get::<crate::routes::health::ErrorNote>().cloned();
         crate::routes::health::record(&state, &method, &path, res.status().as_u16(), note.as_ref()).await;
     }
+    res
+}
+
+/// The browser's question before the contact form posts JSON from the website: only POST, only `content-type`.
+fn contact_preflight(origin: HeaderValue) -> Response {
+    let mut res = StatusCode::NO_CONTENT.into_response();
+    let h = res.headers_mut();
+    h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+    h.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static("POST"));
+    h.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("content-type"));
+    h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
+    h.insert(header::VARY, HeaderValue::from_static("origin"));
     res
 }
 
@@ -242,6 +267,8 @@ async fn check(state: &AppState, req: &mut Request<Body>) -> Result<(), AppError
 
     let host = headers.get(header::HOST).and_then(|v| v.to_str().ok()).unwrap_or("");
     let origin = headers.get(header::ORIGIN).and_then(|v| v.to_str().ok());
+    // The website's contact form: its own origin, only for that one path (no cookie or token goes with it).
+    let website = sec.contact_origin(req.uri().path(), origin).is_some();
     if network {
         // Other people's browsers use whatever name reaches this Mac; the page must be its own origin.
         if let Some(o) = origin {
@@ -255,14 +282,14 @@ async fn check(state: &AppState, req: &mut Request<Body>) -> Result<(), AppError
             return Err(AppError::Forbidden("Forbidden host.".into()));
         }
         // Other websites: a browser always sends Origin on cross-site requests and on POST.
-        if let Some(o) = origin {
+        if let Some(o) = origin.filter(|_| !website) {
             if !sec.allowed_origins.iter().any(|x| x == o) {
                 return Err(AppError::Forbidden("Forbidden origin.".into()));
             }
         }
     }
     let site = headers.get("sec-fetch-site").and_then(|v| v.to_str().ok()).unwrap_or("none");
-    if req.method() != Method::GET && site == "cross-site" {
+    if req.method() != Method::GET && site == "cross-site" && !website {
         return Err(AppError::Forbidden("Forbidden cross-site request.".into()));
     }
 

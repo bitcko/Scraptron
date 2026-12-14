@@ -1,8 +1,9 @@
 'use client'
 
 import Script from 'next/script'
-import { useId, useState, type FormEvent } from 'react'
-import { LIMITS, REASONS, contactBody, contactSubject, mailtoHref, validateContact, type ContactErrors, type ContactForm as Form, type Reason } from '@/lib/contact'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { LIMITS, REASONS, contactBody, contactSubject, mailtoHref, reasonFrom, validateContact, type ContactErrors, type ContactForm as Form, type Reason } from '@/lib/contact'
+import { sendContact } from '@/lib/contact-send'
 
 /** What the message box suggests writing, by reason. */
 const PLACEHOLDER: Record<Reason, string> = {
@@ -28,23 +29,30 @@ function recaptchaToken(key: string): Promise<string> {
   })
 }
 
-/** Sending through the page's own route: under way, sent (the answer), or failed (why). */
+/** Sending to the Scraptron server: under way, sent (the answer), or failed (why). */
 type Sent = { state: 'idle' } | { state: 'sending' } | { state: 'sent'; message: string } | { state: 'failed'; error: string }
 
 /**
- * The contact form. With `canSend` (the site has `SCRAPTRON_CONTACT_API`), a valid form is sent by email
- * through the Scraptron server, and if that fails the visitor can still write the email themselves. Without
+ * The contact form. With `api` (the site's `SCRAPTRON_CONTACT_API`, fixed at build time), the visitor's browser
+ * sends a valid form to that Scraptron server, which emails the team; if that fails the visitor can still write
+ * the email themselves. The page is static, so `?reason=` is read here, in the browser. Without
  * it, a valid form opens the visitor's own email app with the message filled in (`to`, from
  * `SCRAPTRON_CONTACT_EMAIL`). With neither, it says so and shows the message ready to copy, so nothing the
  * visitor wrote is lost. With `recaptcha` (a reCAPTCHA v3 site key), sending first asks Google for a token,
  * which the server checks.
  */
-export function ContactForm({ to, reason, canSend = false, recaptcha = '' }: { to: string; reason: Reason; canSend?: boolean; recaptcha?: string }) {
+export function ContactForm({ to, api = '', reason = 'install', recaptcha = '' }: { to: string; api?: string; reason?: Reason; recaptcha?: string }) {
+  const canSend = api !== ''
   const [form, setForm] = useState<Form>({ name: '', email: '', organization: '', reason, message: '' })
   const [errors, setErrors] = useState<ContactErrors>({})
   const [href, setHref] = useState('')
   const [sent, setSent] = useState<Sent>({ state: 'idle' })
   const ids = useId()
+  // A link such as /contact?reason=demo picks the reason once the page is open.
+  useEffect(() => {
+    const asked = new URLSearchParams(window.location.search).get('reason')
+    if (asked) setForm((f) => ({ ...f, reason: reasonFrom(asked) }))
+  }, [])
   const id = (k: string) => `${ids}-${k}`
 
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
@@ -62,10 +70,9 @@ export function ContactForm({ to, reason, canSend = false, recaptcha = '' }: { t
         setSent({ state: 'failed', error: 'We couldn’t check that you’re not a robot. Reload the page and try again.' })
         return
       }
-      const r = await fetch('/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(captcha ? { ...form, captcha } : form) })
-      const data = (await r.json().catch(() => ({}))) as { message?: string; error?: string }
-      if (r.ok) setSent({ state: 'sent', message: data.message ?? 'Thanks, your message is on its way.' })
-      else setSent({ state: 'failed', error: data.error ?? 'We couldn’t send your message just now.' })
+      const r = await sendContact(api, captcha ? { ...form, captcha } : form)
+      if (r.status === 200) setSent({ state: 'sent', message: r.body.message ?? 'Thanks, your message is on its way.' })
+      else setSent({ state: 'failed', error: r.body.error ?? 'We couldn’t send your message just now.' })
     } catch {
       setSent({ state: 'failed', error: 'We couldn’t reach the site. Check your connection and try again.' })
     }

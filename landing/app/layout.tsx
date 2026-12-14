@@ -7,7 +7,7 @@ import '../../web/src/ui/tokens.css'
 import './landing.css'
 
 /**
- * Built per request, so canonical addresses and share cards follow `SCRAPTRON_SITE_URL`. These are the
+ * Built with the site, so canonical addresses and share cards follow `SCRAPTRON_SITE_URL` at build time. These are the
  * site's defaults; every public page sets its own title, description, canonical address and share card
  * (`metadataFor`, from `PUBLIC_PAGES` in `lib/seo.ts`). No canonical here, so a page without one (the 404)
  * doesn't point at the home page.

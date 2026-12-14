@@ -1,5 +1,3 @@
-import { connection } from 'next/server'
-import { reasonFrom } from '@/lib/contact'
 import { metadataFor } from '@/lib/meta'
 import { PAGES } from '@/lib/nav'
 import { pageGraph } from '@/lib/seo'
@@ -10,10 +8,8 @@ import { ContactForm } from './contact-form'
 
 export const metadata = metadataFor(PAGES.contact)
 
-/** The contact page. `?reason=install` (or `demo`, `other`) picks the reason. */
-export default async function ContactPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  await connection()
-  const reason = reasonFrom((await searchParams).reason)
+/** The contact page. `?reason=install` (or `demo`, `other`) picks the reason, read in the browser (`ContactForm`). */
+export default function ContactPage() {
   return (
     <>
       <JsonLd data={pageGraph(siteUrl(), PAGES.contact)} />
@@ -30,7 +26,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
         <section className="page-section">
           <div className="wrap contact-grid">
             <div className="form-frame">
-              <ContactForm to={contactEmail()} reason={reason} canSend={contactApi() !== ''} recaptcha={contactApi() !== '' ? recaptchaSiteKey() : ''} />
+              <ContactForm to={contactEmail()} api={contactApi()} recaptcha={contactApi() !== '' ? recaptchaSiteKey() : ''} />
             </div>
             <aside className="contact-aside" aria-label="Good to know">
               <dl className="pairs pairs-one">

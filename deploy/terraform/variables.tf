@@ -112,15 +112,25 @@ variable "site_url" {
 }
 
 variable "landing_domain" {
-  description = "Serve the landing page (landing/, Next.js) from a Lightsail instance at this name (and www.). Empty: none."
+  description = "Serve the landing page (landing/, a static Next.js export) from a private S3 bucket behind CloudFront at this name (and www.). Empty: none."
   type        = string
   default     = ""
 }
 
-variable "landing_bundle" {
-  description = "The Lightsail plan for the landing page. micro_3_0 (1 GiB) builds with the swap file it sets up."
+variable "landing_attach_domain" {
+  description = "Put landing_domain and www. on the CloudFront distribution. Turn on once the certificate is issued (landing_cert_records in DNS, landing_cert_status = ISSUED)."
+  type        = bool
+  default     = false
+}
+
+variable "landing_price_class" {
+  description = "Which CloudFront edge locations serve the site. PriceClass_200 covers Europe, the Middle East, Africa, Asia and the Americas; PriceClass_All adds South America and Oceania at a higher price."
   type        = string
-  default     = "micro_3_0"
+  default     = "PriceClass_200"
+  validation {
+    condition     = contains(["PriceClass_100", "PriceClass_200", "PriceClass_All"], var.landing_price_class)
+    error_message = "landing_price_class must be PriceClass_100, PriceClass_200 or PriceClass_All."
+  }
 }
 
 variable "contact_email" {

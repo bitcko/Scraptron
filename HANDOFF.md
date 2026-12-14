@@ -1,5 +1,19 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): the landing page is a static site on S3 + CloudFront
+
+Branch `feat/landing-static-s3`. The landing page no longer needs a server: Next.js exports it (`output: 'export'`, `landing/out`), and it is served from a private S3 bucket behind CloudFront. The Lightsail landing instance goes away.
+
+- **Landing (`landing/`):** every page is static (no `connection()`; docs pages listed by `generateStaticParams`); settings (`SCRAPTRON_SITE_URL`, `SCRAPTRON_CONTACT_API`, …) are read at build time. The contact page reads `?reason=` in the browser. The contact form posts from the browser straight to the Scraptron server (`lib/contact-send.ts`); the page's own `/api/contact` route and its per-visitor limit are gone (the server limits per sender and per caller, and checks reCAPTCHA). scraptron.com's form now goes to `https://app.scraptron.com/api/contact` (was demo.). `Dockerfile` (standalone server) removed.
+- **CloudFront Function (`landing/cloudfront/site-function.js`):** `www.` → bare domain in one hop, `/board`, `/tools`, `/status` redirects (were in `next.config.ts`), trailing slash → redirect, clean addresses → `.html` files. Tested by `lib/__tests__/site-function.test.ts`, which loads the file as CloudFront runs it.
+- **Server (`src/auth.rs`, `state.rs`, `main.rs`):** `POST /api/contact` (and its CORS preflight) accepts the website's origin, `SCRAPTRON_SITE_URL` and its `www.` (`Security::with_contact_site`, `contact_origin`), only with the contact form on. No other path, no cookies; any other origin is still refused. API test `contact_form_takes_the_websites_origin_only`.
+- **Terraform (`deploy/terraform/landing.tf`):** private bucket (public access blocked, BucketOwnerEnforced, SSE, versioning with 30-day expiry of old versions, TLS-only policy, readable only by the distribution through OAC), ACM certificate in us-east-1, CloudFront (HTTPS only, TLS 1.2+, HTTP/3, `PriceClass_200`), a response headers policy (HSTS, CSP, `frame-ancestors 'none'`/DENY, nosniff, strict referrer policy, permissions policy) and the function. Two steps: apply, add `landing_cert_records`, then `landing_attach_domain = true`. The Lightsail resources and `landing-data.sh.tftpl` are removed; `landing_bundle` is gone.
+- **Deploy (`scripts/deploy.sh landing`):** builds the published commit here with `landing_build_env`, syncs `out/` to S3 (`_next/static` immutable for a year, pages `max-age=300`), invalidates `/*`, and checks `/.well-known/landing-rev` on the CloudFront name.
+
+Checked: `cargo build`, the contact API tests (new CORS test included), landing typecheck/tests/build (the export lists every page and docs page); the exported site served locally through the same function and the Terraform CSP in a real browser: no CSP violations on the home page, How it works, the contact page (reCAPTCHA loads, `?reason=demo` picks A demo), docs, `/board` redirect, trailing slash, 404 page. `tofu validate` passes. Read-only in the consoles: the AWS project (517355424617) has no CloudFront distribution or us-east-1 certificate yet, SES is out of the sandbox (50,000 a day); Cloudflare has `scraptron.com` and `www.` as A records to the Lightsail IP (DNS only, 5 min), no CAA record.
+
+Not done (needs the owner's go-ahead): the Terraform apply, the first `deploy.sh landing`, the certificate CNAMEs and the DNS switch in Cloudflare, the app server deploy (so it takes the website's origin before the site moves), and removing the Lightsail instance (`deploy/terraform/README.md` → "Moving from the Lightsail landing instance").
+
 ## Latest (2026-12-12): Antigravity commands in Auto, conflicts left for the agent, backlog in Assign work
 
 Found by the end-to-end run of a Next.js coffee-shop landing page (project coffee-shop-landing on app.scraptron.com).

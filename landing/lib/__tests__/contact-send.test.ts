@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SendLimits, captchaFrom, formFrom, sendContact } from '../contact-send'
+import { captchaFrom, formFrom, sendContact } from '../contact-send'
 
 const good = { name: ' Ada ', email: 'ada@example.com', organization: '', reason: 'demo', message: 'I would like to see the board.' }
 const reply = (status: number, body: object) => Promise.resolve(new Response(JSON.stringify(body), { status }))
@@ -43,11 +43,5 @@ describe('sending the contact form', () => {
   it('keeps only string fields, so nothing else reaches the server', () => {
     expect(formFrom({ ...good, to: 'x@y.z', name: 5 })).toEqual({ name: '', email: good.email, organization: '', reason: 'demo', message: good.message })
     expect(formFrom(null)).toBeNull()
-  })
-
-  it('limits how often one visitor sends', () => {
-    const l = new SendLimits(2, 1000)
-    expect([l.take('a', 0), l.take('a', 1), l.take('a', 2), l.take('b', 2)]).toEqual([true, true, false, true])
-    expect(l.take('a', 1500)).toBe(true)
   })
 })

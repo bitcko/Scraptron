@@ -1,4 +1,3 @@
-import { connection } from 'next/server'
 import { HOW_PARTS } from '@/lib/details'
 import { metadataFor } from '@/lib/meta'
 import { PAGES } from '@/lib/nav'
@@ -24,8 +23,7 @@ const PARTS = [
  * One page for how Scraptron works: the flow to click through (with the queue folded away), then the board and
  * your tools as short cards. `/board` and `/tools` redirect to their sections here. Rendered on the server.
  */
-export default async function HowItWorksPage() {
-  await connection()
+export default function HowItWorksPage() {
   return (
     <>
       <JsonLd data={pageGraph(siteUrl(), PAGES.how)} />

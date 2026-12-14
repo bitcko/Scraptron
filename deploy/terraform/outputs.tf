@@ -31,20 +31,50 @@ output "demo_url" {
   value = var.demo_domain != "" ? "https://${var.demo_domain}" : null
 }
 
-output "landing_ip" {
-  description = "The landing page's static IP: point landing_domain and www. here."
-  value       = local.landing ? aws_lightsail_static_ip.landing[0].ip_address : null
+output "landing_cloudfront_domain" {
+  description = "The landing site's CloudFront name: it answers there at once; point landing_domain and www. here (CNAME, DNS only) once landing_attach_domain is on."
+  value       = local.landing ? aws_cloudfront_distribution.landing[0].domain_name : null
 }
 
+output "landing_cert_records" {
+  description = "Add these CNAMEs (DNS only) so ACM can issue the landing site's certificate; then set landing_attach_domain = true and apply again."
+  value = local.landing ? [for o in aws_acm_certificate.landing[0].domain_validation_options :
+  { type = o.resource_record_type, name = o.resource_record_name, value = o.resource_record_value }] : []
+}
+
+output "landing_cert_status" {
+  value = local.landing ? aws_acm_certificate.landing[0].status : null
+}
+
+output "landing_bucket" {
+  description = "Where scripts/deploy.sh landing puts the exported site."
+  value       = local.landing ? aws_s3_bucket.landing[0].id : null
+}
+
+output "landing_distribution_id" {
+  description = "The CloudFront distribution scripts/deploy.sh landing clears after each upload."
+  value       = local.landing ? aws_cloudfront_distribution.landing[0].id : null
+}
+
+output "landing_build_env" {
+  description = "What the landing site is built with (scripts/deploy.sh landing): all public, nothing secret."
+  value = local.landing ? {
+    SCRAPTRON_SITE_URL           = "https://${var.landing_domain}"
+    SCRAPTRON_CONTACT_API        = local.contact_api
+    SCRAPTRON_CONTACT_EMAIL      = var.contact_email
+    SCRAPTRON_RECAPTCHA_SITE_KEY = var.recaptcha_site_key
+  } : null
+}
 
 output "dns_records" {
-  description = "Every DNS record to add at your DNS host (A records DNS-only, not proxied, so Caddy can get certificates)."
+  description = "Every DNS record to add at your DNS host (DNS only, not proxied: Caddy and CloudFront need the traffic)."
   value = concat(
     [{ type = "A", name = var.domain, value = aws_eip.this.public_ip }],
     var.demo_domain != "" ? [{ type = "A", name = var.demo_domain, value = aws_eip.this.public_ip }] : [],
-    local.landing ? [
-      { type = "A", name = var.landing_domain, value = aws_lightsail_static_ip.landing[0].ip_address },
-      { type = "A", name = "www.${var.landing_domain}", value = aws_lightsail_static_ip.landing[0].ip_address },
+    # The landing site: Cloudflare flattens a CNAME at the bare domain. Only once landing_attach_domain is on.
+    local.landing && var.landing_attach_domain ? [
+      { type = "CNAME", name = var.landing_domain, value = aws_cloudfront_distribution.landing[0].domain_name },
+      { type = "CNAME", name = local.landing_www, value = aws_cloudfront_distribution.landing[0].domain_name },
     ] : [],
     local.mail ? concat(
       [for t in aws_sesv2_email_identity.mail[0].dkim_signing_attributes[0].tokens :
@@ -63,10 +93,6 @@ output "dns_records" {
 output "image_repository" {
   description = "Where scripts/deploy.sh pushes the server image."
   value       = aws_ecr_repository.server.repository_url
-}
-
-output "landing_instance" {
-  value = local.landing ? aws_lightsail_instance.landing[0].name : null
 }
 
 output "mail_bucket" {

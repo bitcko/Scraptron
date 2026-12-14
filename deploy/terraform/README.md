@@ -53,10 +53,29 @@ On the instance: `sudo cat /srv/scraptron/scraptron/setup-code`. Open `./tf.sh o
 ## Email (Amazon SES)
 
 - **Sending:** `mail_domain` and `mail_from` (e.g. `Scraptron <info@example.com>`). Add the `dns_records` (DKIM, MAIL FROM, DMARC). A new account is in the SES sandbox and only mails verified addresses: ask for production access in the SES console.
-- **Contact form:** `contact_email` (e.g. `info@example.com`): the server mails the website's contact form there (`SCRAPTRON_CONTACT_TO`) and the landing page sends through it (`SCRAPTRON_CONTACT_API`).
+- **Contact form:** `contact_email` (e.g. `info@example.com`): the server mails the website's contact form there (`SCRAPTRON_CONTACT_TO`); the landing page is built to post to it from the visitor's browser (`SCRAPTRON_CONTACT_API`), and the server takes that only from `site_url` and its `www.` (`SCRAPTRON_SITE_URL`).
 - **Receiving:** `mail_inbox` (e.g. `info@example.com`) makes SES receive that address into a private S3 bucket (90 days, `mail_bucket` output), and `mail_forward_to` forwards each message to your own inbox through a small Lambda (`mail-forward/forward.py`, from the inbox's address, the sender as Reply-To, spam and viruses dropped). Add the MX record from `dns_records`: it **replaces any other mail host** of the domain (for example Cloudflare Email Routing). While in the sandbox, verify `mail_forward_to` in SES first. Test the forwarder with `python3 -m unittest discover -s deploy/terraform/mail-forward`.
 - **reCAPTCHA:** make a v3 key at google.com/recaptcha/admin for the landing domain. `recaptcha_site_key` goes to the landing page (`SCRAPTRON_RECAPTCHA_SITE_KEY`); the secret key goes into the server's `/opt/scraptron/deploy/ec2/.env` as `SCRAPTRON_RECAPTCHA_SECRET` by hand (never in user data), then restart the server. With the secret set, the contact form refuses messages without a token Google passes, so set the site key first.
-- **An instance made before these settings** keeps its old `.env` and service files (`user_data` changes are ignored). Add `SCRAPTRON_CONTACT_TO=info@example.com` (and the new `SCRAPTRON_MAIL_FROM`) to `/opt/scraptron/deploy/ec2/.env` and restart the server; on the landing instance add `Environment=SCRAPTRON_CONTACT_API=https://<app domain>/api/contact` to `/etc/systemd/system/landing.service`, then `systemctl daemon-reload` and `systemctl restart landing`.
+- **An instance made before these settings** keeps its old `.env` and service files (`user_data` changes are ignored). Add `SCRAPTRON_CONTACT_TO=info@example.com` (and the new `SCRAPTRON_MAIL_FROM`) to `/opt/scraptron/deploy/ec2/.env` and restart the server.
+
+## Landing page (S3 + CloudFront)
+
+With `landing_domain` (e.g. `example.com`) the landing page (`landing/`, a static Next.js export) is served from a **private** S3 bucket behind CloudFront: all public access blocked, encrypted, versioned (old versions go after 30 days), TLS only, and readable only by its CloudFront distribution (Origin Access Control). CloudFront answers over HTTPS only (TLS 1.2 or newer) with security headers (HSTS, a Content-Security-Policy, no framing, nosniff, a strict referrer policy), and a small function (`landing/cloudfront/site-function.js`) sends `www.` to the bare domain, old addresses to their new places and clean addresses to the exported files. Nothing secret is in the site: the contact form posts from the visitor's browser to the Scraptron server, which sends the email with its own role.
+
+1. `./tf.sh apply` with `landing_attach_domain = false` (the default). The site answers at `landing_cloudfront_domain` (a `*.cloudfront.net` name).
+2. Publish it: `AWS_PROFILE=<profile> ../../scripts/deploy.sh landing`, and check the `cloudfront.net` address.
+3. Add `landing_cert_records` (CNAMEs, DNS only) at your DNS host. When `./tf.sh output landing_cert_status` says `ISSUED`, set `landing_attach_domain = true` and apply again.
+4. Point `landing_domain` and `www.` at `landing_cloudfront_domain` (CNAMEs, DNS only; Cloudflare flattens the one at the bare domain). `dns_records` lists them.
+
+The certificate is in us-east-1 because CloudFront takes certificates only from there; everything else stays in `region`. Cost at a small site's traffic: under $1 a month (S3 storage and requests; CloudFront's free tier covers 1 TB and 10 million requests a month).
+
+**Moving from the Lightsail landing instance** (made by an older version of this folder): do steps 1–4 while the old instance still serves the domain, with `-target` so the apply doesn't remove it yet:
+
+```bash
+./tf.sh apply -target=aws_cloudfront_distribution.landing -target=aws_s3_bucket_policy.landing -target=aws_s3_bucket_lifecycle_configuration.landing -target=aws_s3_bucket_server_side_encryption_configuration.landing -target=aws_s3_bucket_ownership_controls.landing
+```
+
+Once the domain points at CloudFront and the site answers there, a plain `./tf.sh apply` deletes the Lightsail instance and its static IP.
 
 ## Updates
 

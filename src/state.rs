@@ -50,6 +50,9 @@ pub struct Security {
     pub contact_to: Option<String>,
     /// reCAPTCHA for the contact form (`SCRAPTRON_RECAPTCHA_SECRET`): with it, a message needs a token Google passes.
     pub captcha: Option<crate::captcha::Captcha>,
+    /// The website whose contact form posts here from the browser (`SCRAPTRON_SITE_URL` and its `www.`):
+    /// a static page has no server of its own to pass the form on. Only `POST /api/contact` takes them.
+    pub contact_origins: Vec<String>,
 }
 
 /// The server's public address in hosted mode.
@@ -108,6 +111,7 @@ impl Security {
             demo_signup: true,
             contact_to: None,
             captcha: None,
+            contact_origins: Vec::new(),
         }
     }
 
@@ -124,6 +128,27 @@ impl Security {
     pub fn with_contact(mut self, to: String) -> Self {
         self.contact_to = Some(to);
         self
+    }
+
+    /// Lets the website at `site` (e.g. https://example.com, and https://www.example.com) send its contact
+    /// form straight from the visitor's browser. Anything that isn't a plain https origin is ignored.
+    pub fn with_contact_site(mut self, site: &str) -> Self {
+        let site = site.trim().trim_end_matches('/');
+        let Some(host) = site.strip_prefix("https://").filter(|h| !h.is_empty() && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == ':')) else {
+            return self;
+        };
+        let bare = host.strip_prefix("www.").unwrap_or(host);
+        for o in [format!("https://{bare}"), format!("https://www.{bare}")] {
+            if !self.contact_origins.contains(&o) {
+                self.contact_origins.push(o);
+            }
+        }
+        self
+    }
+
+    /// The page's origin when it is the website and the request is the contact form, so it may post cross-origin.
+    pub fn contact_origin<'a>(&self, path: &str, origin: Option<&'a str>) -> Option<&'a str> {
+        origin.filter(|o| path == "/api/contact" && self.contact_to.is_some() && self.contact_origins.iter().any(|x| x == o))
     }
 
     pub fn with_captcha(mut self, c: crate::captcha::Captcha) -> Self {

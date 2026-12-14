@@ -1,5 +1,10 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
+
+- **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).
+- **Demo data:** the `scraptron_demo` database, `/srv/scraptron/demo` and the demo server's image are deleted from the server (the daily disk snapshots keep them for 7 days).
+
 ## Latest (2026-12-14): llms.txt for AI assistants; guards on button names and lists
 
 Branch `feat/landing-llms-a11y`.

@@ -44,7 +44,7 @@ export const OWN_CONTACT_API = 'https://app.scraptron.com/api/contact'
 export const contactApi = () => httpUrl(process.env.SCRAPTRON_CONTACT_API, /^https:\/\/(www\.)?scraptron\.com$/.test(siteUrl()) ? OWN_CONTACT_API : '')
 
 /** Scraptron's own reCAPTCHA v3 site key (public; Google Cloud project scraptron-recaptcha, domain scraptron.com). */
-export const OWN_RECAPTCHA_SITE_KEY = '6LeAekIuAAAAACBAysIX0WVT9evPFaGoPXScaDjS'
+export const OWN_RECAPTCHA_SITE_KEY = '6LfyY0cuAAAAAN0jDOAMlpG-RanDJSqa8psUCxkw'
 
 /**
  * The reCAPTCHA v3 site key for the contact form (`SCRAPTRON_RECAPTCHA_SITE_KEY`), or Scraptron's own when this

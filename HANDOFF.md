@@ -1,5 +1,18 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): demo accounts live on app.scraptron.com; the demo server is gone
+
+Branch `feat/demo-in-app` (on top of `chore/deploy-build-local`). One server for everyone: demo accounts are a kind of account, not a kind of server.
+
+- **Server:** `SCRAPTRON_DEMO_DAYS` now only says how long a demo account made from a contact request lasts (and turns on **Make account**). Accepting an invite never sets `users.expires_at` any more, so on a server with demo accounts on, invited people's accounts never close (before, every invited account on a demo server closed). Public sign-up is removed (`/api/auth/signup`, `SCRAPTRON_DEMO_SIGNUP`, the `demo_signup` field in `/api/auth/status`, the sign-up email). A demo account can't create any invite (workspace, project, machine, account): `account::create_invite` refuses it, so it mails nobody and no real person's work hangs on an account that is deleted in days.
+- **Web:** the `/signup` screen, its link on the sign-in page, `signup` in the people repository and the sign-up strings are gone; the spam hint on the forgot-password screen is now `Auth.emailSpam`.
+- **Deploy:** the `demo` compose service, the `demo` deploy target, `/srv/scraptron/demo`, `demo_domain` and `demo_signup` (Terraform) and the `demo_url` output are removed. `demo_days` (default 3, 0 = off) goes to the app as `SCRAPTRON_DEMO_DAYS`. Caddy mounts `Caddyfile` only. `deploy/ec2/Caddyfile.demo` and `deploy/ec2/initdb/10-demo.sql` are now unused (to be deleted).
+- **Live data before the change:** the demo server's database had no open demo accounts and 4 contact requests, all handled; app had none.
+
+Checked: API tests `demo_accounts_close_on_the_main_server_and_real_ones_stay` (demo account made from a request lasts 3 days, can't invite to the workspace or a project, no email goes out; an invited colleague's account has no end and survives the purge), `demo_requests_become_accounts_made_by_an_admin`, `there_is_no_public_sign_up`; web tests (no sign-up offered with demo accounts on).
+
+Cut-over on the server (after merge): add `SCRAPTRON_DEMO_DAYS=3` to `/opt/scraptron/deploy/ec2/.env` and drop `COMPOSE_PROFILES`, `SCRAPTRON_CADDYFILE`, `SCRAPTRON_DEMO_*`; deploy app; `docker compose rm -sf demo`; remove the `demo.scraptron.com` record in Cloudflare. The `scraptron_demo` database and `/srv/scraptron/demo` stay until the owner says to delete them.
+
 ## Latest (2026-12-14): server images built locally by default, so the server fits a t4g.micro
 
 Branch `chore/deploy-build-local`. Comes from the cost study (`docs/CLOUD-COST-STUDY.md`, kept local). The server averages 3% CPU and about 420 MB of memory; only building the image on the box needs a t4g.small.

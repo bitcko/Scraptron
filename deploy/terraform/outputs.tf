@@ -27,10 +27,6 @@ output "build_log" {
   value       = "sudo tail -f /var/log/scraptron-setup.log"
 }
 
-output "demo_url" {
-  value = var.demo_domain != "" ? "https://${var.demo_domain}" : null
-}
-
 output "landing_cloudfront_domain" {
   description = "The landing site's CloudFront name: it answers there at once; point landing_domain and www. here (CNAME, DNS only) once landing_attach_domain is on."
   value       = local.landing ? aws_cloudfront_distribution.landing[0].domain_name : null
@@ -70,7 +66,6 @@ output "dns_records" {
   description = "Every DNS record to add at your DNS host (DNS only, not proxied: Caddy and CloudFront need the traffic)."
   value = concat(
     [{ type = "A", name = var.domain, value = aws_eip.this.public_ip }],
-    var.demo_domain != "" ? [{ type = "A", name = var.demo_domain, value = aws_eip.this.public_ip }] : [],
     # The landing site: Cloudflare flattens a CNAME at the bare domain. Only once landing_attach_domain is on.
     local.landing && var.landing_attach_domain ? [
       { type = "CNAME", name = var.landing_domain, value = aws_cloudfront_distribution.landing[0].domain_name },

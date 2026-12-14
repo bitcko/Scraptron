@@ -14,7 +14,6 @@ const request = (id: string, name: string, email: string, reason = 'demo', label
 function demoServer() {
   const people = new LocalPeople()
   people.demoDays = 5
-  people.demoSignup = false
   people.demoRequests = [request('r1', 'Ada', 'ada@example.com'), request('r2', 'Bob', 'bob@example.com', 'install', 'Private install or support')]
   return people
 }
@@ -86,13 +85,5 @@ describe('Demo requests', () => {
     expect(screen.getByRole('link', { name: 'Forgot your password?' })).toBeInTheDocument()
     expect(screen.queryByText('New here?')).not.toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Try it free/ })).not.toBeInTheDocument()
-  })
-
-  it('says sign-up is closed when someone opens /signup anyway', async () => {
-    const people = demoServer()
-    people.me = null
-    renderApp(<GatedApp />, { people, route: '/signup' })
-    expect(await screen.findByRole('heading', { name: 'Sign-up is closed' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Send me the link' })).not.toBeInTheDocument()
   })
 })

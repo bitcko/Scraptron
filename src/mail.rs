@@ -337,22 +337,6 @@ fn article(role: &str) -> String {
     }
 }
 
-/// A visitor asked for a demo account: the link finishes it.
-pub fn demo_signup(to: &str, url: &str, days: i64, expires: DateTime<Utc>, site: &str) -> Email {
-    Letter {
-        preheader: "Finish making your Scraptron demo account.",
-        heading: "Finish your demo account",
-        paragraphs: vec![
-            "Thanks for trying Scraptron. Choose your name and a password with the button below, and you're in.".into(),
-            format!("Your demo account lasts {days} days. After that it is closed and everything in it is deleted: projects, chats, agents and notes. Install Scraptron on your own machine to keep your work."),
-        ],
-        button: "Finish my account",
-        url,
-        note: format!("The link works until {}. If you didn't ask for a demo account, ignore this email: nothing is made.", when(expires)),
-    }
-    .to(to, "Finish your Scraptron demo account", site)
-}
-
 /// A demo account closes within a day.
 pub fn demo_ending(to: &str, name: &str, ends: DateTime<Utc>, install_url: &str, site: &str) -> Email {
     Letter {

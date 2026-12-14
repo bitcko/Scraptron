@@ -65,10 +65,6 @@ export class AuthRepositoryImpl implements AuthRepository {
     const r = parseWith(await this.s.forgot(email), z.object({ message: z.string() }))
     return r.ok ? ok(r.value.message) : r
   }
-  signup = async (email: string) => {
-    const r = parseWith(await this.s.signup(email), z.object({ message: z.string() }))
-    return r.ok ? ok(r.value.message) : r
-  }
   resetPreview = async (token: string) => parseWith(await this.s.resetPreview(token), z.object({ email: z.string(), name: z.string() }))
   reset = async (token: string, password: string) => toVoid(await this.s.reset(token, password))
   logout = async () => toVoid(await this.s.logout())

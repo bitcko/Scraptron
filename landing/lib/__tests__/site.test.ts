@@ -146,7 +146,7 @@ describe('google analytics', () => {
 })
 
 describe('contact form endpoint', () => {
-  it('is the demo server at scraptron.com, the setting when given, and off elsewhere', () => {
+  it('is app.scraptron.com at scraptron.com, the setting when given, and off elsewhere', () => {
     const was = { site: process.env.SCRAPTRON_SITE_URL, api: process.env.SCRAPTRON_CONTACT_API }
     const set = (k: 'SCRAPTRON_SITE_URL' | 'SCRAPTRON_CONTACT_API', v: string | undefined) => {
       if (v === undefined) delete process.env[k]

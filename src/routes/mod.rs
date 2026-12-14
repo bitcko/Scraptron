@@ -78,7 +78,6 @@ pub fn router() -> Router<AppState> {
         .route("/workers/{id}/files", get(workers::browse))
         .route("/workers/{id}/shares/{user_id}", axum::routing::patch(workers::update_share).delete(workers::remove_share))
         .merge(account::router())
-        .merge(crate::demo::router())
         .merge(contact::router())
         .merge(demo_requests::router())
         .merge(access_tokens::router())

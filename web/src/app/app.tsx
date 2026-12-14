@@ -6,7 +6,7 @@ import { DashboardScreen } from '@/features/dashboard/components/dashboard-scree
 import { AppShell } from '@/features/shell/app-shell'
 import { routes } from '@/lib/routes'
 import { AuthGate } from '@/features/auth/auth-gate'
-import { ForgotScreen, InviteScreen, ResetScreen, SignupScreen } from '@/features/auth/auth-screens'
+import { ForgotScreen, InviteScreen, ResetScreen } from '@/features/auth/auth-screens'
 import { useUsageAvailable } from '@/features/usage/use-usage-view-model'
 import { LoadingSkeleton, type SkeletonVariant } from '@/ui/molecules'
 
@@ -79,7 +79,6 @@ export function GatedApp() {
       <Route path="/invite/:token" element={<InviteScreen />} />
       <Route path="/reset/:token" element={<ResetScreen />} />
       <Route path={routes.forgot} element={<ForgotScreen />} />
-      <Route path={routes.signup} element={<SignupScreen />} />
       <Route
         path="*"
         element={

@@ -6109,25 +6109,27 @@ async fn the_product_owner_and_agents_get_files_their_way(db: PgPool) {
     assert_eq!((s, r["text"].as_str()), (StatusCode::OK, Some("As a buyer, I want to pay by card")), "{r}");
 }
 
-/// A demo server: visitors sign up by email, get invites and reset links by email, are reminded a day
-/// before their account closes, and are deleted with what they made once it closes. Real accounts stay.
+/// Demo accounts on the main server: an admin makes one from a contact request; it can't invite anyone,
+/// gets a reminder a day before it closes, and is deleted with what it made once it closes. Accounts
+/// invited the usual way on the same server never close, and stay untouched.
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
-async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
+async fn demo_accounts_close_on_the_main_server_and_real_ones_stay(db: PgPool) {
     scraptron::routes::manager::ensure_manager(&db).await.unwrap();
     let public = scraptron::state::Public::parse("https://scraptron.example.com").unwrap();
     let security = Arc::new(
         Security::new(TOKEN.into(), 4780, false)
             .hosted(public, Some("setup-code-123".into()))
             .with_mail(scraptron::mail::Mailer::memory())
-            .with_demo(7),
+            .with_contact("info@example.com".into())
+            .with_demo(3),
     );
     let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
     let app = scraptron::app(state.clone());
     let mail = || security.mail.as_ref().unwrap().sent();
 
     let (_, st) = public_call("GET", "/api/auth/status").send(&app).await;
-    assert_eq!(st["demo_days"], 7);
-    assert_eq!(st["demo_signup"], true);
+    assert_eq!(st["demo_days"], 3);
+    assert!(st.get("demo_signup").is_none(), "{st}");
     assert_eq!(st["email"], true);
     let (_, _, owner) = public_call("POST", "/api/auth/setup")
         .json(json!({"email": "ceo@example.com", "name": "Owner", "password": "a long password", "setup_code": "setup-code-123"}))
@@ -6135,25 +6137,46 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
         .await;
     let owner = owner.unwrap();
 
-    // Sign-up: the link comes by email, and the answer doesn't say whether the address has an account.
-    let (s, a) = public_call("POST", "/api/auth/signup").json(json!({"email": "Visitor@Example.com"})).send(&app).await;
-    assert_eq!(s, StatusCode::OK, "{a}");
-    let (_, b) = public_call("POST", "/api/auth/signup").json(json!({"email": "ceo@example.com"})).send(&app).await;
-    assert_eq!(a, b);
-    assert_eq!(mail().len(), 1, "no email for an address that has an account");
-    let m = &mail()[0];
-    assert_eq!(m.to, "visitor@example.com");
-    assert!(m.subject.contains("demo"));
-    let link = m.text.split_whitespace().find(|w| w.starts_with("https://scraptron.example.com/invite/")).unwrap().to_string();
-    let tok = link.rsplit('/').next().unwrap().to_string();
-    let accept = format!("/api/invites/{tok}/accept");
-    let (s, _, visitor) = public_call("POST", &accept).json(json!({"name": "Visitor", "password": "visitor password"})).send_full(&app).await;
+    // No public sign-up: the visitor asks through the contact form, and the admin makes the account.
+    let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "visitor@example.com"})).send(&app).await;
+    assert!(s.is_client_error(), "no sign-up route: {s}");
+    let mut c = public_call("POST", "/api/contact").json(json!({"name": "Visitor", "email": "Visitor@Example.com", "reason": "demo", "message": "We'd like to try it."}));
+    c.origin = None;
+    assert_eq!(c.send(&app).await.0, StatusCode::OK);
+    let (_, list) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
+    let rid = list[0]["id"].as_str().unwrap().to_string();
+    let (s, made) = public_call("POST", &format!("/api/users/demo-requests/{rid}/account")).as_user(&owner).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "{made}");
+    let ends: chrono::DateTime<chrono::Utc> = made["request"]["account_ends"].as_str().unwrap().parse().unwrap();
+    assert!(ends - chrono::Utc::now() > chrono::Duration::days(3) - chrono::Duration::minutes(5), "3 days");
+    let (s, _, visitor) = public_call("POST", "/api/auth/login").json(json!({"email": "visitor@example.com", "password": made["password"]})).send_full(&app).await;
     assert_eq!(s, StatusCode::OK);
     let visitor = visitor.unwrap();
     let (_, st) = public_call("GET", "/api/auth/status").as_user(&visitor).send(&app).await;
     assert!(st["user"]["expires_at"].is_string(), "{st}");
     let (_, st) = public_call("GET", "/api/auth/status").as_user(&owner).send(&app).await;
     assert!(st["user"].get("expires_at").is_none(), "the owner's account doesn't close");
+
+    // A colleague invited the usual way on the same server gets a real account: it never closes.
+    public_call("POST", "/api/users/invites").as_user(&owner).json(json!({"email": "bob@example.com"})).send(&app).await;
+    let m = mail().last().unwrap().clone();
+    assert_eq!(m.to, "bob@example.com");
+    assert!(m.subject.contains("Owner invited you"), "{}", m.subject);
+    let link = m.text.split_whitespace().find(|w| w.starts_with("https://scraptron.example.com/invite/")).unwrap().to_string();
+    let tok = link.rsplit('/').next().unwrap().to_string();
+    let (s, _, bob) = public_call("POST", &format!("/api/invites/{tok}/accept")).json(json!({"name": "Bob", "password": "bob's long password"})).send_full(&app).await;
+    assert_eq!(s, StatusCode::OK);
+    let bob = bob.unwrap();
+    let bob_ends: Option<chrono::DateTime<chrono::Utc>> = sqlx::query_scalar("SELECT expires_at FROM users WHERE email = 'bob@example.com'").fetch_one(&db).await.unwrap();
+    assert_eq!(bob_ends, None, "an invited account never closes");
+    let (_, bp) = public_call("POST", "/api/projects").as_user(&bob).json(json!({"name": "Bob app"})).send(&app).await;
+
+    // A demo account brings nobody in: no invites to the workspace, a project or a machine.
+    let sent = mail().len();
+    let (s, e) = public_call("POST", "/api/workspace/invites").as_user(&visitor).json(json!({"email": "friend@example.com", "role": "editor"})).send(&app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("demo account can't invite"), "{e}");
+    assert_eq!(mail().len(), sent, "no email to an address a demo account typed");
 
     // The visitor makes things.
     let (s, p) = public_call("POST", "/api/projects").as_user(&visitor).json(json!({"name": "Demo app"})).send(&app).await;
@@ -6169,12 +6192,11 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
     let (_, op) = public_call("POST", "/api/projects").as_user(&owner).json(json!({"name": "Owner app"})).send(&app).await;
     sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1::uuid, 'codex', $2)").bind(op["id"].as_str().unwrap()).bind(va).execute(&db).await.unwrap();
 
-    // Invites and reset links go by email.
-    public_call("POST", "/api/users/invites").as_user(&owner).json(json!({"email": "bob@example.com"})).send(&app).await;
-    let m = mail().last().unwrap().clone();
-    assert_eq!(m.to, "bob@example.com");
-    assert!(m.subject.contains("Owner invited you"), "{}", m.subject);
-    assert!(m.html.contains("https://scraptron.example.com/invite/"));
+    // A project invite from the demo account is refused too.
+    let (s, _) = public_call("POST", &format!("/api/projects/{}/invites", p["id"].as_str().unwrap())).as_user(&visitor).json(json!({"email": "friend@example.com", "role": "editor"})).send(&app).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Reset links go by email.
     let (s, _) = public_call("POST", "/api/auth/forgot").json(json!({"email": "visitor@example.com"})).send(&app).await;
     assert_eq!(s, StatusCode::OK);
     let m = mail().last().unwrap().clone();
@@ -6190,7 +6212,7 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
     // Closed: no more sign-in, then deleted with what it made.
     sqlx::query("UPDATE users SET expires_at = now() - interval '1 second' WHERE email = 'visitor@example.com'").execute(&db).await.unwrap();
     assert_eq!(public_call("GET", "/api/projects").as_user(&visitor).send(&app).await.0, StatusCode::UNAUTHORIZED);
-    let (s, v) = public_call("POST", "/api/auth/login").json(json!({"email": "visitor@example.com", "password": "visitor password"})).send(&app).await;
+    let (s, v) = public_call("POST", "/api/auth/login").json(json!({"email": "visitor@example.com", "password": made["password"]})).send(&app).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     assert!(v["error"].as_str().unwrap_or_default().contains("demo account has ended"), "{v}");
     scraptron::demo::tick(&state).await;
@@ -6204,14 +6226,16 @@ async fn demo_server_signs_up_by_email_and_deletes_closed_accounts(db: PgPool) {
     assert_eq!(machines, 0, "their machine and its accounts go too; the other project is back on Default");
     assert!(mail().iter().any(|m| m.to == "visitor@example.com" && m.subject.contains("has ended")));
     assert_eq!(public_call("GET", "/api/projects").as_user(&owner).send(&app).await.0, StatusCode::OK, "the owner is untouched");
+    let (s, _) = public_call("GET", &format!("/api/projects/{}", bp["id"].as_str().unwrap())).as_user(&bob).send(&app).await;
+    assert_eq!(s, StatusCode::OK, "the invited colleague and their project are untouched");
 }
 
-/// Sign-up exists only on a demo server.
+/// There is no public sign-up: accounts come from invites, setup, or an admin's demo account.
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
-async fn sign_up_is_off_on_a_normal_server(db: PgPool) {
+async fn there_is_no_public_sign_up(db: PgPool) {
     let app = hosted_app(db);
     let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "a@example.com"})).send(&app).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert!(s.is_client_error(), "no sign-up route: {s}");
 }
 
 /// A CEO Manager chat of the owner's, and a way to call its tools (`/api/pm/…`) as it.
@@ -7008,8 +7032,7 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
             .hosted(public.clone(), Some("setup-code-123".into()))
             .with_mail(scraptron::mail::Mailer::memory())
             .with_contact("info@example.com".into())
-            .with_demo(5)
-            .without_signup(),
+            .with_demo(5),
     );
     let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
     let app = scraptron::app(state.clone());
@@ -7022,10 +7045,10 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
 
     // Nobody signs up by themselves: the sign-in page offers only signing in and a forgotten password.
     let (s, _) = public_call("POST", "/api/auth/signup").json(json!({"email": "visitor@example.com"})).send(&app).await;
-    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert!(s.is_client_error(), "no sign-up route: {s}");
     let (_, st) = public_call("GET", "/api/auth/status").send(&app).await;
     assert_eq!(st["demo_days"], 5);
-    assert_eq!(st["demo_signup"], false);
+    assert!(st.get("demo_signup").is_none());
 
     // A visitor asks through the contact form: it is kept, and the team's email links to the page.
     let mut c = public_call("POST", "/api/contact").json(json!({"name": "Ada Lovelace", "email": "Ada@Example.com", "organization": "Engines Ltd", "reason": "demo", "message": "We'd like to try the board."}));

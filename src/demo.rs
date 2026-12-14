@@ -1,28 +1,14 @@
-//! Demo server (`SCRAPTRON_DEMO_DAYS`): anyone may ask for an account by email, and every account made
-//! there closes by itself. A day before it closes the person gets a reminder; when it closes it can no
+//! Demo accounts (`SCRAPTRON_DEMO_DAYS`): an admin makes one from a visitor's contact request
+//! (`routes/demo_requests.rs`), on the same server as the real accounts, and only that account closes by
+//! itself (`users.expires_at`). A day before it closes the person gets a reminder; when it closes it can no
 //! longer sign in, and the scheduler deletes it with everything it made: projects (and their chats,
 //! tasks, plans, sprints, notes and worktrees), agents, teams, machines, notes, tokens and sign-ins.
-//!
-//! With `SCRAPTRON_DEMO_SIGNUP=off` nobody signs up: an admin makes each account from a contact request
-//! (`routes/demo_requests.rs`) and sends the visitor the sign-in details themselves.
-//!
-//! Sign-up reuses invites: the visitor invites themselves (an `account` invite with no inviter), the link
-//! comes by email, and the invite page makes the account. So an address is proven before an account exists.
+//! A demo account can't invite anyone (`account::create_invite`), so no real person's work hangs on it.
 
-use axum::extract::State;
-use axum::routing::post;
-use axum::{Extension, Json, Router};
-use serde::Deserialize;
-use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::auth::ClientIp;
-use crate::error::{ApiResult, AppError};
-use crate::routes::{account, sessions, workers};
+use crate::routes::{sessions, workers};
 use crate::state::AppState;
-
-/// How long a sign-up link works.
-const SIGNUP_DAYS: i32 = 1;
 
 /// Where a closing demo account is sent to keep working.
 pub fn install_url() -> String {
@@ -35,46 +21,9 @@ fn site_url() -> String {
     site.trim_end_matches('/').to_string()
 }
 
-/// Demo accounts alive at once (`SCRAPTRON_DEMO_MAX`, 200 by default); past it, sign-up waits.
+/// Demo accounts alive at once (`SCRAPTRON_DEMO_MAX`, 200 by default); past it, admins can't make more.
 pub fn max_accounts() -> i64 {
     std::env::var("SCRAPTRON_DEMO_MAX").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(200)
-}
-
-pub fn router() -> Router<AppState> {
-    Router::new().route("/auth/signup", post(signup))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SignupBody {
-    email: String,
-}
-
-/// `POST /api/auth/signup`: a visitor asks for a demo account. The answer is the same whether or not the
-/// address has an account, so it doesn't tell who uses the demo.
-async fn signup(State(s): State<AppState>, Extension(ClientIp(ip)): Extension<ClientIp>, Json(b): Json<SignupBody>) -> ApiResult<Json<Value>> {
-    let Some(days) = s.security.demo_days.filter(|_| s.security.demo_signup) else {
-        return Err(AppError::NotFound("Not found.".into()));
-    };
-    let Some((mailer, site)) = s.security.mailer() else {
-        return Err(AppError::Conflict("Sign-up is closed for now: this server can't send email. Try again later.".into()));
-    };
-    let email = crate::validate::email(&b.email)?;
-    let key = format!("signup:{email}");
-    if s.hub.logins.blocked(&key, ip) {
-        return Err(AppError::TooMany("Too many sign-ups from here. Wait 15 minutes and try again.".into()));
-    }
-    s.hub.logins.failed(&key, ip);
-    let live: i64 = sqlx::query_scalar("SELECT count(*) FROM users WHERE expires_at IS NOT NULL").fetch_one(&s.db).await?;
-    if live >= max_accounts() {
-        return Err(AppError::Conflict("The demo is full right now. Try again tomorrow, or install Scraptron on your own machine.".into()));
-    }
-    let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE lower(email) = $1)").bind(&email).fetch_one(&s.db).await?;
-    if !exists {
-        let inv = account::insert_invite(&s.db, None, "account", None, &email, "", json!({}), SIGNUP_DAYS).await?;
-        mailer.send(crate::mail::demo_signup(&email, &format!("{site}{}", inv.path), days, inv.invite.expires_at, site));
-    }
-    Ok(Json(json!({ "message": "Check your email: the link to finish your account is on its way." })))
 }
 
 /// Called every minute by the scheduler: reminds accounts that close within a day, and deletes closed ones.

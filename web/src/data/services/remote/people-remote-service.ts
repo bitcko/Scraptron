@@ -18,7 +18,6 @@ export class AuthRemoteService {
   disableTwoFactor = (password: string, code: string) => this.http.request('POST', '/auth/2fa/disable', { password, code })
   newRecoveryCodes = (password: string) => this.http.request('POST', '/auth/2fa/recovery', { password })
   forgot = (email: string) => this.http.request('POST', '/auth/forgot', { email })
-  signup = (email: string) => this.http.request('POST', '/auth/signup', { email })
   resetPreview = (token: string) => this.http.request('GET', `/auth/reset/${t(token)}`)
   reset = (token: string, password: string) => this.http.request('POST', `/auth/reset/${t(token)}`, { password })
   logout = () => this.http.request('POST', '/auth/logout', {})

@@ -49,12 +49,8 @@ export class LocalPeople {
   resets: { user_id: string; token: string | null }[] = []
   teamPeople: Record<string, TeamPerson[]> = {}
   me: string | null = 'u1'
-  /** A demo server: sign-up is open and accounts last this many days. */
+  /** Demo accounts are on: admins make them from contact requests, and they last this many days. */
   demoDays: number | null = null
-  /** Addresses that asked for a demo account. */
-  signups: string[] = []
-  /** Demo server: visitors may sign up themselves (false: admins make the accounts). */
-  demoSignup = true
   /** What visitors wrote in the contact form. */
   demoRequests: DemoRequest[] = []
   invites: (Invite & { token: string; target: string; share?: ShareInput })[] = []
@@ -92,7 +88,7 @@ export class LocalAuthRepository implements AuthRepository {
   constructor(p: LocalPeople) {
     this.p = p
   }
-  status = async (): Promise<Result<AuthStatus>> => ok({ setup_needed: this.p.users.length === 0, user: this.p.meRow(), via_network: false, setup_code_needed: false, email: this.p.demoDays !== null, demo_days: this.p.demoDays, demo_signup: this.p.demoDays === null ? null : this.p.demoSignup })
+  status = async (): Promise<Result<AuthStatus>> => ok({ setup_needed: this.p.users.length === 0, user: this.p.meRow(), via_network: false, setup_code_needed: false, email: this.p.demoDays !== null, demo_days: this.p.demoDays })
   setup = async (i: SetupInput): Promise<Result<Me>> => {
     if (this.p.users.length) return err(new AppError('conflict', 'setup', 'The owner account already exists. Sign in instead.', 409))
     if (i.password.length < 10) return invalid('Use at least 10 characters for the password.')
@@ -159,11 +155,6 @@ export class LocalAuthRepository implements AuthRepository {
     const u = this.p.users.find((x) => x.email === email.trim().toLowerCase())
     if (u) this.p.resets.push({ user_id: u.id, token: null })
     return ok('If that email has an account, your admins see the request and can send you a reset link.')
-  }
-  signup = async (email: string): Promise<Result<string>> => {
-    if (this.p.demoDays === null) return err(new AppError('not_found', 'signup', 'Not found.', 404))
-    this.p.signups.push(email.trim().toLowerCase())
-    return ok('Check your email: the link to finish your account is on its way.')
   }
   resetPreview = async (token: string) => {
     const r = this.p.resets.find((x) => x.token === token)

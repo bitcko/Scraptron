@@ -1,8 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
-import { connection } from 'next/server'
 import { loadDoc } from '@/lib/docs/load'
-import { docHref, neighbours, sectionOf } from '@/lib/docs/pages'
+import { DOC_SLUGS, docHref, neighbours, sectionOf } from '@/lib/docs/pages'
 import { metadataFor } from '@/lib/meta'
 import { pageGraph } from '@/lib/seo'
 import { siteUrl } from '@/lib/site'
@@ -12,6 +11,10 @@ import { DocsShell } from '../docs-shell'
 
 type Props = { params: Promise<{ slug: string[] }> }
 
+/** Every docs page is written out at build time; any other address is the 404 page. */
+export const dynamicParams = false
+export const generateStaticParams = () => DOC_SLUGS.map((s) => ({ slug: s.split('/') }))
+
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const slug = (await params).slug.join('/')
   if (!loadDoc(slug)) return {}
@@ -19,7 +22,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 export default async function Page({ params }: Props) {
-  await connection()
   const slug = (await params).slug.join('/')
   const doc = loadDoc(slug)
   if (!doc) notFound()

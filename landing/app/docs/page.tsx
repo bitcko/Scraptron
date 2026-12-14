@@ -1,4 +1,3 @@
-import { connection } from 'next/server'
 import { loadDoc } from '@/lib/docs/load'
 import { DOC_SECTIONS, docHref } from '@/lib/docs/pages'
 import { metadataFor } from '@/lib/meta'
@@ -11,8 +10,7 @@ import { DocsShell } from './docs-shell'
 export const metadata = metadataFor(PAGES.docs)
 
 /** The docs' first page: what is here, section by section. */
-export default async function Page() {
-  await connection()
+export default function Page() {
   return (
     <DocsShell>
       <JsonLd data={pageGraph(siteUrl(), PAGES.docs)} />

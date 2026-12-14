@@ -6,18 +6,10 @@ import type { NextConfig } from 'next'
  * the build may read files above this folder. `three` always comes from this app, so the page has one copy.
  */
 const config: NextConfig = {
+  // A static site (out/), published to S3 behind CloudFront (scripts/deploy.sh landing). Old addresses
+  // (/board, /tools, /status) and www. are redirected by the CloudFront function (deploy/terraform/landing-site.js).
+  output: 'export',
   poweredByHeader: false,
-  // The container image (landing/Dockerfile) runs the small standalone server.
-  ...(process.env.NEXT_OUTPUT === 'standalone' ? { output: 'standalone' as const } : {}),
-  // Board and Your tools are parts of How it works now; old links land on their section.
-  async redirects() {
-    return [
-      { source: '/board', destination: '/how-it-works#board', permanent: true },
-      { source: '/tools', destination: '/how-it-works#tools', permanent: true },
-      // The status page is gone; old links land on the home page.
-      { source: '/status', destination: '/', permanent: false },
-    ]
-  },
   turbopack: {
     root: join(import.meta.dirname, '..'),
     resolveAlias: {

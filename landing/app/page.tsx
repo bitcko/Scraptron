@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { connection } from 'next/server'
 import { CREW, type CrewMember } from '@/lib/crew'
 import { PAGES } from '@/lib/nav'
 import { metadataFor } from '@/lib/meta'
@@ -35,8 +34,7 @@ const CHAPTER_LINKS = [
 ] as const
 
 /** Rendered on the server for every request; `LandingClient` adds the 3D scene and the demos in the browser. */
-export default async function LandingPage() {
-  await connection()
+export default function LandingPage() {
   return (
     <>
       {/* What search engines read about Scraptron: who makes it, the site, and the software. */}

@@ -7189,6 +7189,67 @@ async fn contact_form_mails_the_team(db: PgPool) {
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
+/// The website is a static page (S3), so the visitor's browser sends the contact form to the server itself:
+/// the website's origin (and its www.) may post there and gets CORS answers, nothing else of the API, and no
+/// other website may.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn contact_form_takes_the_websites_origin_only(db: PgPool) {
+    scraptron::routes::manager::ensure_manager(&db).await.unwrap();
+    let public = scraptron::state::Public::parse("https://app.example.com").unwrap();
+    let security = Arc::new(
+        Security::new(TOKEN.into(), 4780, false)
+            .hosted(public, None)
+            .with_mail(scraptron::mail::Mailer::memory())
+            .with_contact("info@example.com".into())
+            .with_contact_site("https://example.com/"),
+    );
+    assert_eq!(security.contact_origins, vec!["https://example.com", "https://www.example.com"]);
+    let app = scraptron::app(AppState { db, security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None });
+    let body = json!({"name": "Ada", "email": "ada@example.com", "reason": "demo", "message": "We'd like to see the board."}).to_string();
+    let send = |method: &str, path: &str, origin: &str, site: &str| {
+        let mut r = Request::builder().method(method).uri(path).header("host", "app.example.com").header("origin", origin).header("sec-fetch-site", site);
+        if method == "POST" {
+            r = r.header("content-type", "application/json").header("content-length", body.len());
+        }
+        let b = if method == "POST" { Body::from(body.clone()) } else { Body::empty() };
+        app.clone().oneshot(r.body(b).unwrap())
+    };
+    let acao = |r: &axum::response::Response| r.headers().get("access-control-allow-origin").map(|v| v.to_str().unwrap().to_string());
+
+    // The browser asks first, then posts; both answers name the website.
+    for origin in ["https://example.com", "https://www.example.com"] {
+        let r = send("OPTIONS", "/api/contact", origin, "same-site").await.unwrap();
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(acao(&r).as_deref(), Some(origin));
+        assert_eq!(r.headers()["access-control-allow-methods"], "POST");
+        assert_eq!(r.headers()["access-control-allow-headers"], "content-type");
+        let r = send("POST", "/api/contact", origin, "same-site").await.unwrap();
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(acao(&r).as_deref(), Some(origin));
+    }
+    // A website on another domain (cross-site) is the same website when it is the one set.
+    let r = send("POST", "/api/contact", "https://example.com", "cross-site").await.unwrap();
+    assert_eq!(r.status(), StatusCode::OK);
+    assert_eq!(security.mail.as_ref().unwrap().sent().len(), 3);
+
+    // Any other website is refused, and gets no CORS answer.
+    for (origin, site) in [("https://evil.example.net", "cross-site"), ("http://example.com", "same-site"), ("https://app.example.com.evil.net", "cross-site")] {
+        let r = send("OPTIONS", "/api/contact", origin, site).await.unwrap();
+        assert_eq!(acao(&r), None, "{origin}");
+        let r = send("POST", "/api/contact", origin, site).await.unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{origin}");
+        assert_eq!(acao(&r), None, "{origin}");
+    }
+    // The website's origin opens nothing else.
+    for path in ["/api/auth/login", "/api/auth/forgot"] {
+        let r = send("OPTIONS", path, "https://example.com", "same-site").await.unwrap();
+        assert_eq!(acao(&r), None, "{path}");
+        let r = send("POST", path, "https://example.com", "same-site").await.unwrap();
+        assert_eq!(r.status(), StatusCode::FORBIDDEN, "{path}");
+    }
+    assert_eq!(security.mail.as_ref().unwrap().sent().len(), 3);
+}
+
 /// With reCAPTCHA on, the contact form needs a token Google passes: none or a bad one sends nothing.
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn contact_form_needs_a_passing_recaptcha(db: PgPool) {

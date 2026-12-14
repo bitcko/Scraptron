@@ -1,27 +1,8 @@
 /**
- * Sending the contact form through the Scraptron server (server side only). The page's own route checks the
- * form and limits how often one visitor may send, then hands it to the server, which emails the team.
+ * Sending the contact form to the Scraptron server, from the visitor's browser (the site is static). The form
+ * is checked here first; the server checks it again, limits how often one visitor may send, and emails the team.
  */
 import { validateContact, type ContactForm } from './contact'
-
-/** At most `max` messages per visitor address in `windowMs`. In memory: one landing process serves the site. */
-export class SendLimits {
-  private seen = new Map<string, number[]>()
-  constructor(private max = 5, private windowMs = 15 * 60 * 1000) {}
-
-  /** Counts one try from `who`; false when they have sent too many lately. */
-  take(who: string, now = Date.now()): boolean {
-    const recent = (this.seen.get(who) ?? []).filter((t) => now - t < this.windowMs)
-    if (this.seen.size > 10_000) this.seen.clear()
-    if (recent.length >= this.max) {
-      this.seen.set(who, recent)
-      return false
-    }
-    recent.push(now)
-    this.seen.set(who, recent)
-    return true
-  }
-}
 
 export interface SendResult {
   status: number
@@ -58,7 +39,6 @@ export async function sendContact(api: string, body: unknown, doFetch: typeof fe
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(clean),
       signal: AbortSignal.timeout(15_000),
-      cache: 'no-store',
     })
     const data = (await r.json().catch(() => ({}))) as { message?: string; error?: string }
     if (r.ok) return { status: 200, body: { message: data.message ?? 'Thanks, your message is on its way.' } }

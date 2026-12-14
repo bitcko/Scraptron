@@ -41,6 +41,7 @@ services:
       # Email through Amazon SES (empty: no email). Credentials come from the instance's role.
       SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}
       SCRAPTRON_SES_REGION: ${SCRAPTRON_SES_REGION:-eu-north-1}
+      # The public website: emails link to it, and its contact form (and www.'s) may post here from the browser.
       SCRAPTRON_SITE_URL: ${SCRAPTRON_SITE_URL:-https://scraptron.com}
       # The website's contact form goes here (needs email on). Empty: the form can't send through this server.
       SCRAPTRON_CONTACT_TO: ${SCRAPTRON_CONTACT_TO:-}
@@ -61,7 +62,7 @@ services:
       SCRAPTRON_DEMO_MAX: ${SCRAPTRON_DEMO_MAX:-200}
       # off: nobody signs up; admins make demo accounts from the contact form's requests (Demo requests page).
       SCRAPTRON_DEMO_SIGNUP: ${SCRAPTRON_DEMO_SIGNUP:-on}
-      # The contact form can send here too (point the landing page's SCRAPTRON_CONTACT_API at this server).
+      # The contact form can send here too (build the landing page with SCRAPTRON_CONTACT_API at this server).
       SCRAPTRON_CONTACT_TO: ${SCRAPTRON_CONTACT_TO:-}
       SCRAPTRON_RECAPTCHA_SECRET: ${SCRAPTRON_RECAPTCHA_SECRET:-}
       SCRAPTRON_MAIL_FROM: ${SCRAPTRON_MAIL_FROM:-}

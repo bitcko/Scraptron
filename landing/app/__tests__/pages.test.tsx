@@ -46,12 +46,9 @@ describe('menu on narrow screens', () => {
 })
 
 describe('how it works', () => {
-  it('sends the old Board and Your tools addresses to their sections, and the old status page home', async () => {
-    expect(await config.redirects!()).toEqual([
-      { source: '/board', destination: '/how-it-works#board', permanent: true },
-      { source: '/tools', destination: '/how-it-works#tools', permanent: true },
-      { source: '/status', destination: '/', permanent: false },
-    ])
+  it('is a static site (the old addresses are redirected by CloudFront: cloudfront/site-function.js)', () => {
+    expect(config.output).toBe('export')
+    expect('redirects' in config).toBe(false)
   })
 
   it('shows the delivery flow first, at its first step, with play controls', () => {
@@ -90,7 +87,7 @@ describe('contact form', () => {
   })
 
   it('sends the message itself when the site can send email', () => {
-    const h = html(<ContactForm to="hello@example.com" reason="demo" canSend />)
+    const h = html(<ContactForm to="hello@example.com" reason="demo" api="https://app.example.com/api/contact" />)
     expect(h).toContain('Send message')
     expect(h).toContain('goes straight to our team')
     expect(h).not.toContain('Write the email')
@@ -98,7 +95,7 @@ describe('contact form', () => {
   })
 
   it('says reCAPTCHA protects it when the site has a key', () => {
-    const h = html(<ContactForm to="" reason="demo" canSend recaptcha="6LcTestKeyTestKeyTestKeyTestKey" />)
+    const h = html(<ContactForm to="" reason="demo" api="https://app.example.com/api/contact" recaptcha="6LcTestKeyTestKeyTestKeyTestKey" />)
     expect(h).toContain('protected by reCAPTCHA')
     expect(h).toContain('policies.google.com/privacy')
   })

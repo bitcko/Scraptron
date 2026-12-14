@@ -2,7 +2,7 @@ import type { MetadataRoute } from 'next'
 import { PUBLIC_PAGES, lastModified } from '@/lib/seo'
 import { siteUrl } from '@/lib/site'
 
-export const dynamic = 'force-dynamic'
+export const dynamic = 'force-static'
 
 /** Every public page (`PUBLIC_PAGES`), with when its files last changed. */
 export default function sitemap(): MetadataRoute.Sitemap {

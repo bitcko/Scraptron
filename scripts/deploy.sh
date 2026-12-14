@@ -156,9 +156,11 @@ if ! docker image inspect 'scraptron-server:${published:0:12}' >/dev/null 2>&1; 
 fi"
   fi
   say "Updating $which on $instance (build: $build)"
+  # The instance fetches the very commit this deploy built, not the branch: a local build can take half an
+  # hour, and a branch that moved meanwhile would no longer have that commit at depth 1.
   on_instance "$instance" "set -euo pipefail
 cd /opt/scraptron
-git fetch -q --depth 1 origin '$branch'
+git fetch -q --depth 1 origin '$published'
 git reset -q --hard '$published'
 cd deploy/ec2
 mkdir -p /srv/scraptron/scraptron/worker-binaries

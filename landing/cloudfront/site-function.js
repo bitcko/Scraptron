@@ -48,6 +48,8 @@ function handler(event) {
   if (uri.length > 1 && uri.charAt(uri.length - 1) === '/') {
     return redirect(301, uri.replace(/\/+$/, '') + query(req.querystring))
   }
+  // Files without an extension that are files, not pages (deploy.sh's /.well-known/landing-rev).
+  if (uri.indexOf('/.well-known/') === 0) return req
   if (uri === '/') {
     req.uri = '/index.html'
   } else if (uri.slice(uri.lastIndexOf('/') + 1).indexOf('.') === -1) {

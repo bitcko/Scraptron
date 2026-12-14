@@ -22,7 +22,7 @@ describe('the CloudFront site function', () => {
   })
 
   it('leaves files alone', () => {
-    for (const uri of ['/favicon.svg', '/robots.txt', '/sitemap.xml', '/_next/static/chunks/a.js', '/contact.txt', '/og.jpg']) {
+    for (const uri of ['/.well-known/landing-rev', '/favicon.svg', '/robots.txt', '/sitemap.xml', '/_next/static/chunks/a.js', '/contact.txt', '/og.jpg']) {
       expect(run(uri).uri).toBe(uri)
     }
   })

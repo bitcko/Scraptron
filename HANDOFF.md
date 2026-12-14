@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): server images built locally by default, so the server fits a t4g.micro
+
+Branch `chore/deploy-build-local`. Comes from the cost study (`docs/CLOUD-COST-STUDY.md`, kept local). The server averages 3% CPU and about 420 MB of memory; only building the image on the box needs a t4g.small.
+
+- **`scripts/deploy.sh app|demo`** now builds the image on the machine running the script (linux/arm64, buildx), pushes it to ECR and has the instance pull it (`BUILD=local`, now the default). `BUILD=server` keeps the old way, building on the instance. Any other `BUILD` value is refused.
+- **Local builds use the published commit** (`git archive $published` after fetching the public repository's branch), not this checkout's HEAD. Before, a local build from a feature branch deployed that branch's code while the instance checked out main. The image tag is the published commit (12 characters), as server builds are.
+- **Docs:** `docs/HOSTING.md` (the deploy targets) and the `instance_type` description in `deploy/terraform/variables.tf` (t4g.micro is enough with local builds; on-instance builds need t4g.small).
+
+Rollout of the landing move (the entry below) is done: the app was deployed with the website's CORS, the site is on CloudFront for scraptron.com and www, the Lightsail landing instance is destroyed, and `deploy.sh landing` passes its check. A $40 monthly AWS budget alert (credits excluded) goes to info@scraptron.com. The server's 10 GB of Docker build cache was cleared (disk 67% → 29%).
+
 ## Latest (2026-12-14): the landing page is a static site on S3 + CloudFront
 
 Branch `feat/landing-static-s3`. The landing page no longer needs a server: Next.js exports it (`output: 'export'`, `landing/out`), and it is served from a private S3 bucket behind CloudFront. The Lightsail landing instance goes away.

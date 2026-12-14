@@ -17,7 +17,7 @@ variable "name" {
 }
 
 variable "instance_type" {
-  description = "A small arm64 instance. t4g.small (2 GiB) builds the image with the swap file this sets up; t4g.medium builds faster."
+  description = "A small arm64 instance. t4g.micro (1 GiB) runs Scraptron when images are built elsewhere (scripts/deploy.sh does by default); building on the instance (BUILD=server) needs t4g.small (2 GiB, with the swap file this sets up) or larger."
   type        = string
   default     = "t4g.small"
 }

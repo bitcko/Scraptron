@@ -3,7 +3,8 @@
 #
 #   AWS_PROFILE=<profile> scripts/deploy.sh app|demo|landing|workers|workers-all|all
 #
-#   app      build the server image on the EC2 instance from the public repository's main, restart the main server
+#   app      build the server image of the public repository's main here (linux/arm64), push it to ECR, and have the
+#            EC2 instance pull it and restart the main server
 #   demo     the same image, for the demo server on the same instance
 #   landing  build the landing site (a static Next.js export) from main and publish it to S3 behind CloudFront
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
@@ -15,8 +16,9 @@
 # Push to the public repository's main first: that is what gets deployed.
 # Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
 #
-# BUILD=local builds the server image on this machine instead (linux/arm64), pushes it to ECR and has the
-# instance pull it. Faster on a good connection; it needs Docker Hub to be reachable from here.
+# The image is built here by default: it needs Docker (with buildx) and Docker Hub reachable from this machine.
+# BUILD=server builds it on the instance instead (10 to 40 minutes, and only on a t4g.small or larger: a t4g.micro
+# has too little memory to compile the server).
 set -euo pipefail
 
 target=${1:-}
@@ -68,7 +70,12 @@ repo_url=$(tfvar repo_url)
 repo_url=${repo_url:-https://github.com/bitcko/Scraptron.git}
 branch=$(tfvar repo_ref)
 branch=${branch:-main}
-build=${BUILD:-server}
+build=${BUILD:-local}
+case "$build" in local | server) ;; *)
+  echo "BUILD is local (the default: build here) or server (build on the instance), not $build." >&2
+  exit 2
+  ;;
+esac
 
 # Every step needs a live AWS session, and an `aws login` session runs out after a while. Check first, so an
 # expired one says so instead of failing halfway through a deploy.
@@ -108,7 +115,8 @@ on_instance() {
   [ "$status" = Success ] || { echo "Failed on the instance ($status)." >&2; return 1; }
 }
 
-# BUILD=local: a clean copy of HEAD to build from (no build output, no local settings).
+# BUILD=local: a clean copy of the published commit to build from (no build output, no local settings), so the
+# image is the code the instance checks out, whatever this checkout has.
 ctx=""
 cleanup() {
   [ -n "$ctx" ] && rm -rf "$ctx"
@@ -121,9 +129,10 @@ build_here() {
   [ -n "$image" ] && return
   local repo
   repo=$(out image_repository)
-  image="$repo:$(git rev-parse --short HEAD)"
+  image="$repo:${published:0:12}"
   ctx=$(mktemp -d)
-  git archive HEAD | tar -x -C "$ctx"
+  git fetch -q "$repo_url" "$branch"
+  git archive "$published" | tar -x -C "$ctx"
   say "Building $image here (linux/arm64)"
   aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
   docker buildx build --platform linux/arm64 -t "$image" --push "$ctx"

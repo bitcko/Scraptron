@@ -38,14 +38,12 @@ pub struct Security {
     pub secrets: crate::secret::SecretBox,
     /// The port the API listens on, on this machine (the HTTP MCP address calls it back over loopback).
     pub port: u16,
-    /// Sends email (reset links, invites, demo sign-ups). Only in hosted mode, where links have an address.
+    /// Sends email (reset links, invites, demo account reminders). Only in hosted mode, where links have an address.
     pub mail: Option<Arc<crate::mail::Mailer>>,
-    /// Demo server: anyone may ask for an account, and every account made by an invite closes and is
-    /// deleted after this many days (`SCRAPTRON_DEMO_DAYS`).
+    /// Demo accounts are on (`SCRAPTRON_DEMO_DAYS`): an admin may make one from a contact request
+    /// (`routes/demo_requests.rs`), and it closes and is deleted after this many days. Only those accounts
+    /// close: everyone else on the server, invited or not, keeps theirs.
     pub demo_days: Option<i64>,
-    /// Demo server: visitors may make their own account (`/auth/signup`). Off with `SCRAPTRON_DEMO_SIGNUP=off`:
-    /// then only an admin makes demo accounts, from the contact requests (`routes/demo_requests.rs`).
-    pub demo_signup: bool,
     /// Where the website's contact form goes (`SCRAPTRON_CONTACT_TO`, e.g. info@example.com). Needs email on.
     pub contact_to: Option<String>,
     /// reCAPTCHA for the contact form (`SCRAPTRON_RECAPTCHA_SECRET`): with it, a message needs a token Google passes.
@@ -108,7 +106,6 @@ impl Security {
             port,
             mail: None,
             demo_days: None,
-            demo_signup: true,
             contact_to: None,
             captcha: None,
             contact_origins: Vec::new(),
@@ -158,12 +155,6 @@ impl Security {
 
     pub fn with_demo(mut self, days: i64) -> Self {
         self.demo_days = Some(days);
-        self
-    }
-
-    /// Demo server without public sign-up: admins make the accounts (the sign-in page shows sign-in only).
-    pub fn without_signup(mut self) -> Self {
-        self.demo_signup = false;
         self
     }
 

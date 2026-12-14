@@ -59,25 +59,16 @@ SCRAPTRON_CONTACT_TO=${contact_to}
 SCRAPTRON_SES_REGION=${region}
 SCRAPTRON_SITE_URL=${site_url}
 EOF
-  if [ -n '${demo_domain}' ]; then
-    cat >> "$env_file" <<EOF
-COMPOSE_PROFILES=demo
-SCRAPTRON_CADDYFILE=Caddyfile.demo
-SCRAPTRON_DEMO_DOMAIN=${demo_domain}
-SCRAPTRON_DEMO_DAYS=${demo_days}
-SCRAPTRON_DEMO_SIGNUP=${demo_signup ? "on" : "off"}
-EOF
+  if [ '${demo_days}' != '0' ]; then
+    echo 'SCRAPTRON_DEMO_DAYS=${demo_days}' >> "$env_file"
   fi
 fi
 
-mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries /srv/scraptron/postgres /srv/scraptron/caddy
-chown -R 10001 /srv/scraptron/scraptron /srv/scraptron/demo
+mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/postgres /srv/scraptron/caddy
+chown -R 10001 /srv/scraptron/scraptron
 
 # --- Start (the first build takes 10 to 40 minutes on a small instance) -------------------------------------------
 cd "$app"
 docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env up -d --build
 echo "== scraptron is starting at https://${domain}"
 echo "== the owner account's setup code: sudo cat /srv/scraptron/scraptron/setup-code"
-if [ -n '${demo_domain}' ]; then
-  echo "== demo server at https://${demo_domain}; its owner's setup code: sudo cat /srv/scraptron/demo/setup-code"
-fi

@@ -21,6 +21,5 @@ export const routes = {
   account: '/account',
   security: '/account/security',
   forgot: '/forgot',
-  signup: '/signup',
   invite: (token: string) => `/invite/${token}`,
 } as const

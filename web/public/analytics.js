@@ -1,4 +1,4 @@
-// Google Analytics on Scraptron's own hosted app only (app.scraptron.com, demo.scraptron.com):
+// Google Analytics on Scraptron's own hosted app only (app.scraptron.com):
 // the copies people install and run themselves send nothing. A file of its own, not an inline
 // script, because the server's Content-Security-Policy allows scripts from 'self' only; the hosted
 // server adds Google's hosts to that policy (src/web.rs).

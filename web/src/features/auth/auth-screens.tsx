@@ -123,9 +123,6 @@ export function SetupScreen({ codeNeeded = false }: { codeNeeded?: boolean }) {
 export function LoginScreen({ sub }: { sub?: string }) {
   const t = useTranslations()
   const { login, loginCode } = useAuthActions()
-  const status = useAuthStatus().data
-  // A demo server where admins make the accounts offers only signing in and a forgotten password.
-  const demoDays = status?.demo_signup === false ? null : status?.demo_days
   const [ticket, setTicket] = useState<string | null>(null)
   const [recovery, setRecovery] = useState(false)
   const form = useForm<{ email: string; password: string }>({ mode: 'onTouched', defaultValues: { email: '', password: '' } })
@@ -172,57 +169,7 @@ export function LoginScreen({ sub }: { sub?: string }) {
         <FormError error={login.error} />
         <Button type="submit" variant="primary" loading={login.isRunning}>{t('Auth.signIn')}</Button>
         <Link to={routes.forgot} className="text-center text-[13px] text-accent hover:underline">{t('Auth.forgotLink')}</Link>
-        {demoDays ? (
-          <p className="border-t border-line pt-4 text-center text-[13px] text-muted">
-            {t('Auth.signupPrompt')} <Link to={routes.signup} className="font-medium text-accent hover:underline">{t('Auth.signupLink', { days: demoDays })}</Link>
-          </p>
-        ) : null}
       </form>
-    </AuthCard>
-  )
-}
-
-/** `/signup` (demo server): ask for an account by email; the link to finish it comes by email. */
-export function SignupScreen() {
-  const t = useTranslations()
-  const { auth } = useRepositories()
-  const status = useAuthStatus()
-  const [sent, setSent] = useState<string | null>(null)
-  const [error, setError] = useState<unknown>(null)
-  const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<{ email: string }>({ mode: 'onTouched', defaultValues: { email: '' } })
-  const days = status.data?.demo_days
-  const submit = handleSubmit(async (v) => {
-    setError(null)
-    const r = await auth.signup(v.email.trim())
-    if (r.ok) setSent(r.value)
-    else setError(r.error)
-  })
-  if (status.isPending) return <div className="grid min-h-full place-items-center"><Spinner label={t('Common.loading')} /></div>
-  if (!days || status.data?.demo_signup === false)
-    return (
-      <AuthCard title={t('Auth.signupClosedTitle')} sub={t('Auth.signupClosedSub')}>
-        <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
-      </AuthCard>
-    )
-  return (
-    <AuthCard title={t('Auth.signupTitle')} sub={sent ? undefined : t('Auth.signupSub', { days })}>
-      {sent ? (
-        <div className="flex flex-col gap-4">
-          <p className="flex items-start gap-2 text-[13.5px]"><CheckCircle2 size={17} className="mt-0.5 shrink-0 text-ok" /> {sent}</p>
-          <p className="text-[12.5px] text-muted">{t('Auth.signupSpam')}</p>
-          <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <Field label={t('Auth.email')} error={errors.email?.message}>
-            <Input autoFocus type="email" autoComplete="email" aria-invalid={!!errors.email} {...register('email', { validate: (v) => EMAIL.test(v.trim()) || t('Auth.emailError') })} />
-          </Field>
-          <p className="flex items-start gap-2 text-[12px] text-muted"><ShieldCheck size={14} className="mt-0.5 shrink-0" /> {t('Auth.signupNote', { days })}</p>
-          <FormError error={error} />
-          <Button type="submit" variant="primary" loading={isSubmitting}>{t('Auth.signupButton')}</Button>
-          <Link to={routes.dashboard} className="text-center text-[13px] text-muted hover:text-fg">{t('Auth.haveAccount')}</Link>
-        </form>
-      )}
     </AuthCard>
   )
 }
@@ -245,7 +192,7 @@ export function ForgotScreen() {
       {sent ? (
         <div className="flex flex-col gap-4">
           <p className="flex items-start gap-2 text-[13.5px]"><CheckCircle2 size={17} className="mt-0.5 shrink-0 text-ok" /> {sent}</p>
-          <p className="text-[12.5px] text-muted">{emails ? t('Auth.signupSpam') : t('Auth.forgotOwner')}</p>
+          <p className="text-[12.5px] text-muted">{emails ? t('Auth.emailSpam') : t('Auth.forgotOwner')}</p>
           <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
         </div>
       ) : (

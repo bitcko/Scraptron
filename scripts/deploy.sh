@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
 # Deploy Scraptron from this machine to the servers deploy/terraform made. No CI involved.
 #
-#   AWS_PROFILE=<profile> scripts/deploy.sh app|demo|landing|workers|workers-all|all
+#   AWS_PROFILE=<profile> scripts/deploy.sh app|landing|workers|workers-all|all
 #
 #   app      build the server image of the public repository's main here (linux/arm64), push it to ECR, and have the
-#            EC2 instance pull it and restart the main server
-#   demo     the same image, for the demo server on the same instance
+#            EC2 instance pull it and restart the server (demo accounts live on it too)
 #   landing  build the landing site (a static Next.js export) from main and publish it to S3 behind CloudFront
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
 #            install line and self-update can hand it to workers like this one (the server is Linux)
 #   workers-all  the same for every platform `make worker-binaries` builds here (Macs, Linux in Docker,
 #            Windows with mingw-w64): all of dist/workers goes up together
-#   all      app, demo and landing
+#   all      app and landing
 #
 # Push to the public repository's main first: that is what gets deployed.
 # Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
@@ -22,7 +21,7 @@
 set -euo pipefail
 
 target=${1:-}
-case "$target" in app | demo | landing | workers | workers-all | all) ;; *)
+case "$target" in app | landing | workers | workers-all | all) ;; *)
   sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
@@ -138,11 +137,11 @@ build_here() {
   docker buildx build --platform linux/arm64 -t "$image" --push "$ctx"
 }
 
-# app or demo. The instance moves /opt/scraptron to the published commit (its .env stays: git ignores it), then
+# app. The instance moves /opt/scraptron to the published commit (its .env stays: git ignores it), then
 # builds the image there (or pulls the one built here), and restarts only that server and Caddy.
 deploy_server() {
   local which=$1 service var instance get
-  case "$which" in app) service=scraptron var=SCRAPTRON_APP_IMAGE ;; demo) service=demo var=SCRAPTRON_DEMO_IMAGE ;; esac
+  case "$which" in app) service=scraptron var=SCRAPTRON_APP_IMAGE ;; esac
   instance=$(out instance_id)
   if [ "$build" = local ]; then
     build_here
@@ -162,8 +161,8 @@ cd /opt/scraptron
 git fetch -q --depth 1 origin '$branch'
 git reset -q --hard '$published'
 cd deploy/ec2
-mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries
-chown -R 10001 /srv/scraptron/scraptron /srv/scraptron/demo
+mkdir -p /srv/scraptron/scraptron/worker-binaries
+chown -R 10001 /srv/scraptron/scraptron
 dc='docker compose -f compose.yml --env-file .env'
 $get
 \$dc up -d --no-build $service
@@ -213,8 +212,8 @@ deploy_landing() {
 }
 
 # workers: the binary rides in a one-file image (FROM scratch, nothing to download) through the ECR repository
-# the instance can already pull from, and is copied into both servers' worker-binaries folders.
-# Puts the worker files in $1 (named scraptron-<OS>-<arch>) on both servers, replacing each one whole.
+# the instance can already pull from, and is copied into the server's worker-binaries folder.
+# Puts the worker files in $1 (named scraptron-<OS>-<arch>) on the server, replacing each one whole.
 upload_workers() {
   local src=$1 name=$2 repo tag dir instance
   repo=$(out image_repository)
@@ -234,7 +233,7 @@ docker pull -q '$tag'
 c=\$(docker create '$tag')
 t=\$(mktemp -d)
 docker cp \"\$c:/w/.\" \"\$t/\"
-for d in /srv/scraptron/scraptron/worker-binaries /srv/scraptron/demo/worker-binaries; do
+for d in /srv/scraptron/scraptron/worker-binaries; do
   mkdir -p \"\$d\"
   for f in \"\$t\"/scraptron-*; do
     n=\$(basename \"\$f\")
@@ -277,11 +276,9 @@ case "$target" in
   workers) deploy_workers ;;
   workers-all) deploy_all_workers ;;
   app) deploy_server app ;;
-  demo) deploy_server demo ;;
   landing) deploy_landing ;;
   all)
     deploy_server app
-    deploy_server demo
     deploy_landing
     ;;
 esac

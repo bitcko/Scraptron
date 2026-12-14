@@ -75,18 +75,14 @@ describe('Signing in', () => {
     expect(people.me).not.toBeNull()
   })
 
-  it('on a demo server, asks for an account by email and shows when it closes', async () => {
-    const user = userEvent.setup()
+  it('offers no sign-up, also with demo accounts on: admins make those from requests', async () => {
     const people = new LocalPeople()
-    people.demoDays = 7
+    people.demoDays = 3
     people.me = null
     renderApp(<GatedApp />, { people })
-    await user.click(await screen.findByRole('link', { name: 'Try it free for 7 days' }))
-    expect(await screen.findByRole('heading', { name: 'Try Scraptron' })).toBeInTheDocument()
-    await user.type(screen.getByLabelText('Email'), 'Visitor@Example.com')
-    await user.click(screen.getByRole('button', { name: 'Send me the link' }))
-    expect(await screen.findByText('Check your email: the link to finish your account is on its way.')).toBeInTheDocument()
-    expect(people.signups).toEqual(['visitor@example.com'])
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(screen.queryByText('New here?')).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: /Try it free/ })).not.toBeInTheDocument()
   })
 
   it('shows a demo account when it closes', async () => {

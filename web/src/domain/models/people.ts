@@ -27,10 +27,8 @@ export const AuthStatusSchema = z.object({
   setup_code_needed: z.boolean().default(false),
   /** The server sends email: reset links come by email instead of through an admin. */
   email: z.boolean().default(false),
-  /** Demo server: anyone may ask for an account, which lasts this many days. */
+  /** Demo accounts are on: admins make them from contact requests, and they last this many days. */
   demo_days: z.number().nullish(),
-  /** Demo server: visitors may sign up themselves. False: only sign-in and a forgotten password; admins make accounts. */
-  demo_signup: z.boolean().nullish(),
 })
 export type AuthStatus = z.infer<typeof AuthStatusSchema>
 

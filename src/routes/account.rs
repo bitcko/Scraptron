@@ -85,13 +85,9 @@ struct Status {
     setup_code_needed: bool,
     /// The server sends email (reset links come by email instead of through an admin).
     email: bool,
-    /// Demo server: anyone may ask for an account, which lasts this many days.
+    /// Demo accounts are on: admins make them from contact requests, and they last this many days.
     #[serde(skip_serializing_if = "Option::is_none")]
     demo_days: Option<i64>,
-    /// Demo server: whether visitors may sign up themselves. When false the sign-in page offers only signing in
-    /// and a forgotten password; admins make the accounts and the details come by email.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    demo_signup: Option<bool>,
 }
 
 async fn status(State(s): State<AppState>, actor: Option<Actor>, net: Option<Extension<ViaNetwork>>) -> ApiResult<Json<Status>> {
@@ -107,7 +103,6 @@ async fn status(State(s): State<AppState>, actor: Option<Actor>, net: Option<Ext
         setup_code_needed: users == 0 && s.security.setup_code.is_some(),
         email: s.security.mailer().is_some(),
         demo_days: s.security.demo_days,
-        demo_signup: s.security.demo_days.map(|_| s.security.demo_signup),
     }))
 }
 
@@ -354,6 +349,12 @@ pub async fn create_invite(
     role: &str,
     share: Value,
 ) -> ApiResult<NewInvite> {
+    // A demo account works on its own: it brings nobody in (no email from this server to addresses it typed,
+    // and no real person's work tied to an account that is deleted in a few days).
+    let demo: bool = sqlx::query_scalar("SELECT expires_at IS NOT NULL FROM users WHERE id = $1").bind(by.id).fetch_optional(&s.db).await?.unwrap_or(false);
+    if demo {
+        return Err(AppError::Forbidden("A demo account can't invite people or share machines. Install Scraptron to work with your team.".into()));
+    }
     let inv = insert_invite(&s.db, Some(by.id), kind, target, email, role, share, INVITE_DAYS).await?;
     if let Some((mailer, site)) = s.security.mailer() {
         let target = target_name(&s.db, kind, target).await?;
@@ -549,15 +550,11 @@ async fn accept(State(s): State<AppState>, actor: Option<Actor>, Path(token): Pa
             }
             let name = validate::name("Name", b.name.as_deref().unwrap_or(""))?;
             let hash = auth::hash_password(validate::password(b.password.as_deref().unwrap_or(""))?).await?;
-            // On a demo server every account made here closes by itself.
-            let id: Uuid = sqlx::query_scalar(
-                "INSERT INTO users (email, name, password_hash, expires_at)
-                 VALUES (lower($1), $2, $3, CASE WHEN $4::bigint IS NULL THEN NULL ELSE now() + make_interval(days => $4::int) END) RETURNING id",
-            )
+            // An invited account never closes by itself: only demo accounts made from a request do.
+            let id: Uuid = sqlx::query_scalar("INSERT INTO users (email, name, password_hash) VALUES (lower($1), $2, $3) RETURNING id")
                 .bind(&i.email)
                 .bind(name)
                 .bind(hash)
-                .bind(s.security.demo_days)
                 .fetch_one(&s.db)
                 .await?;
             new_session = Some(auth::start_auth_session(&s.db, id).await?);

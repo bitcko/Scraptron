@@ -75,26 +75,18 @@ variable "snapshots" {
   default     = true
 }
 
-variable "demo_domain" {
-  description = "A demo server on the same instance (open sign-up, accounts deleted after demo_days). Empty: none."
-  type        = string
-  default     = ""
-}
-
 variable "demo_days" {
-  description = "How long a demo account lasts before it closes and is deleted."
+  description = "Demo accounts on the server: admins make them from contact requests, and they close and are deleted after this many days. 0: off. Real accounts never close."
   type        = number
-  default     = 7
-}
-
-variable "demo_signup" {
-  description = "Visitors may sign up on the demo server by themselves. false: admins make demo accounts from contact requests (the landing page's contact form then sends to the demo server)."
-  type        = bool
-  default     = true
+  default     = 3
+  validation {
+    condition     = var.demo_days >= 0 && var.demo_days <= 365
+    error_message = "demo_days is 0 (off) to 365."
+  }
 }
 
 variable "mail_domain" {
-  description = "Send email (reset links, invites, demo sign-ups) through Amazon SES from this domain. Empty: no email. The outputs list the DNS records to add."
+  description = "Send email (reset links, invites, demo account reminders) through Amazon SES from this domain. Empty: no email. The outputs list the DNS records to add."
   type        = string
   default     = ""
 }

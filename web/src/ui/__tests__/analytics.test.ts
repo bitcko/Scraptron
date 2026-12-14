@@ -16,7 +16,7 @@ function loadAt(hostname: string) {
 
 describe('Google Analytics in the web app', () => {
   it('loads on the hosted app only', () => {
-    for (const host of ['app.scraptron.com', 'demo.scraptron.com']) {
+    for (const host of ['app.scraptron.com']) {
       const r = loadAt(host)
       expect(r.added).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-3LQ39JH28V'])
       expect(r.calls).toBe(2)

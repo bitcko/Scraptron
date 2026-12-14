@@ -1,7 +1,8 @@
 //! The admins' Demo requests page: what visitors wrote in the website's contact form (`routes/contact.rs`
-//! keeps it), and on a demo server, a demo account made from one with a click. The account gets a random
-//! password, shown to the admin once (they send it to the visitor themselves) and never kept (only its hash),
-//! and closes after `SCRAPTRON_DEMO_DAYS` like every demo account (`crate::demo` reminds, closes and deletes it).
+//! keeps it), and with demo accounts on (`SCRAPTRON_DEMO_DAYS`), a demo account made from one with a click,
+//! on the same server as everyone else. The account gets a random password, shown to the admin once (they send
+//! it to the visitor themselves) and never kept (only its hash), and closes after `SCRAPTRON_DEMO_DAYS`
+//! (`crate::demo` reminds, closes and deletes it). Real accounts never close.
 //!
 //! Under `/users/…`, so neither the local token nor an access token can make accounts here; and only
 //! admins see any of it (everyone else gets "not found").
@@ -93,7 +94,7 @@ async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uu
     admin_only(&actor)?;
     let req = one(&s, id).await?;
     let Some(days) = s.security.demo_days else {
-        return Err(AppError::Conflict("Only a demo server makes demo accounts (SCRAPTRON_DEMO_DAYS). Answer this request by email instead.".into()));
+        return Err(AppError::Conflict("Demo accounts are off on this server (SCRAPTRON_DEMO_DAYS). Answer this request by email instead.".into()));
     };
     if req.status == "approved" {
         return Err(AppError::Conflict("An account was already made from this request.".into()));

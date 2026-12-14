@@ -177,9 +177,7 @@ resource "aws_instance" "this" {
     repo_ref    = var.repo_ref
     token_param = local.token_param
     region      = var.region
-    demo_domain = var.demo_domain
     demo_days   = var.demo_days
-    demo_signup = var.demo_signup
     mail_from   = local.mail_from
     contact_to  = local.mail ? var.contact_email : ""
     site_url    = var.site_url

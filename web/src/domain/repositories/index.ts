@@ -290,7 +290,6 @@ export interface AuthRepository {
   newRecoveryCodes(password: string): Promise<Result<string[]>>
   forgot(email: string): Promise<Result<string>>
   /** Demo server: asks for an account; the link to finish it comes by email. */
-  signup(email: string): Promise<Result<string>>
   resetPreview(token: string): Promise<Result<{ email: string; name: string }>>
   reset(token: string, password: string): Promise<Result<void>>
   logout(): Promise<Result<void>>

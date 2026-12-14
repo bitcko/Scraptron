@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): llms.txt for AI assistants; guards on button names and lists
+
+Branch `feat/landing-llms-a11y`.
+
+- **`/llms.txt` and `/llms-full.txt`** on scraptron.com (https://llmstxt.org), so AI assistants and agent search can read what Scraptron is without the page's markup: a summary, how to install, then one line per public page and docs page (from `PUBLIC_PAGES` and `DOC_SECTIONS`, the sitemap's lists, so new pages show up by themselves), and all docs pages as Markdown in one file (screenshots as their descriptions, site links made absolute). `landing/lib/llms.ts`, routes `landing/app/llms.txt/route.ts` and `landing/app/llms-full.txt/route.ts` (static, written to `out/` by the build).
+- **`deploy.sh landing`** uploads `*.txt` as `text/plain; charset=utf-8` (S3 would leave the charset out and the docs' curly quotes would show garbled).
+- **Icon buttons and lists:** checked every page of scraptron.com (29 pages and the 404, desktop and phone width) and of the app: every button and link already has a name and every `<ul>`/`<ol>` holds only `<li>`. A source scan found no icon-only button or link without `aria-label`. Two tests now keep it that way: `landing/app/__tests__/a11y.test.tsx` (every landing page, the phone menu and every docs page) and `web/src/features/shared/__tests__/a11y-names-lists.test.tsx` (every page of the app on the demo data). Both check Lighthouse's button-name, link-name, list and listitem rules and have a self-test that they catch each.
+
+Checked: landing typecheck, 158 tests, build (`out/llms.txt` 7.4 KB, `out/llms-full.txt` 55 KB with all 20 docs pages); web typecheck, lint, 294 tests, build. Not checked: menus and dialogs only open after a click are covered by the source scan, not by the page tests.
+
 ## Latest (2026-12-14): demo accounts live on app.scraptron.com; the demo server is gone
 
 Branch `feat/demo-in-app` (on top of `chore/deploy-build-local`). One server for everyone: demo accounts are a kind of account, not a kind of server.

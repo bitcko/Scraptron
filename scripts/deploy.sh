@@ -202,6 +202,12 @@ deploy_landing() {
   aws s3 sync "$dir/landing/out/_next/static" "s3://$bucket/_next/static" --region "$region" --only-show-errors \
     --cache-control 'public, max-age=31536000, immutable'
   aws s3 sync "$dir/landing/out" "s3://$bucket" --region "$region" --only-show-errors --delete --exclude '_next/static/*' \
+    --exclude '*.txt' --cache-control 'public, max-age=300, s-maxage=31536000'
+  # robots.txt, llms.txt and llms-full.txt: S3 would call them text/plain with no charset, and the docs' curly
+  # quotes and arrows would show garbled. --delete stays with the sync above, so a .txt the site dropped stays
+  # in the bucket until removed by hand.
+  aws s3 cp "$dir/landing/out" "s3://$bucket" --recursive --region "$region" --only-show-errors \
+    --exclude '*' --include '*.txt' --exclude '_next/*' --content-type 'text/plain; charset=utf-8' \
     --cache-control 'public, max-age=300, s-maxage=31536000'
   # Assets of older builds are kept (pages still open may load them); versioning drops them after 30 days.
   inv=$(aws cloudfront create-invalidation --distribution-id "$dist" --paths '/*' --query Invalidation.Id --output text)

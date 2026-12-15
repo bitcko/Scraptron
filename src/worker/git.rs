@@ -327,7 +327,7 @@ pub async fn guide(ws: &WorkspaceSpec, worktree: &Path, branch: &str, may_push: 
         g.push_str(&format!(" `origin` is the project's folder on this machine ({url}): `git push origin {branch}` puts your branch there."));
     }
     if may_push && !remote.is_empty() {
-        g.push_str(&format!(" Your branch starts from `origin/{base}`, the remote's {base}; start any new branch from there too (`git switch -c {branch}-<what> origin/{base}`), so your pull requests carry only your work."));
+        g.push_str(&format!(" Your branch starts from `origin/{base}`, the remote's {base} (or from work already merged into the project's folder that the remote hasn't got yet); start any new branch from `origin/{base}` (`git switch -c {branch}-<what> origin/{base}`), so your pull requests carry only your work."));
         g.push_str(&format!(" You may pull, merge and push: `git pull origin {base}`, `git push origin {branch}`."));
         if !github_slug(&remote).is_empty() {
             g.push_str(" It is on GitHub: when the work is ready, open a pull request with `gh pr create --fill` (if `gh` is signed in), and report its link.");
@@ -537,20 +537,57 @@ async fn settle_remotes(repo: &Path, src: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// What Scraptron last merged into the project folder's branch `base`, kept so later chats start with it.
+fn merged_ref(base: &str) -> String {
+    format!("refs/scraptron/merged/{base}")
+}
+
 /// Where a new branch of the project starts: the project's branch as its remote has it (`origin/<branch>`), so
 /// commits the person hasn't pushed from their folder stay out of agents' branches and pull requests (seen
-/// live: a pull request carried the person's unrelated release commit). Then the folder's own branch (no
-/// remote, or the remote hasn't got that branch), then whatever is checked out.
+/// live: a pull request carried the person's unrelated release commit). Work merged into the folder with
+/// Scraptron is the exception (`merged_start`): the next chat builds on it, pushed or not. Then the folder's
+/// own branch (no remote, or the remote hasn't got that branch), then whatever is checked out.
 async fn start_point(repo: &Path, branch: &str, clone: bool) -> Result<String, String> {
     let folder = if clone { format!("refs/remotes/{FOLDER_REMOTE}/{branch}") } else { format!("refs/heads/{branch}") };
-    for r in [format!("refs/remotes/origin/{branch}"), folder] {
-        if let Ok(c) = git(Some(repo), &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).await {
-            if !c.is_empty() {
-                return Ok(c);
-            }
+    let origin = format!("refs/remotes/origin/{branch}");
+    if let Some(c) = merged_start(repo, branch, &origin, &folder).await {
+        return Ok(c);
+    }
+    for r in [origin, folder] {
+        if let Some(c) = commit_at(repo, &r).await {
+            return Ok(c);
         }
     }
     git(Some(repo), &["rev-parse", "HEAD"]).await
+}
+
+/// The commit a ref points at, if it exists.
+async fn commit_at(repo: &Path, r: &str) -> Option<String> {
+    git(Some(repo), &["rev-parse", "--verify", "--quiet", &format!("{r}^{{commit}}")]).await.ok().filter(|c| !c.is_empty())
+}
+
+/// The start of a new branch when the folder has work merged with Scraptron that its remote hasn't got yet
+/// (seen live: each new task started without the ones just merged, and conflicted with them). It is the merge
+/// itself, not the folder's newest commit, so what the person commits there afterwards still stays out. When
+/// the remote moved on too, it is the folder's branch once the person pulled (it has both). `None`: start from
+/// the remote as usual, as when the person took the merge back out of the folder.
+async fn merged_start(repo: &Path, branch: &str, origin: &str, folder: &str) -> Option<String> {
+    let merged = commit_at(repo, &merged_ref(branch)).await?;
+    let tip = commit_at(repo, folder).await?;
+    let has = |newer: String, older: String| async move { git(Some(repo), &["merge-base", "--is-ancestor", &older, &newer]).await.is_ok() };
+    if !has(tip.clone(), merged.clone()).await {
+        return None;
+    }
+    let remote = commit_at(repo, origin).await?;
+    if has(remote.clone(), merged.clone()).await {
+        None
+    } else if has(merged.clone(), remote.clone()).await {
+        Some(merged)
+    } else if has(tip.clone(), remote).await {
+        Some(tip)
+    } else {
+        None
+    }
 }
 
 /// Brings the clone an existing chat works in to the remotes `settle_remotes` lays out, before its agent is
@@ -1079,6 +1116,12 @@ pub async fn merge_branch(root: &Path, worktree: &Path, branch: &str, ws: &Works
         let handed = hand_over(root, &repo, ws, &mref, &commit).await;
         let _ = git(Some(&repo), &["update-ref", "-d", &mref]).await;
         handed?;
+        // Into a folder, the remote doesn't have it until the person pushes: later chats start from here.
+        if !is_url(&expand(ws.repo_url.trim())) {
+            if let Err(e) = git(Some(&repo), &["update-ref", &merged_ref(base), &commit]).await {
+                tracing::warn!("worker: couldn't note what was merged into {base}: {e}");
+            }
+        }
         format!("Merged {branch} into {base}{}.", if ff { " (fast-forward)" } else { " with a merge commit" })
     };
     let cleaned = clean_worktree(root, worktree, base).await.unwrap_or(false);
@@ -1642,11 +1685,52 @@ mod repo_tests {
         assert!(msg.contains("merge commit"), "{msg}");
         let files = git(Some(&folder), &["ls-tree", "--name-only", "main"]).await.unwrap();
         assert!(files.contains("feature.txt") && files.contains("release.txt"), "{files}");
-        // A chat that did nothing is cleaned up, though the folder's main is now ahead of where it started.
+        // The next chat builds on what was merged, though the remote hasn't got it; what the person commits
+        // afterwards stays out until they push it. A chat that did nothing is cleaned up.
+        let merged = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
+        commit(&folder, "later.txt", "mine\n").await;
         let idle = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
-        assert_eq!(idle.base, pushed);
+        assert_eq!(idle.base, merged);
+        assert!(idle.path.join("feature.txt").exists() && !idle.path.join("later.txt").exists());
         assert!(clean_worktree(&root, &idle.path, "main").await.unwrap() && !idle.path.exists());
+        // Pushed: the remote has it all, so chats start from the remote again.
+        git(Some(&folder), &["push", "-q", "origin", "main"]).await.unwrap();
+        let after = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+        assert_eq!(after.base, git(Some(&folder), &["rev-parse", "main"]).await.unwrap());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn chats_start_from_merged_work_only_while_the_folder_has_it() {
+        for in_folder in [false, true] {
+            let (dir, folder, remote, pushed) = linked_folder().await;
+            let root = dir.join("workspaces");
+            let ws = WorkspaceSpec { slug: "app-1234abcd".into(), repo_url: folder.to_string_lossy().into(), branch: "main".into(), worktrees_in_folder: in_folder, ..Default::default() };
+            let before = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
+            let wt = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+            assert_eq!(wt.base, pushed, "nothing merged yet: the person's unpushed release stays out");
+            commit(&wt.path, "feature.txt", "new\n").await;
+            merge_branch(&root, &wt.path, &wt.branch, &ws).await.unwrap();
+            let merged = git(Some(&folder), &["rev-parse", "main"]).await.unwrap();
+            assert_eq!(create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap().base, merged);
+
+            // A teammate pushed: the remote lacks the merge and the merge lacks theirs, until the person pulls.
+            let mate = dir.join("mate");
+            git(None, &["clone", "-q", "--", &remote.to_string_lossy(), &mate.to_string_lossy()]).await.unwrap();
+            commit(&mate, "mate.txt", "theirs\n").await;
+            git(Some(&mate), &["push", "-q", "origin", "main"]).await.unwrap();
+            let theirs = git(Some(&mate), &["rev-parse", "main"]).await.unwrap();
+            assert_eq!(create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap().base, theirs);
+            git(Some(&folder), &["fetch", "-q", "origin"]).await.unwrap();
+            git(Some(&folder), &["-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "origin/main"]).await.unwrap();
+            let both = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
+            assert!(both.path.join("feature.txt").exists() && both.path.join("mate.txt").exists());
+
+            // The person took the merge back out: chats start from the remote again.
+            git(Some(&folder), &["reset", "-q", "--hard", &before]).await.unwrap();
+            assert_eq!(create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap().base, theirs);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[tokio::test]

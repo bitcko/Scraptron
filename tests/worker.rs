@@ -394,15 +394,19 @@ async fn a_crashed_agent_is_reported(db: PgPool) {
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn a_turn_that_ends_in_an_error_fails(db: PgPool) {
     let o = Office::new(db).await;
-    // Not signed in: the agent answers with an error result and keeps running. The turn failed, once.
+    // Not signed in: the agent answers with an error result and keeps running. The turn failed, once, and the
+    // chat says what to do, then the tool's own words.
     let chat = o.chat("NOAUTH").await;
     o.becomes(chat, "failed").await;
     wait(300).await;
-    assert_eq!(o.said(chat, "error").await, vec!["Failed to authenticate: OAuth session expired".to_string()]);
-    // The same process takes the next message, and a good turn is idle again.
+    let said = o.said(chat, "error").await;
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Claude Code isn't signed in. On the machine this chat runs on, run `claude` and type /login.") && said[0].ends_with("(Claude Code said: Failed to authenticate: OAuth session expired)"), "{said:?}");
+    // Signed in meanwhile: the next message starts a new process, which reads the new login, in the same chat.
     o.say(chat, "hello").await;
     o.becomes(chat, "idle").await;
-    assert_eq!(starts(chat).len(), 1);
+    assert_eq!(starts(chat).len(), 2);
+    assert!(starts(chat)[1].1.contains("--resume"), "{:?}", starts(chat)[1]);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -1259,11 +1263,12 @@ async fn an_antigravity_agent_works_a_turn_at_a_time(db: PgPool) {
     assert_eq!(o.said(chat, "assistant").await.iter().filter(|m| m.contains("instructions=yes")).count(), 2);
     assert!(o.said(chat, "error").await.is_empty(), "{:?}", o.said(chat, "error").await);
 
-    // A turn that ends with no reply: the chat says why, from what agy said on stderr.
+    // A turn that ends with no reply (a refused command ended it): nothing was done, so the turn failed, and
+    // the chat says why, from what agy said on stderr. Its task won't go to review as if finished.
     o.say(chat, "REFUSED").await;
     o.until("the fifth run", 20, || async { starts(&dir).len() == 5 }).await;
-    o.becomes(chat, "idle").await;
-    o.has_said(chat, "Antigravity CLI ended the turn without a reply. It said: jetski: no output produced, a tool required the command permission").await;
+    o.becomes(chat, "failed").await;
+    o.until("the chat says why", 20, || async { o.said(chat, "error").await.iter().any(|m| m == "Antigravity CLI ended the turn without a reply. It said: jetski: no output produced, a tool required the command permission") }).await;
     // Auto runs commands; the other modes don't.
     assert!(!starts(&dir)[0].contains("command("), "{:?}", starts(&dir));
 }

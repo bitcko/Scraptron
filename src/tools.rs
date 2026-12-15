@@ -62,6 +62,16 @@ impl Tool {
         }
     }
 
+    /// How its usual login is made on a machine, for "isn't signed in" messages.
+    pub fn sign_in(self) -> &'static str {
+        match self {
+            Tool::Claude => "run `claude` and type /login",
+            Tool::Codex => "run `codex login`",
+            Tool::Gemini => "run `gemini` once and sign in",
+            Tool::Antigravity => "run `agy` once and sign in with Google",
+        }
+    }
+
     /// `agents.source` for agents imported from this tool's own agent files; `None` when Scraptron can't import
     /// them yet.
     pub fn import_source(self) -> Option<&'static str> {

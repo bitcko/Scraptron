@@ -859,14 +859,30 @@ export class LocalSessionRepository implements SessionRepository {
     return ok(undefined)
   }
   diff = async (id: string): Promise<Result<Diff>> => ok({ ok: true, stat: '', patch: '', error: '', work: this.db.tasks.find((t) => t.session_id === id)?.work ?? null })
-  /** In memory: a chat with a branch merges (once); one whose agent lacks git access can't open a pull request. */
+  /**
+   * In memory: a chat with a branch merges (once), committing what its task's card says is uncommitted first;
+   * merging a chat whose task waits in review accepts that task. One whose agent lacks git access can't open
+   * a pull request.
+   */
   merge = async (id: string): Promise<Result<BranchDone>> => {
     const s = this.sessions.find((x) => x.id === id)
     if (!s) return notFound('Session')
     if (!s.branch) return invalid("This chat has no branch yet: the agent hasn't started working in it.")
     if (s.merged_at) return err(new AppError('conflict', 'merge', `Nothing to merge: ${s.branch} has no commits that main doesn't have.`, 409))
+    const done: string[] = []
+    const task = this.db.tasks.find((x) => x.session_id === id)
+    if (task?.work?.dirty) {
+      task.work = { ...task.work, dirty: false, commits: task.work.commits + 1 }
+      done.push(`Committed your changes on ${s.branch}.`)
+    }
     s.merged_at = this.db.now()
-    return ok({ message: `Merged ${s.branch} into main (fast-forward).`, session: s })
+    done.push(`Merged ${s.branch} into main (fast-forward).`)
+    if (task?.status === 'review') {
+      task.status = 'done'
+      task.completed_at = this.db.now()
+      done.push(`"${task.title}" is done.`)
+    }
+    return ok({ message: done.join(' '), session: s })
   }
   undo = async (id: string): Promise<Result<BranchDone>> => {
     const s = this.sessions.find((x) => x.id === id)

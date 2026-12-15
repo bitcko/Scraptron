@@ -1440,6 +1440,16 @@ impl World {
         self.state.hub.connect(worker, tx);
         rx
     }
+    /// The server restarts: everything it held in memory is gone, and `worker` connects to the new one.
+    /// Takes the old connection, because a server that is gone can't send on it: what the old hub still has
+    /// running in the background (`settle_turn` pokes the scheduler after it marks the turn `settled`) would
+    /// otherwise find the worker online there, and take the messages that wait for the new one.
+    fn restart(&mut self, worker: Uuid, old: UnboundedReceiver<ServerMsg>) -> UnboundedReceiver<ServerMsg> {
+        drop(old);
+        self.state.hub = Default::default();
+        self.app = scraptron::app(self.state.clone());
+        self.online(worker)
+    }
     async fn share(&self, worker: Uuid, user: Uuid, mode: &str) {
         sqlx::query("INSERT INTO worker_shares (worker_id, user_id, max_permission_mode) VALUES ($1, $2, $3)").bind(worker).bind(user).bind(mode).execute(&self.db).await.unwrap();
     }
@@ -1957,16 +1967,13 @@ async fn messages_between_agents_survive_a_restart(db: PgPool) {
     let mut w = world(db).await;
     let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
     let kai = w.agent(json!({"name": "kai", "display_name": "Kai"})).await;
-    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (wid, rx) = w.worker("Mac", w.owner, 8).await;
     let asking = w.session(sara, w.owner, wid, "running").await;
     let busy = w.session(kai, w.owner, wid, "running").await;
     let (s, e) = w.pm(asking, "POST", "/api/pm/ask", Some(json!({"agent": "kai", "message": "Which framework?"}))).await;
     assert_eq!(s, StatusCode::OK, "{e}");
     w.reports(wid, asking, "idle").await;
-    // The server restarts: everything it held in memory is gone.
-    w.state.hub = Default::default();
-    w.app = scraptron::app(w.state.clone());
-    let mut rx = w.online(wid);
+    let mut rx = w.restart(wid, rx);
     // Kai finishes what it was doing. That answer isn't the reply; the question goes to Kai now.
     sqlx::query("INSERT INTO session_messages (session_id, role, text) VALUES ($1, 'assistant', 'Done with my own work')").bind(busy).execute(&w.db).await.unwrap();
     sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1").bind(busy).execute(&w.db).await.unwrap();
@@ -1976,8 +1983,7 @@ async fn messages_between_agents_survive_a_restart(db: PgPool) {
     assert_eq!(r[0].0, busy);
     assert!(r[0].1.contains("Which framework?"));
     // Another restart while Kai works on it, and the answer still reaches Sara, once.
-    w.state.hub = Default::default();
-    let mut rx = w.online(wid);
+    let mut rx = w.restart(wid, rx);
     sqlx::query("INSERT INTO session_messages (session_id, role, text) VALUES ($1, 'assistant', 'Axum')").bind(busy).execute(&w.db).await.unwrap();
     for _ in 0..2 {
         sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1").bind(busy).execute(&w.db).await.unwrap();
@@ -2025,12 +2031,9 @@ async fn the_managers_updates_survive_a_restart(db: PgPool) {
     w.settles(chat).await;
     let n: i64 = sqlx::query_scalar("SELECT count(*) FROM agent_inbox WHERE session_id = $1 AND kind = 'note' AND turn IS NULL").bind(pm).fetch_one(&w.db).await.unwrap();
     assert_eq!(n, 1);
-    // The manager was busy, so the update waits; the server restarts. Its worker connections go with it, so
-    // nothing still running from before can start a turn on them.
+    // The manager was busy, so the update waits; the server restarts.
     assert!(runs(&mut rx).is_empty());
-    drop(rx);
-    w.state.hub = Default::default();
-    let mut rx = w.online(wid);
+    let mut rx = w.restart(wid, rx);
     sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1").bind(pm).execute(&w.db).await.unwrap();
     scraptron::routes::manager::on_session_settled(&w.state, pm, "idle").await;
     let r = runs(&mut rx);

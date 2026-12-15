@@ -1110,11 +1110,14 @@ impl Sessions {
             }
             let tail = tail_of(err_tail).await;
             if let Some(r) = result {
-                // A run that ended well but said nothing (a refused command, say): the chat hears why.
-                if !reader.said() && !tail.is_empty() && matches!(r, SessionEvent::Result { is_error: false, .. }) {
-                    self.emit(id, SessionEvent::TextDelta { text: format!("{} ended the turn without a reply. It said: {tail}", Tool::Antigravity) });
-                    self.emit(id, SessionEvent::TextDone { text: String::new() });
-                }
+                // A run that "succeeded" but said nothing ended on something it couldn't do (a refused command,
+                // say): nothing was done, so the turn failed and its task doesn't go to review as if finished.
+                let r = match r {
+                    SessionEvent::Result { is_error: false, cost_usd, .. } if !reader.said() && !tail.is_empty() => {
+                        SessionEvent::Result { cost_usd, is_error: true, text: format!("{} ended the turn without a reply. It said: {tail}", Tool::Antigravity) }
+                    }
+                    r => r,
+                };
                 self.emit(id, r);
             }
             self.finish(id, if tail.is_empty() { ended(Tool::Antigravity.name(), status) } else { tail });

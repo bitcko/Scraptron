@@ -25,7 +25,7 @@ The card warns **Changes not committed** or **N commits not pushed** when the wo
 
 ## Merge or open a pull request
 
-From a chat's **Changes** view: **Merge into main** (the project's main branch) puts the branch there; **Open pull request** opens one on GitHub through the machine's own `gh` sign-in. When you accept a task, **Also merge its branch into main** does the merge in the same step. For tasks imported from GitHub issues, the pull request says "Closes owner/name#N".
+From a chat's **Changes** view: **Merge into main** (the project's main branch) puts the branch there, committing first, as you, whatever the agent left uncommitted. When the chat is a task waiting in review, merging it also accepts the task, so it moves to **Done**; **Open pull request** opens one on GitHub through the machine's own `gh` sign-in. When you accept a task, **Also merge its branch into main** does the merge in the same step. For tasks imported from GitHub issues, the pull request says "Closes owner/name#N".
 
 ## What can go wrong
 

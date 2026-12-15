@@ -43,11 +43,14 @@ pub fn mode(permission: &str) -> &'static str {
 
 /// Settings for this run only (`--settings`, never saved): in Auto, every command is allowed, as Claude Code's and
 /// Codex's Auto run commands. Without it a headless run refuses its first command and ends the turn with no reply.
-/// Scraptron's own tools are allowed in every mode.
-pub fn settings(permission: &str) -> String {
+/// With the agent's **Git and GitHub** on (and the machine's share allowing it), `git` and `gh` run in every
+/// mode, as Claude Code's `Bash(git:*)` / `Bash(gh:*)` do. Scraptron's own tools are allowed in every mode.
+pub fn settings(permission: &str, git: bool) -> String {
     let mut allow = vec![ALLOW_SCRAPTRON];
     if permission == "auto" {
         allow.push(ALLOW_COMMANDS);
+    } else if git {
+        allow.extend(ALLOW_GIT);
     }
     json!({ "permissions": { "allow": allow } }).to_string()
 }
@@ -55,10 +58,23 @@ pub fn settings(permission: &str) -> String {
 /// The allow rule for every shell command (Auto only).
 const ALLOW_COMMANDS: &str = "command(*)";
 
+/// The allow rules for git and the GitHub CLI (git access on).
+const ALLOW_GIT: [&str; 2] = ["command(git)", "command(gh)"];
+
+/// What the agent is told about shell commands outside Auto: Antigravity's headless run ends the turn at the
+/// first command it may not run, so an agent that tries one loses all the work of that turn.
+pub fn commands_note(permission: &str, git: bool) -> &'static str {
+    match (permission, git) {
+        ("auto", _) => "",
+        (_, true) => "Shell commands other than `git` and `gh` are refused in this chat, and a refused command ends your turn at once, with nothing done. Don't run them (no builds, tests, installs or linters): change files with your file tools only, and say which commands the person should run.",
+        (_, false) => "Shell commands are refused in this chat, and a refused command ends your turn at once, with nothing done. Don't run any (no git, builds, tests, installs or linters): change files with your file tools only, and say which commands the person should run.",
+    }
+}
+
 /// The command line. The prompt goes to stdin, so nothing a person typed reaches the command line. The mode is
 /// always given: unset, a headless run would pick `auto`.
 pub fn args(agent: &AgentSpec, conversation: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode)), format!("--settings={}", settings(&agent.permission_mode))];
+    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode)), format!("--settings={}", settings(&agent.permission_mode, agent.git_access))];
     if let Some(c) = conversation.filter(|c| valid_id(c)) {
         a.push(format!("--conversation={c}"));
     }
@@ -77,7 +93,13 @@ pub fn valid_id(id: &str) -> bool {
 /// What goes to stdin: one user message, then the end of input (the run ends after this turn). Antigravity has no
 /// way to add to its system prompt, so the agent's instructions open the first turn of a chat.
 pub fn stdin_line(agent: &AgentSpec, prompt: &str, first: bool) -> String {
-    let text = if first { format!("<instructions>\n{}\n</instructions>\n\n{prompt}", super::claude::system_prompt(agent)) } else { prompt.to_string() };
+    let text = if first {
+        let note = commands_note(&agent.permission_mode, agent.git_access);
+        let note = if note.is_empty() { String::new() } else { format!("\n\n{note}") };
+        format!("<instructions>\n{}{note}\n</instructions>\n\n{prompt}", super::claude::system_prompt(agent))
+    } else {
+        prompt.to_string()
+    };
     format!("{}\n", json!({ "event": "user", "message": { "content": text } }))
 }
 
@@ -349,11 +371,23 @@ mod tests {
         let a = args(&agent("acceptEdits"), None);
         let only_tools = format!("--settings={}", json!({ "permissions": { "allow": [ALLOW_SCRAPTRON] } }));
         assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode=accept-edits", &only_tools, "--model=gemini-4-neon-high"]);
-        let auto: Value = serde_json::from_str(&settings("auto")).unwrap();
+        let auto: Value = serde_json::from_str(&settings("auto", false)).unwrap();
         assert_eq!(auto["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "command(*)"]), "Auto runs commands");
+        let auto_git: Value = serde_json::from_str(&settings("auto", true)).unwrap();
+        assert_eq!(auto_git, auto, "Auto already runs git");
         for m in ["acceptEdits", "plan", "manual", "bypassPermissions"] {
-            assert!(!settings(m).contains("command("), "{m}: no commands");
+            assert!(!settings(m, false).contains("command("), "{m}: no commands");
+            let git: Value = serde_json::from_str(&settings(m, true)).unwrap();
+            assert_eq!(git["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "command(git)", "command(gh)"]), "{m} with git access: git and gh only");
         }
+        // Outside Auto the agent is told not to run commands, which would end its turn with nothing done.
+        assert!(commands_note("auto", false).is_empty());
+        assert!(commands_note("acceptEdits", false).contains("Don't run any (no git"));
+        assert!(commands_note("plan", true).contains("other than `git` and `gh`"));
+        let told: Value = serde_json::from_str(stdin_line(&agent("acceptEdits"), "Hi", true).trim()).unwrap();
+        assert!(told["message"]["content"].as_str().unwrap().contains("Shell commands are refused"));
+        let later: Value = serde_json::from_str(stdin_line(&agent("acceptEdits"), "Hi", false).trim()).unwrap();
+        assert_eq!(later["message"]["content"], "Hi", "said once, in the first turn");
         let id = "0b5c9a3e-1d2f-4a6b-8c7d-9e0f1a2b3c4d";
         assert!(args(&agent("plan"), Some(id)).contains(&format!("--conversation={id}")));
         assert!(!args(&agent("plan"), Some("--evil")).iter().any(|x| x.contains("evil")), "only ids go on the command line");

@@ -7,6 +7,7 @@ import { AppShell } from '@/features/shell/app-shell'
 import { routes } from '@/lib/routes'
 import { AuthGate } from '@/features/auth/auth-gate'
 import { ForgotScreen, InviteScreen, ResetScreen } from '@/features/auth/auth-screens'
+import { useHoldFirstLoad } from '@/features/shared/first-load-context'
 import { useUsageAvailable } from '@/features/usage/use-usage-view-model'
 import { LoadingSkeleton, type SkeletonVariant } from '@/ui/molecules'
 
@@ -33,11 +34,17 @@ const NotificationsScreen = screen(() => import('@/features/notifications/compon
 const AccountScreen = screen(() => import('@/features/people/account-screen'), 'AccountScreen')
 const SecurityScreen = screen(() => import('@/features/people/security-screen'), 'SecurityScreen')
 
+/** The shape of a page while its code loads (the app's loading screen covers it on the first page). */
+function ScreenSkeleton({ skeleton }: { skeleton: SkeletonVariant }) {
+  const t = useTranslations('Common')
+  useHoldFirstLoad(true)
+  return <LoadingSkeleton variant={skeleton} label={t('loading')} className={skeleton === 'block' ? 'h-full p-4' : undefined} />
+}
+
 /** A lazy screen, with the shape of its page while its code loads. */
 function Lazy({ screen: Screen, skeleton }: { screen: ComponentType; skeleton: SkeletonVariant }) {
-  const t = useTranslations('Common')
   return (
-    <Suspense fallback={<LoadingSkeleton variant={skeleton} label={t('loading')} className={skeleton === 'block' ? 'h-full p-4' : undefined} />}>
+    <Suspense fallback={<ScreenSkeleton skeleton={skeleton} />}>
       <Screen />
     </Suspense>
   )

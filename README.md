@@ -593,7 +593,7 @@ src/lib/routes.ts   route constants
 
 The data flow is RemoteService → Repository (parses with zod, returns `Result`, never throws) → view-model (TanStack Query reads, `useCommand` writes) → component. `VITE_DATA_MODE=local npm run dev` runs the UI on the in-memory repositories, with no API.
 
-Every screen but the dashboard is lazy-loaded (`src/app/app.tsx`), so the first page loads only the dashboard's code; while a screen's code or data loads it shows a skeleton in the shape of that page (`LoadingSkeleton` in `src/ui/molecules/skeleton.tsx`, through `QueryState`'s `skeleton`). On the landing page, the demo panels hold their space with a skeleton until their script fills them.
+Every screen but the dashboard is lazy-loaded (`src/app/app.tsx`), so the first page loads only the dashboard's code; while a screen's code or data loads it shows a skeleton in the shape of that page (`LoadingSkeleton` in `src/ui/molecules/skeleton.tsx`, through `QueryState`'s `skeleton`). On the landing page, the demo panels hold their space with a skeleton until their script fills them. When the app first opens, one loading screen (the mark with three moons around it, `src/ui/molecules/space-loader.tsx`) covers the sign-in check and the first page until it is ready, four seconds at most after the check (`FirstLoad` in `src/features/shared/first-load.tsx`); it stands still with reduced motion, and a fast load never shows it.
 
 ## Security
 

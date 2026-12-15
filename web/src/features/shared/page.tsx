@@ -3,6 +3,7 @@ import { useTranslations } from 'use-intl'
 import { Button } from '@/ui/atoms'
 import { LoadingSkeleton, type SkeletonVariant } from '@/ui/molecules'
 import { errorMessage } from '@/ui/error-message'
+import { useHoldFirstLoad } from './first-load-context'
 
 /**
  * Standard loading / error / content switch for a screen. While loading it shows `skeleton`, grey shapes in the
@@ -10,6 +11,7 @@ import { errorMessage } from '@/ui/error-message'
  */
 export function QueryState({ loading, error, onRetry, skeleton = 'list', children }: { loading: boolean; error: unknown; onRetry?: () => void; skeleton?: SkeletonVariant; children: ReactNode }) {
   const t = useTranslations()
+  useHoldFirstLoad(loading)
   if (loading) return <LoadingSkeleton variant={skeleton} label={t('Common.loading')} />
   if (error)
     return (

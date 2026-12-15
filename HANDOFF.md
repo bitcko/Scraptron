@@ -11,6 +11,18 @@ Branch `fix/antigravity-refused-commands`. Found in the live end-to-end run: Ada
 
 Checked: `cargo test --lib antigravity`, `cargo test --test worker antigravity` (the refused turn now ends `failed` with the reason), clippy, full `cargo test`, web typecheck, lint, tests, build. Not checked live: a real `agy` with `command(git)` (the rule syntax is the one its settings already accept).
 
+## Latest (2026-12-15): the agent messages restart test no longer races
+
+Branch `fix/flaky-restart-test`. `messages_between_agents_survive_a_restart` (`tests/api.rs`) failed in about one run in four. Only the test raced; the server is unchanged.
+
+- **Cause:** the test "restarts" the server by swapping `state.hub`, but kept the old worker connection open. `settle_turn` ends with `scheduler::poke`, after it marks the turn `settled`; that background pass (`team::deliver_waiting`) still ran on the old hub, found the worker online there, and sent the waiting message down the old connection. Both restarts in the test had the race, and waiting for `settled` doesn't cover it.
+- **Why a real server doesn't lose a message this way:** it has one hub, so whichever path claims the turn sends it on the worker's current connection, and in a real restart the old background work ends with its process.
+- **Fix:** `World::restart` takes the old connection and drops it with the old hub (a closed connection counts as offline, so the message stays in the inbox). Use it in tests for a restart. `the_managers_updates_survive_a_restart`, which already did this by hand, uses it too.
+
+Checked: before the fix, a probe in the test found the missing turn on the old connection in every failing run (13 of 60), and holding the old hub's scheduler back until the agent was free made the first assert fail 10 of 10 times. After it, the test passes 100 runs in a row; full `cargo test -- --test-threads=3` (384 tests) and clippy.
+
+Not changed: `the_workers_git_does_not_free_the_agent` and `words_streamed_before_a_restart_are_not_lost` (`tests/worker.rs`) each failed once on a busy machine. They use one hub and no agent messages, so the cause is another one, not looked into.
+
 ## Latest (2026-12-14): error toasts stay until closed
 
 Branch `fix/error-toasts-stay`. Found in the live end-to-end run: a failed **Merge into main** ("… conflicts with main in src/app/page.tsx …") showed for sonner's default 4 seconds and was covered by a "Manager replied" notification that arrived right after, so the conflict was easy to miss.

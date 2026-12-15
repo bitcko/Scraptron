@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): steps show what an MCP tool was called with
+
+Branch `fix/show-mcp-tool-input`. Found in the live end-to-end run: a step like `propose_plan` couldn't be opened, as its input was saved as `{}`. Claude Code's steps kept only the fields built-in tools have (command, file_path…), and Codex's MCP steps kept nothing.
+
+- `worker/claude.rs` `shown_args`: an MCP tool's input (and that of any tool with no known field) is kept as readable JSON in the step's `content`, clipped to 1,500 characters, with values whose field name says secret (password, token, key…) replaced by `(hidden)`. Claude Code, Gemini CLI and Antigravity CLI use it through `tool_event`, Codex through `mcp_event`.
+- The web needed no change: a step already shows `content`. Steps saved before stay without details.
+- README (Steps).
+
+Checked: unit tests (Claude Code and Codex), clippy, full `cargo test`. Not checked live.
+
 ## Latest (2026-12-15): a missing login is said in plain words
 
 Branch `fix/plain-sign-in-errors`. Found in the live end-to-end run: a Codex agent on a machine without a Codex login failed with the raw `401 Unauthorized: Missing bearer…`, which doesn't say what to do.

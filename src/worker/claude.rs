@@ -272,9 +272,43 @@ pub fn tool_event(name: &str, input: &Value) -> SessionEvent {
                     keep.insert(k.into(), Value::String(v));
                 }
             }
+            // An MCP tool's fields are its own (a plan's title, summary and tasks): shown whole, not the ones that
+            // happen to share a name with those above. So is a tool none of whose fields are known.
+            if name.starts_with("mcp_") || keep.is_empty() {
+                keep = shown_args(input);
+            }
             SessionEvent::Tool { summary: tool_summary(name, input), detail: Some(serde_json::json!({ "name": name, "input": keep })) }
         }
     }
+}
+
+/// What a tool was called with, as the step's `content`: its fields as readable JSON, clipped, with values whose
+/// name says they are secret left out (a step is kept with the chat, which the project's people read). Empty
+/// when it was called with nothing.
+pub fn shown_args(input: &Value) -> serde_json::Map<String, Value> {
+    fn hide(v: &Value) -> Value {
+        match v {
+            Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), if secret_name(k) { Value::String("(hidden)".into()) } else { hide(v) })).collect()),
+            Value::Array(a) => Value::Array(a.iter().map(hide).collect()),
+            v => v.clone(),
+        }
+    }
+    let mut out = serde_json::Map::new();
+    if input.as_object().is_some_and(|o| !o.is_empty()) {
+        let text = serde_json::to_string_pretty(&hide(input)).unwrap_or_default();
+        let text = if text.chars().count() > MAX_ARGS { format!("{}…", text.chars().take(MAX_ARGS).collect::<String>()) } else { text };
+        out.insert("content".into(), Value::String(text));
+    }
+    out
+}
+
+/// The longest tool input a step keeps, like a written file's content.
+const MAX_ARGS: usize = 1500;
+
+/// A field that holds a secret, by its name (`api_key`, `accessToken`, `Authorization`…).
+fn secret_name(key: &str) -> bool {
+    let k: String = key.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_lowercase();
+    ["password", "passwd", "passphrase", "secret", "token", "apikey", "privatekey", "accesskey", "authorization", "credential", "cookie"].iter().any(|s| k.contains(s))
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -394,6 +428,31 @@ mod tests {
         assert!(matches!(&q, SessionEvent::Question { questions } if questions[0]["options"][0]["label"] == "Postgres"));
         let b = tool_event("Bash", &serde_json::json!({ "command": "ls", "description": "list" }));
         assert!(matches!(&b, SessionEvent::Tool { detail: Some(d), .. } if d["input"]["command"] == "ls"));
+    }
+
+    #[test]
+    fn mcp_steps_show_what_the_tool_was_called_with() {
+        let input = |name: &str, v: serde_json::Value| match tool_event(name, &v) {
+            SessionEvent::Tool { detail: Some(d), .. } => d["input"].clone(),
+            e => panic!("{e:?}"),
+        };
+        // All of a plan, not only the field that shares a name with a built-in tool's.
+        let plan = input("mcp__scraptron__propose_plan", serde_json::json!({ "title": "Hero", "description": "The top", "tasks": [{ "title": "Build it", "assignee": "cleo" }] }));
+        let text = plan["content"].as_str().unwrap();
+        assert!(text.contains("\"title\": \"Hero\"") && text.contains("The top") && text.contains("\"assignee\": \"cleo\""), "{text}");
+        assert!(plan.get("description").is_none(), "once, not twice");
+        // Secrets by name are left out, at any depth.
+        let call = input("mcp__crm__connect", serde_json::json!({ "account": "acme", "apiKey": "k-123", "options": [{ "access_token": "t-456", "Authorization": "Bearer x" }] }));
+        let text = call["content"].as_str().unwrap();
+        assert!(text.contains("acme") && text.contains("(hidden)"), "{text}");
+        assert!(!text.contains("k-123") && !text.contains("t-456") && !text.contains("Bearer"), "{text}");
+        // A tool with no known field is shown whole too; a built-in one keeps its own fields; nothing stays nothing.
+        assert!(input("Skill", serde_json::json!({ "skill": "design" }))["content"].as_str().unwrap().contains("design"));
+        assert!(input("Bash", serde_json::json!({ "command": "ls" })).get("content").is_none());
+        assert_eq!(input("mcp__scraptron__list_teammates", serde_json::json!({})), serde_json::json!({}));
+        // Long input is clipped, between characters.
+        let long = input("mcp__x__y", serde_json::json!({ "text": "é".repeat(5000) }));
+        assert_eq!(long["content"].as_str().unwrap().chars().count(), super::MAX_ARGS + 1);
     }
 
     #[test]

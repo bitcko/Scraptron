@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-14): Merge into main commits what's left and closes the task
+
+Branch `fix/merge-closes-task`. Found in the live end-to-end run: every merge took two clicks (**Commit changes**, then **Merge into main**), and a merged task stayed in **Review** (15 cards moved to Done by hand).
+
+- `POST /api/sessions/{id}/merge` (`src/routes/sessions.rs`): checks access first, then commits what the agent left uncommitted (as the person, like Accept already did) and merges. When the chat's task waits in review, it goes through `review::accept_with_merge`, so the task is done and its story, issues and the CEO Manager follow, as with **Accept** + **Also merge**. `commit_and_merge` is shared by both.
+- Web: the merge dialog and the uncommitted warning say so (`Chat.mergeBody`, `Chat.uncommitted`); **Commit changes** stays, for pull requests. The in-memory repository does the same.
+- Docs: README (bringing work home), `guides/review.md`, `get-started/first-project.md`.
+
+Checked: `cargo clippy`, `cargo test` (the merge API test now merges a dirty review task's chat in one step), web typecheck, lint, 295 tests (new case in `chat-branch.test.tsx`), build; landing typecheck, tests, build.
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

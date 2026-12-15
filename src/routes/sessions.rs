@@ -1777,11 +1777,33 @@ struct BranchDone {
     session: Session,
 }
 
-/// `POST /api/sessions/{id}/merge`: merges the chat's branch into the project's base branch (a
-/// fast-forward or a merge commit; refused on conflicts), then removes its worktree if nothing would be lost.
+/// `POST /api/sessions/{id}/merge`: commits what the agent left uncommitted (as the person), merges the
+/// chat's branch into the project's base branch (a fast-forward or a merge commit; refused on conflicts),
+/// then removes its worktree if nothing would be lost. A chat whose task waits in review is that task's
+/// work, so merging it accepts the task too (done, its story and issues follow).
 async fn merge(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<BranchDone>> {
-    let message = merge_chat(&s, &actor, id).await?;
+    // Who may, which machine, between turns: checked before the worker is asked anything.
+    branch_target(&s, &actor, id).await?;
+    let task: Option<Uuid> = sqlx::query_scalar("SELECT id FROM tasks WHERE session_id = $1 AND status = 'review' ORDER BY updated_at DESC LIMIT 1")
+        .bind(id)
+        .fetch_optional(&s.db)
+        .await?;
+    let message = match task {
+        Some(task) => super::review::accept_with_merge(&s, &actor, task).await?,
+        None => commit_and_merge(&s, &actor, id).await?,
+    };
     Ok(Json(BranchDone { message, session: fetch(&s.db, id).await? }))
+}
+
+/// Commits what the chat left uncommitted (Codex can't commit from its sandbox, and agents without git
+/// access leave everything there), then merges its branch; what was done, in order.
+pub async fn commit_and_merge(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<String> {
+    let mut done = Vec::new();
+    if work_state(s, id).await.is_some_and(|w| w.dirty) {
+        done.push(commit_chat(s, actor, id, "").await?);
+    }
+    done.push(merge_chat(s, actor, id).await?);
+    Ok(done.join(" "))
 }
 
 /// Merges a chat's branch into its project's base branch; what the worker said.

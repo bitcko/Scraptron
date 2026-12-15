@@ -36,7 +36,7 @@ Open the agent and write what you want, for example: "Add a README section that 
 
 ## 4. Merge
 
-When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit gets a **Commit changes** button first.
+When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit is committed first, as you, and the task moves to **Done**. (**Commit changes** commits it without merging, for a pull request.)
 
 ## 5. Tasks instead of chats
 

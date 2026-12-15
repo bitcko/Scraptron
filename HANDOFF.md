@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): chats start from the work you merged into your folder
+
+Branch `fix/start-from-merged-work`. Found in the live end-to-end run: in a project folder linked to GitHub, chats start from `origin/main` but **Merge into main** goes into the folder. Until the owner pushed, each new task started without the ones just merged, and conflicted with them.
+
+- `git::merge_branch` notes what it merged into a folder (`refs/scraptron/merged/<base>` in the repository chats work in), and `git::start_point` starts new branches there (`merged_start`) while the folder has it and the remote doesn't. When the remote moved on too, they start from the folder's branch once the person pulled it; until then, and after the merge is taken back out of the folder, from the remote as before.
+- Commits not pushed from the folder still stay out of agents' branches as long as nothing was merged on top of them. **The trade-off:** a merge sits on the folder's branch, so unpushed commits already under it come along in later chats and their pull requests until the owner pushes.
+- README (worktrees) and `get-started/first-project.md`.
+
+Checked: unit tests on real repositories, for clones and for worktrees in the folder (merged, pushed, the remote moved on, pulled, taken back), clippy, full `cargo test`; landing typecheck, tests, build. Merges made before this change aren't noted, so they count from the next merge. Not checked live.
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

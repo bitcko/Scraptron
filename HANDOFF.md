@@ -10,6 +10,15 @@ Branch `fix/merge-closes-task`. Found in the live end-to-end run: every merge to
 
 Checked: `cargo clippy`, `cargo test` (the merge API test now merges a dirty review task's chat in one step), web typecheck, lint, 295 tests (new case in `chat-branch.test.tsx`), build; landing typecheck, tests, build.
 
+## Latest (2026-12-14): error toasts stay until closed
+
+Branch `fix/error-toasts-stay`. Found in the live end-to-end run: a failed **Merge into main** ("… conflicts with main in src/app/page.tsx …") showed for sonner's default 4 seconds and was covered by a "Manager replied" notification that arrived right after, so the conflict was easy to miss.
+
+- `useAction` (`web/src/features/shared/use-action.ts`) shows its error toast with `duration: Infinity`; the toast's close button (on for every toast) dismisses it. Success and notification toasts keep their times.
+- The toaster shows up to 5 toasts at once (was sonner's 3).
+
+Checked: web typecheck, lint, 295 tests (new `error-toast.test.tsx`).
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

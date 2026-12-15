@@ -10,6 +10,15 @@ Branch `fix/plain-sign-in-errors`. Found in the live end-to-end run: a Codex age
 
 Checked: unit test for every tool's words and for errors that must stay as they are, `cargo test --test worker a_turn_that_ends_in_an_error_fails`, clippy, full `cargo test`; landing typecheck, tests, build. Not checked live with a signed-out tool; the Gemini CLI and Antigravity CLI phrases are from memory of their messages.
 
+## Latest (2026-12-14): error toasts stay until closed
+
+Branch `fix/error-toasts-stay`. Found in the live end-to-end run: a failed **Merge into main** ("… conflicts with main in src/app/page.tsx …") showed for sonner's default 4 seconds and was covered by a "Manager replied" notification that arrived right after, so the conflict was easy to miss.
+
+- `useAction` (`web/src/features/shared/use-action.ts`) shows its error toast with `duration: Infinity`; the toast's close button (on for every toast) dismisses it. Success and notification toasts keep their times.
+- The toaster shows up to 5 toasts at once (was sonner's 3).
+
+Checked: web typecheck, lint, 295 tests (new `error-toast.test.tsx`).
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

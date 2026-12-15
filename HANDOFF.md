@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): steps show what an MCP tool was called with
+
+Branch `fix/show-mcp-tool-input`. Found in the live end-to-end run: a step like `propose_plan` couldn't be opened, as its input was saved as `{}`. Claude Code's steps kept only the fields built-in tools have (command, file_path…), and Codex's MCP steps kept nothing.
+
+- `worker/claude.rs` `shown_args`: an MCP tool's input (and that of any tool with no known field) is kept as readable JSON in the step's `content`, clipped to 1,500 characters, with values whose field name says secret (password, token, key…) replaced by `(hidden)`. Claude Code, Gemini CLI and Antigravity CLI use it through `tool_event`, Codex through `mcp_event`.
+- The web needed no change: a step already shows `content`. Steps saved before stay without details.
+- README (Steps).
+
+Checked: unit tests (Claude Code and Codex), clippy, full `cargo test`. Not checked live.
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

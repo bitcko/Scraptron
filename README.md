@@ -432,7 +432,7 @@ A chat keeps its full context (Claude Code and Codex resume their own sessions).
 Replies render like Claude's and Codex's own apps:
 - **Formatting:** headings, lists, tables, quotes, links, and code blocks with Copy. Images: `data:` images inline; web images only after you click "Show image", so nothing loads from other sites unasked.
 - **Checklists** (`- [ ] option`) in a reply can be ticked and sent back as your answer.
-- **Steps:** each tool call shows as a step (command, file read or edited, search…); click it to see the command, the file, or the edit as -/+ lines.
+- **Steps:** each tool call shows as a step (command, file read or edited, search…); click it to see the command, the file, or the edit as -/+ lines. A tool from an MCP server (Scraptron's own, like proposing a plan, or yours) shows what it was called with, without values named like a secret (a password, token or key).
 - **To-do list:** the agent's plan with progress (done, in progress, pending). It comes from Scraptron's `update_plan` tool for Claude Code agents (or `TodoWrite` where available) and from Codex's plan updates.
 - **Questions:** when an agent, the CEO Manager, the Product Owner or the Scrum Master calls `ask_user`, you get a card: pick one option (radio buttons), several (checkboxes), or write your own answer (for a one-choice question it replaces the option you picked). **Send answers** sends them as your next message; a card you already answered shows as sent, also after a reload.
 - **Copy:** every reply has a copy button under it that copies the reply as written (Markdown).

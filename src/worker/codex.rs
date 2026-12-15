@@ -412,7 +412,7 @@ fn mcp_event(item: &Value) -> Vec<SessionEvent> {
         ("scraptron", "update_plan") => vec![SessionEvent::Todos { items: list("todos") }],
         ("scraptron", "ask_user") => vec![SessionEvent::Question { questions: list("questions") }],
         ("scraptron", "ask_agent") => vec![],
-        (server, _) => vec![SessionEvent::Tool { summary: format!("{server} · {tool}"), detail: Some(json!({ "name": tool, "input": {} })) }],
+        (server, _) => vec![SessionEvent::Tool { summary: format!("{server} · {tool}"), detail: Some(json!({ "name": tool, "input": super::claude::shown_args(&args) })) }],
     }
 }
 
@@ -439,6 +439,21 @@ fn clip(s: &str, n: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mcp_steps_show_what_the_tool_was_called_with() {
+        let step = |args: Value| match &mcp_event(&json!({ "type": "mcpToolCall", "server": "scraptron", "tool": "propose_plan", "arguments": args }))[..] {
+            [SessionEvent::Tool { summary, detail: Some(d) }] => (summary.clone(), d["input"].clone()),
+            e => panic!("{e:?}"),
+        };
+        // Codex sends the arguments as an object or as JSON text.
+        for args in [json!({ "title": "Hero" }), json!("{\"title\":\"Hero\"}")] {
+            let (summary, input) = step(args);
+            assert_eq!(summary, "scraptron · propose_plan");
+            assert!(input["content"].as_str().unwrap().contains("\"title\": \"Hero\""), "{input}");
+        }
+        assert_eq!(step(Value::Null).1, json!({}));
+    }
 
     #[test]
     fn assistants_get_no_codex_tools_of_their_own() {

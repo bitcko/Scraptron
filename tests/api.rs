@@ -3935,6 +3935,62 @@ async fn a_review_waits_for_room_on_a_full_machine(db: PgPool) {
     assert_eq!(task["review_waiting"], false);
 }
 
+/// The scheduler takes the waiting reviews just as one is being marked as waiting: that one must not be lost
+/// between the two. Database locks hold the first call at that point.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_review_marked_as_waiting_is_not_lost_to_the_scheduler(db: PgPool) {
+    use scraptron::routes::review;
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let rita = w.agent(json!({"name": "rita"})).await;
+    let kai = w.agent(json!({"name": "kai"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 1).await;
+    let work = w.session(sara, w.owner, wid, "idle").await;
+    let busy = w.session(kai, w.owner, wid, "running").await;
+    by(&w.cookie, "PATCH", &format!("/api/projects/{}", w.project)).json(json!({"reviewer_id": rita})).send(&w.app).await;
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id, session_id) VALUES ($1, 'Login', 'review', $2, $3) RETURNING id")
+        .bind(w.project).bind(sara).bind(work).fetch_one(&w.db).await.unwrap();
+    let waiting = || async { sqlx::query_scalar::<_, bool>("SELECT review_waiting FROM tasks WHERE id = $1").bind(task).fetch_one(&w.db).await.unwrap() };
+
+    // Held right before it marks the task: it found the machine full by then.
+    let mut mark = w.db.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM tasks WHERE id = $1 FOR UPDATE").bind(task).execute(&mut *mark).await.unwrap();
+    let state = w.state.clone();
+    let first = tokio::spawn(async move { review::start_review(&state, task).await });
+    let mut held = false;
+    for _ in 0..250 {
+        held = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE 'UPDATE tasks SET review_waiting = true%')")
+            .fetch_one(&w.db).await.unwrap();
+        if held {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(held, "the review was never marked as waiting");
+    // Let it mark the task, and hold it right after, where it reads the chat to tell the browser.
+    let mut tell = w.db.begin().await.unwrap();
+    sqlx::query("LOCK TABLE sessions IN ACCESS EXCLUSIVE MODE").execute(&mut *tell).await.unwrap();
+    mark.commit().await.unwrap();
+    for _ in 0..250 {
+        if waiting().await {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(waiting().await);
+    // The scheduler comes by now: the first call still has the review, so it leaves it to that one.
+    review::retry_waiting(&w.state).await;
+    tell.commit().await.unwrap();
+    first.await.unwrap();
+    assert!(waiting().await, "nobody was asked, and nobody waits any more");
+    assert!(runs(&mut rx).is_empty());
+    // There is room: Rita is asked, once.
+    w.reports(wid, busy, "idle").await;
+    let asked = runs_soon(&mut rx, 1).await;
+    assert_eq!(asked.len(), 1);
+    assert!(asked[0].1.contains("review_task") && asked[0].2.name == "rita", "{}", asked[0].1);
+}
+
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn stories_hold_subtasks_and_are_done_when_they_are(db: PgPool) {
     let w = world(db).await;

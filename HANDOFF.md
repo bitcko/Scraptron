@@ -1,5 +1,15 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): a missing login is said in plain words
+
+Branch `fix/plain-sign-in-errors`. Found in the live end-to-end run: a Codex agent on a machine without a Codex login failed with the raw `401 Unauthorized: Missing bearer…`, which doesn't say what to do.
+
+- `worker/sessions.rs` `explained`: a failed run whose error is about a missing or expired login (`not_signed_in`: phrases Claude Code, Codex, Gemini CLI and Antigravity CLI use, not a bare "401") says which tool isn't signed in and what to do: the command to run on that machine (`Tool::sign_in`), or to sign the chat's account in again. The tool's own error follows in brackets. Chats on a local model are left alone.
+- The process that failed that way is ended, so the next message starts a new one (the same chat, resumed) that reads the new login.
+- README (accounts) and `get-started/more-accounts.md`.
+
+Checked: unit test for every tool's words and for errors that must stay as they are, `cargo test --test worker a_turn_that_ends_in_an_error_fails`, clippy, full `cargo test`; landing typecheck, tests, build. Not checked live with a signed-out tool; the Gemini CLI and Antigravity CLI phrases are from memory of their messages.
+
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 
 - **reCAPTCHA:** a new v3 site, "scraptron.com contact form" (Google Cloud project `scraptron-recaptcha`, domains scraptron.com and www.scraptron.com). `OWN_RECAPTCHA_SITE_KEY` in `landing/lib/site.ts` is its site key; the live build also gets it from `recaptcha_site_key` in the local `terraform.tfvars`. Its secret is `SCRAPTRON_RECAPTCHA_SECRET` in the server's `.env`, typed in by the owner (the server had none before, so tokens weren't checked).

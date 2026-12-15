@@ -30,6 +30,7 @@ type AccountRun = (Option<PathBuf>, Vec<(String, String)>);
 /// something else (its limits or the server's token changed), it is started again.
 #[derive(Clone, PartialEq)]
 struct Launch {
+    tool: Tool,
     permission_mode: String,
     /// The extra account the tool runs on (`worker/accounts.rs`): another login needs another process.
     account: Option<Uuid>,
@@ -44,7 +45,7 @@ struct Launch {
 
 impl Launch {
     fn of(a: &AgentSpec) -> Launch {
-        Launch { permission_mode: a.permission_mode.clone(), account: a.account, git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone() }
+        Launch { tool: Tool::of(&a.provider), permission_mode: a.permission_mode.clone(), account: a.account, git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone() }
     }
 }
 
@@ -131,6 +132,43 @@ fn sleepy(running: &HashMap<Uuid, Running>, limit: Duration) -> Vec<Uuid> {
         .filter(|(_, r)| !r.in_turn && !r.stopping && !r.replaced && r.idle_since.is_some_and(|t| t.elapsed() >= limit))
         .map(|(id, _)| *id)
         .collect()
+}
+
+/// Whether a tool's error means its login is missing or no longer works. Phrases the tools use, not a bare
+/// "401", which a web page or an MCP server could have answered too.
+fn not_signed_in(error: &str) -> bool {
+    let e = error.to_lowercase();
+    [
+        "401 unauthorized",
+        "missing bearer",
+        "failed to authenticate",
+        "not logged in",
+        "not signed in",
+        "please run /login",
+        "invalid api key",
+        "incorrect api key",
+        "oauth token has expired",
+        "oauth session expired",
+        "log out and sign in again",
+        "set an auth method",
+    ]
+    .iter()
+    .any(|p| e.contains(p))
+}
+
+/// What the chat says when a run failed. A login that is missing or expired comes as the tool's own error ("401
+/// Unauthorized: Missing bearer…"): said in plain words with what to do, then that error. A local model's server
+/// has no login of the tool's, so its errors stay as they are.
+fn explained(launch: &Launch, error: String) -> String {
+    if !launch.local.is_empty() || !not_signed_in(&error) {
+        return error;
+    }
+    let tool = launch.tool;
+    let fix = match launch.account {
+        Some(_) => "Sign that account in again (Workers, on the machine's card), or pick another one in the project's Accounts.".to_string(),
+        None => format!("On the machine this chat runs on, {}. Or sign in with another account (Workers, on the machine's card) and pick it in the project's Accounts.", tool.sign_in()),
+    };
+    format!("{tool} isn't signed in{}. {fix} Then send the message again. ({tool} said: {})", if launch.account.is_some() { " on this account" } else { "" }, error.trim())
 }
 
 /// How a process's end looks to the server: stopped on request, failed in the middle of a turn (however
@@ -760,11 +798,16 @@ impl Sessions {
     }
 
     fn emit(&self, id: Uuid, mut event: SessionEvent) {
+        let mut signed_out = false;
         // The finished block goes along whole: what was streamed is only kept in the server's memory.
         if let Some(r) = self.table.lock().unwrap().running.get_mut(&id) {
             match &mut event {
                 SessionEvent::TextDelta { text } => r.block.push_str(text),
                 SessionEvent::TextDone { text } => *text = std::mem::take(&mut r.block),
+                SessionEvent::Result { is_error: true, text, .. } => {
+                    signed_out = r.launch.local.is_empty() && not_signed_in(text);
+                    *text = explained(&r.launch, std::mem::take(text));
+                }
                 _ => {}
             }
         }
@@ -789,6 +832,10 @@ impl Sessions {
                 None => self.status(id, turn.unwrap_or(0), "idle", ""),
             }
         }
+        // It read its login when it started: the next message starts a new one, which finds the new login.
+        if signed_out {
+            self.retire(id);
+        }
     }
 
     fn finish(&self, id: Uuid, failure: String) {
@@ -797,6 +844,7 @@ impl Sessions {
         // Told before it leaves the table, so it is never neither busy nor reported.
         if let Some(status) = how {
             let turn = t.running.get(&id).map_or(0, |r| r.turn);
+            let failure = t.running.get(&id).map_or(failure.clone(), |r| explained(&r.launch, failure));
             self.status(id, turn, status, if status == "failed" { &failure } else { "" });
         }
         t.running.remove(&id);
@@ -1312,8 +1360,33 @@ mod tests {
     use super::*;
 
     fn running(in_turn: bool) -> Running {
-        let launch = Launch { permission_mode: String::new(), account: None, git_access: false, model: String::new(), token: String::new(), local: String::new(), mcp: vec![], skills: vec![] };
+        let launch = Launch { tool: Tool::Claude, permission_mode: String::new(), account: None, git_access: false, model: String::new(), token: String::new(), local: String::new(), mcp: vec![], skills: vec![] };
         Running { stdin: None, pid: None, launch, stopping: false, replaced: false, in_turn, block: String::new(), turn: 1, codex_thread: None, idle_since: None }
+    }
+
+    #[test]
+    fn a_missing_login_is_said_in_plain_words() {
+        let mut launch = running(true).launch;
+        launch.tool = Tool::Codex;
+        let raw = "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header";
+        let said = explained(&launch, raw.into());
+        assert!(said.starts_with("Codex isn't signed in. On the machine this chat runs on, run `codex login`.") && said.ends_with(&format!("(Codex said: {raw})")), "{said}");
+        // On an extra account, that account is what to sign in.
+        launch.account = Some(Uuid::new_v4());
+        let said = explained(&launch, raw.into());
+        assert!(said.starts_with("Codex isn't signed in on this account. Sign that account in again") && !said.contains("codex login"), "{said}");
+        // A local model's server has no login of the tool's.
+        launch.local = "http://localhost:11434".into();
+        assert_eq!(explained(&launch, raw.into()), raw);
+        launch.local = String::new();
+        // Each tool's own words.
+        for e in ["Not logged in · Please run /login", "Failed to authenticate: OAuth session expired", "Invalid API key · Fix external API key", "Please set an Auth method in your settings.json"] {
+            assert!(not_signed_in(e), "{e}");
+        }
+        // Other failures stay as they are.
+        for e in ["Claude usage limit reached", "The run failed.", "GET https://example.com/a answered 401", "error: 401 tests passed"] {
+            assert_eq!(explained(&launch, e.into()), e);
+        }
     }
 
     #[tokio::test]

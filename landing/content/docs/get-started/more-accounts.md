@@ -31,6 +31,7 @@ The CEO Manager isn't on one project, so it has its own choice: **CEO Manager â†
 
 - Only the machine's owner sees, adds and picks its accounts. People you share the machine with use its default login.
 - The worker checks every account each minute; an expired one shows **Signed out** with **Sign in again**.
+- A chat whose tool isn't signed in says so and what to do, like *Codex isn't signed in. On the machine this chat runs on, run `codex login`*. Sign in, then send the message again.
 - An account a project or your CEO Manager uses can't be removed until they pick another one.
 - A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
 - On macOS, agents (Claude Code, Codex, Gemini CLI and Antigravity CLI) can't read the folders of other accounts.

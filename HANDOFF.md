@@ -1,6 +1,5 @@
 # Handoff: Scraptron
 
-<<<<<<< HEAD
 ## Latest (2026-12-15): Antigravity agents don't lose turns to refused commands; git access works there
 
 Branch `fix/antigravity-refused-commands`. Found in the live end-to-end run: Ada (Antigravity CLI, Accept edits) tried a shell command in each of her tasks, the headless run refused it and ended the turn, and every task still went to **Review** with nothing done.
@@ -11,7 +10,7 @@ Branch `fix/antigravity-refused-commands`. Found in the live end-to-end run: Ada
 - README (Antigravity CLI → Permissions).
 
 Checked: `cargo test --lib antigravity`, `cargo test --test worker antigravity` (the refused turn now ends `failed` with the reason), clippy, full `cargo test`, web typecheck, lint, tests, build. Not checked live: a real `agy` with `command(git)` (the rule syntax is the one its settings already accept).
-=======
+
 ## Latest (2026-12-14): error toasts stay until closed
 
 Branch `fix/error-toasts-stay`. Found in the live end-to-end run: a failed **Merge into main** ("… conflicts with main in src/app/page.tsx …") showed for sonner's default 4 seconds and was covered by a "Manager replied" notification that arrived right after, so the conflict was easy to miss.
@@ -20,7 +19,6 @@ Branch `fix/error-toasts-stay`. Found in the live end-to-end run: a failed **Mer
 - The toaster shows up to 5 toasts at once (was sonner's 3).
 
 Checked: web typecheck, lint, 295 tests (new `error-toast.test.tsx`).
->>>>>>> origin/main
 
 ## Latest (2026-12-14): new reCAPTCHA keys for the contact form; old demo data deleted
 

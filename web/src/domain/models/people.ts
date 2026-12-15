@@ -194,8 +194,8 @@ export const DemoRequestSchema = z.object({
 })
 export type DemoRequest = z.infer<typeof DemoRequestSchema>
 
-/** A demo account just made from a request: its password is shown once, for the admin to send to the visitor. */
-export const NewDemoAccountSchema = z.object({ request: DemoRequestSchema, email: z.string(), password: z.string(), sign_in: z.string() })
+/** A demo account just made from a request. `emailed`: the visitor was sent a link to choose their password; its first password is shown once, for the admin to send if that email doesn't arrive. */
+export const NewDemoAccountSchema = z.object({ request: DemoRequestSchema, email: z.string(), password: z.string(), sign_in: z.string(), emailed: z.boolean().default(false) })
 export type NewDemoAccount = z.infer<typeof NewDemoAccountSchema>
 
 export const ResetLinkSchema = z.object({ path: z.string(), expires_at: z.string() })

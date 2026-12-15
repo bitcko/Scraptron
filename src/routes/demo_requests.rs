@@ -1,7 +1,8 @@
 //! The admins' Demo requests page: what visitors wrote in the website's contact form (`routes/contact.rs`
 //! keeps it), and with demo accounts on (`SCRAPTRON_DEMO_DAYS`), a demo account made from one with a click,
-//! on the same server as everyone else. The account gets a random password, shown to the admin once (they send
-//! it to the visitor themselves) and never kept (only its hash), and closes after `SCRAPTRON_DEMO_DAYS`
+//! on the same server as everyone else. The visitor gets an email with a one-time link to choose their
+//! password. The account's first, random password is shown to the admin once, in case the email doesn't
+//! arrive, and never mailed or kept (only its hash). The account closes after `SCRAPTRON_DEMO_DAYS`
 //! (`crate::demo` reminds, closes and deletes it). Real accounts never close.
 //!
 //! Under `/users/…`, so neither the local token nor an access token can make accounts here; and only
@@ -89,7 +90,8 @@ fn new_password() -> String {
 }
 
 /// `POST /api/users/demo-requests/{id}/account`: makes a demo account for the request's email, closing after
-/// the server's demo days. The answer carries the password, once, for the admin to send to the visitor.
+/// the server's demo days, and emails the visitor. The answer says whether that went out (`emailed`) and
+/// carries the password, once, for the admin to send if it didn't arrive.
 async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
     admin_only(&actor)?;
     let req = one(&s, id).await?;
@@ -136,8 +138,22 @@ async fn make_account(State(s): State<AppState>, actor: Actor, Path(id): Path<Uu
     }
     tx.commit().await?;
     tracing::info!("demo account made from a contact request");
+    let emailed = email_visitor(&s, actor.id, user, &req.email.to_lowercase(), &name, ends, days).await;
     let sign_in = s.security.public.as_ref().map(|p| format!("{}/", p.url)).unwrap_or_default();
-    Ok(Json(json!({ "request": one(&s, id).await?, "email": req.email.to_lowercase(), "password": password, "sign_in": sign_in })))
+    Ok(Json(json!({ "request": one(&s, id).await?, "email": req.email.to_lowercase(), "password": password, "sign_in": sign_in, "emailed": emailed })))
+}
+
+/// Tells the visitor their account is ready, with a link to choose its password that works as long as the
+/// account does. False when no email went out: the account stays, and the admin sends the details.
+async fn email_visitor(s: &AppState, admin: Uuid, user: Uuid, email: &str, name: &str, ends: DateTime<Utc>, days: i64) -> bool {
+    let Some((mailer, site)) = s.security.mailer() else { return false };
+    match super::security::create_password_link(&s.db, user, Some(admin), days as i32 * 24).await {
+        Ok((path, _)) => mailer.deliver(crate::mail::demo_ready(email, name, ends, &format!("{site}{path}"), site)).await,
+        Err(e) => {
+            tracing::warn!("no password link for a new demo account: {e}");
+            false
+        }
+    }
 }
 
 /// `POST /api/users/demo-requests/{id}/decline`: closes a request without an account.

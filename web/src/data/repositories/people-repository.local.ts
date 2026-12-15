@@ -51,6 +51,8 @@ export class LocalPeople {
   me: string | null = 'u1'
   /** Demo accounts are on: admins make them from contact requests, and they last this many days. */
   demoDays: number | null = null
+  /** Whether the email to a new demo account's person goes out. */
+  demoEmails = true
   /** What visitors wrote in the contact form. */
   demoRequests: DemoRequest[] = []
   invites: (Invite & { token: string; target: string; share?: ShareInput })[] = []
@@ -159,12 +161,12 @@ export class LocalAuthRepository implements AuthRepository {
   resetPreview = async (token: string) => {
     const r = this.p.resets.find((x) => x.token === token)
     const u = r && this.p.users.find((x) => x.id === r.user_id)
-    return u ? ok({ email: u.email, name: u.name }) : err(new AppError('not_found', 'reset', 'This reset link is not valid any more (it works once, for an hour). Ask for a new one.', 404))
+    return u ? ok({ email: u.email, name: u.name }) : err(new AppError('not_found', 'reset', 'This link is not valid any more (it was used already, or it is too old). Ask for a new one.', 404))
   }
   reset = async (token: string, password: string): Promise<Result<void>> => {
     const r = this.p.resets.find((x) => x.token === token)
     const u = r && this.p.users.find((x) => x.id === r.user_id)
-    if (!u) return err(new AppError('not_found', 'reset', 'This reset link is not valid any more (it works once, for an hour). Ask for a new one.', 404))
+    if (!u) return err(new AppError('not_found', 'reset', 'This link is not valid any more (it was used already, or it is too old). Ask for a new one.', 404))
     if (password.length < 10) return invalid('Use at least 10 characters for the password.')
     u.password = password
     this.p.resets = this.p.resets.filter((x) => x !== r)
@@ -347,7 +349,7 @@ export class LocalPeopleRepository implements PeopleRepository {
     const password = `demo${++this.p.n}password`
     this.p.users.push({ id: `u${++this.p.n}`, email: r.email.toLowerCase(), name: r.name, role: 'member', created_at: now(), two_factor: false, password, expires_at: ends })
     Object.assign(r, { status: 'approved', handled_at: now(), handled_by: this.p.meRow()!.name, account_ends: ends, account_open: true })
-    return ok({ request: { ...r }, email: r.email.toLowerCase(), password, sign_in: 'https://demo.example.com/' })
+    return ok({ request: { ...r }, email: r.email.toLowerCase(), password, sign_in: 'https://demo.example.com/', emailed: this.p.demoEmails })
   }
   declineDemoRequest = async (id: string): Promise<Result<DemoRequest>> => {
     const found = this.demoRequest(id)

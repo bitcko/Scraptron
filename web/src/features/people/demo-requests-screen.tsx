@@ -106,7 +106,7 @@ export function DemoRequestsScreen() {
   )
 }
 
-/** The new account's sign-in details, shown once, with a ready message to copy into an email. */
+/** The account is made: says whether the visitor was emailed, and shows the sign-in details once, with a ready message to copy if they need it. */
 function MadeDialog({ account, onClose }: { account: NewDemoAccount; onClose: () => void }) {
   const t = useTranslations('DemoRequests')
   const common = useTranslations('Common')
@@ -119,7 +119,7 @@ function MadeDialog({ account, onClose }: { account: NewDemoAccount; onClose: ()
     [t('password'), account.password],
   ]
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={t('madeTitle', { name: account.request.name })} description={t('madeBody', { email: account.email })} closeLabel={common('close')}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t(account.emailed ? 'madeTitle' : 'madeTitleNoEmail', { name: account.request.name })} description={t(account.emailed ? 'madeBody' : 'madeBodyNoEmail', { email: account.email })} closeLabel={common('close')}>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border border-line bg-surface-2 p-3 text-[13px]">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">

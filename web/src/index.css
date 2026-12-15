@@ -135,6 +135,38 @@ h1, h2, h3 {
   }
 }
 
+/* The app's loading screen (ui/molecules/space-loader.tsx): moons on leaning orbits around the mark, in real 3D so
+   they pass behind it. Only transform and opacity move. Everything that loops is inside `no-preference`: the rule
+   above shortens animations for people who want less motion, and a looping one would flicker instead of stopping. */
+.space-appear { animation: space-appear 300ms ease-out 180ms both; }
+@keyframes space-appear { from { opacity: 0; } }
+.space-star { position: absolute; border-radius: 50%; background: var(--muted); opacity: 0.5; }
+.space-scene { position: relative; display: grid; place-items: center; width: min(22rem, 82vw); aspect-ratio: 1; transform-style: preserve-3d; }
+.space-glow {
+  position: absolute; inset: 14%; border-radius: 50%; transform: translateZ(-200px) scale(1.2);
+  background: radial-gradient(closest-side, var(--accent), transparent); opacity: 0.24;
+}
+.space-orbit {
+  position: absolute; inset: calc((100% - var(--size)) / 2); border-radius: 50%; transform-style: preserve-3d;
+  border: 2px solid color-mix(in srgb, var(--accent) 32%, transparent); transform: rotateZ(var(--turn)) rotateX(var(--tilt));
+}
+.space-arm { position: absolute; inset: -1px; transform-style: preserve-3d; transform: rotateZ(var(--from)); }
+/* Turned back against the arm, the lean and the turn, so the moon always faces you and stays round; a step nearer than
+   its orbit, so the line doesn't cut through it. */
+.space-moon {
+  position: absolute; top: calc(50% - var(--moon) / 2); right: calc(var(--moon) / -2); width: var(--moon); height: var(--moon); border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, color-mix(in srgb, var(--tone) 45%, white), var(--tone) 55%, color-mix(in srgb, var(--tone) 65%, black));
+  transform: rotateZ(calc(-1 * var(--from))) rotateX(calc(-1 * var(--tilt))) rotateZ(calc(-1 * var(--turn))) translateZ(var(--moon));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .space-star { animation: space-twinkle 3.6s ease-in-out infinite; }
+  .space-arm { animation: space-round var(--round) linear infinite; }
+  .space-moon { animation: space-face var(--round) linear infinite; }
+}
+@keyframes space-twinkle { 50% { opacity: 0.12; } }
+@keyframes space-round { to { transform: rotateZ(calc(var(--from) + 360deg)); } }
+@keyframes space-face { to { transform: rotateZ(calc(-1 * var(--from) - 360deg)) rotateX(calc(-1 * var(--tilt))) rotateZ(calc(-1 * var(--turn))) translateZ(var(--moon)); } }
+
 /* 3D office labels (CSS2D elements created by features/office/scene) */
 .office-tag { display: flex; flex-direction: column; align-items: center; gap: 7px; }
 .office-name {

@@ -1,5 +1,17 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): the app opens on the Scraptron mark with moons around it
+
+Branch `feat/space-loading-screen`. Web only. Opening the app showed a short grey list while the sign-in was checked, then the menu with a second skeleton. Now one loading screen covers both: the mark in the middle, three moons on leaning orbits that pass behind and in front of it, and faint stars.
+
+- `web/src/ui/molecules/space-loader.tsx` (`SpaceLoader`) and `.space-*` in `web/src/index.css`: the logo's own `Mark`, CSS 3D transforms and opacity only, the theme's colours, `role="status"` "Loading Scraptron…" (`Common.loadingApp`). It fades in after 180 ms, so a fast load never shows it. With reduced motion everything stands still.
+- `web/src/features/shared/first-load.tsx` (`FirstLoad`, used by `AuthGate`): it stays until the sign-in check is done and the first page has its code and data, four seconds at most after the check; then the page opens with its own skeleton. `QueryState` and the lazy screens hold it with `useHoldFirstLoad`. It goes once: moving between pages shows the same skeletons as before, and so do cards and lists.
+- README (How it is built). The landing docs and the quick guides don't describe this screen.
+
+Checked: new `features/shared/__tests__/first-load.test.tsx` (the label, the mark and the moons; nothing loops outside `no-preference`; sign-in check to first page; sign-in page; failed check; later loading; the four seconds), all web tests, typecheck, lint and build; clippy and full `cargo test`. Live on a throwaway server in headless Chrome, light and dark, 1440 and 390 px wide, and with reduced motion (no running animations); on this machine the logo never became visible, and with 300 ms added to each request it stayed until the dashboard was ready, with no skeleton in between. Not checked in Safari or Firefox.
+
+Known limits: the window is still empty while the browser downloads the app's script on a first visit (`index.html` shows nothing). Invite and reset links keep their small spinner.
+
 ## Latest (2026-12-15): a review waiting for room is no longer lost
 
 Branch `fix/lost-waiting-review`. `a_review_waits_for_room_on_a_full_machine` (`tests/api.rs`) failed in about one run in four. The test was right: the server could lose the review, and the task then stayed in **Review** with no reviewer asked and nothing waiting.

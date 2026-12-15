@@ -67,6 +67,7 @@ The `web-feature` skill (`.claude/skills/web-feature`) has the full recipe:
 
 - **Agent tools** come from `PROVIDERS` in `domain/models` (the server's `tools::Tool`). What differs by tool lives in `Record<Provider, …>` maps (`TOOL_INFO`, the badge look, hint keys), so adding a tool fails the type check until each is filled in. Don't write `'claude' | 'codex'` or `provider === 'codex'`.
 
+- **The first load** has one loading screen (`FirstLoad`, around everything in `AuthGate`). It stays while the first page says it is loading: `QueryState` and the lazy screens' fallback do that with `useHoldFirstLoad`, so a page that shows its own `LoadingSkeleton` without `QueryState` opens with that skeleton.
 - `useAction` refreshes everything after a write. In local mode no live events arrive, so tests rely on that refresh.
 - jsdom has no `scrollTo`; call it as `el.scrollTo?.(...)`.
 - **The board** (`features/tasks/components/kanban-board.tsx` and the files beside it: `lane-board.tsx`, `board-column.tsx`, `board-toolbar.tsx`, …; `@dnd-kit`): a card's pointer listener is on the whole card, its keyboard listener on its handle only (so Space on the card's open button still opens it). Left/Right use `boardKeys` (`board-helpers.ts`), not the stock `sortableKeyboardCoordinates`. Where a drop lands is the pure `dropTarget` in `use-board.ts` (jsdom has no layout, so tests drive moves through it and the selection bar's **Move to…**). The card has no status select.

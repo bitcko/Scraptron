@@ -7,6 +7,7 @@ export { Select } from './select'
 export { LoadMore } from './load-more'
 export { NoResults, SearchInput } from './search-input'
 export { LoadingSkeleton, Skeleton, type SkeletonVariant } from './skeleton'
+export { SpaceLoader } from './space-loader'
 export { QuickGuide } from './quick-guide'
 
 export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {

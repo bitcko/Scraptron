@@ -314,8 +314,8 @@ async fn ask_reviewer(s: &AppState, task: Uuid) -> ApiResult<()> {
     first.unwrap_or(Ok(false)).map(|_| ())
 }
 
-/// Asks the project's reviewer about the task, if it should be. True when it was dealt with (asked, told
-/// to wait for room, or the person told it's theirs), false when there was nobody to ask.
+/// Asks the project's reviewer about the task, if it should be. True when it was dealt with (asked, or the
+/// person told it's theirs), false when nobody was asked: there is no reviewer, or it waits for room.
 async fn try_review(s: &AppState, task: Uuid) -> ApiResult<bool> {
     let r: Option<ToReview> = sqlx::query_as(
         "SELECT t.title, t.project_id, p.reviewer_id, t.session_id, t.review_rounds, t.review_session_id, p.workspace_kind, p.default_branch, t.work,
@@ -410,7 +410,9 @@ async fn try_review(s: &AppState, task: Uuid) -> ApiResult<bool> {
         Err(AppError::Conflict(_)) => {
             sqlx::query("UPDATE tasks SET review_waiting = true WHERE id = $1 AND status = 'review'").bind(task).execute(&s.db).await?;
             sessions::emit_session(s, chat).await;
-            return Ok(true);
+            // Not dealt with: the scheduler may have taken the mark off again by now and left the task to
+            // this call (`retry_waiting`), which then has to look once more, or nobody ever would.
+            return Ok(false);
         }
         Err(e) => return Err(e),
     };

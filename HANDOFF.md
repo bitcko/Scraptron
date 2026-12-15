@@ -1,5 +1,18 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): a review waiting for room is no longer lost
+
+Branch `fix/lost-waiting-review`. `a_review_waits_for_room_on_a_full_machine` (`tests/api.rs`) failed in about one run in four. The test was right: the server could lose the review, and the task then stayed in **Review** with no reviewer asked and nothing waiting.
+
+- **Cause** (`src/routes/review.rs`): `try_review` found the machine full and set `review_waiting`, but still held the task's claim (`hub.begin_review`) while it told the browser. A scheduler pass at that moment (`retry_waiting`; one follows every turn's end) took the mark off, was refused the claim, and left the task to the first call. That one counted "told to wait" as dealt with, so it didn't look again.
+- **Fix:** a review that waits for room counts as "asked nobody", so `ask_reviewer` looks once more when another call came meanwhile: it asks the reviewer, or marks the task as waiting again.
+- Not the cause: the fake worker not answering the git state request. The chat in the test has no worktree, so `save_work` returns at once.
+- README already says that the review waits and starts when there is room, so no other docs changed.
+
+Checked: with trace lines in the server, all 10 failing runs of 40 had the scheduler refused the claim right after the mark, and none of the 30 passing ones did. New test `a_review_marked_as_waiting_is_not_lost_to_the_scheduler` holds the first call at that point with database locks: it failed 3 of 3 times before the fix. After it, both tests pass 100 runs in a row each (50 of them with every CPU core busy); full `cargo test -- --test-threads=3` (389 tests) and clippy. Not checked live.
+
+Known limits: if room comes up between finding the machine full and setting the mark, the review starts at the next scheduler pass (a minute at most). Tasks that lost their review before this fix stay without one: accept them, send them back, or pick the project's reviewer again (clear it, save, pick it), which also asks about tasks nobody has looked at.
+
 ## Latest (2026-12-15): steps show what an MCP tool was called with
 
 Branch `fix/show-mcp-tool-input`. Found in the live end-to-end run: a step like `propose_plan` couldn't be opened, as its input was saved as `{}`. Claude Code's steps kept only the fields built-in tools have (command, file_path…), and Codex's MCP steps kept nothing.

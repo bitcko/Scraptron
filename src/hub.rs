@@ -499,7 +499,8 @@ impl Hub {
     }
 
     /// Done asking a task's reviewer. True (the claim kept) when it asked nobody and another call came
-    /// meanwhile: that call may have come for what this one didn't see yet (the reviewer just picked), so look again.
+    /// meanwhile: that call may have come for what this one didn't see yet (the reviewer just picked, room on the
+    /// machine), so look again.
     pub fn end_review(&self, task: Uuid, asked: bool) -> bool {
         let mut r = self.reviews.lock().unwrap();
         if !asked && r.get(&task) == Some(&true) {

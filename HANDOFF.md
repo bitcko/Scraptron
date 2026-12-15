@@ -1,5 +1,16 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): Antigravity agents don't lose turns to refused commands; git access works there
+
+Branch `fix/antigravity-refused-commands`. Found in the live end-to-end run: Ada (Antigravity CLI, Accept edits) tried a shell command in each of her tasks, the headless run refused it and ended the turn, and every task still went to **Review** with nothing done.
+
+- **Told up front** (`antigravity::commands_note`): outside Auto, the first message's instructions say shell commands are refused and end the turn, so edit files only and say which commands the person should run.
+- **Such a turn fails** (`worker/sessions.rs`): a run that "succeeded" but said nothing now ends as an error with what agy printed, so the chat shows it and its task goes to **Failed**, not **Review**.
+- **Git and GitHub** now works on Antigravity CLI: with the agent's switch on (and the machine's share allowing git), the run's `--settings` also allow `command(git)` and `command(gh)` in every mode, as Claude Code's `Bash(git:*)` / `Bash(gh:*)`. The agent form's hint says so (`Agents.gitAccessAntigravity`). Auto is unchanged (`command(*)`); skipping permissions is still never offered.
+- README (Antigravity CLI → Permissions).
+
+Checked: `cargo test --lib antigravity`, `cargo test --test worker antigravity` (the refused turn now ends `failed` with the reason), clippy, full `cargo test`, web typecheck, lint, tests, build. Not checked live: a real `agy` with `command(git)` (the rule syntax is the one its settings already accept).
+
 ## Latest (2026-12-15): the agent messages restart test no longer races
 
 Branch `fix/flaky-restart-test`. `messages_between_agents_survive_a_restart` (`tests/api.rs`) failed in about one run in four. Only the test raced; the server is unchanged.

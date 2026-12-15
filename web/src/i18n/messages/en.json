@@ -679,7 +679,7 @@
     "gitAccessHint": "Can commit, pull, merge, push its branch and open pull requests without asking (git and gh only).",
     "gitAccessCodex": "Codex runs in a sandbox that keeps git's data read-only: it reads the history but can't commit, push or open pull requests. Its changes wait in its chat for you to commit (Commit changes). Use a Claude Code agent for git.",
     "gitAccessGemini": "Gemini CLI can't run shell commands without asking in Scraptron yet, so it can't commit or push. Use a Claude Code agent for git.",
-    "gitAccessAntigravity": "Antigravity CLI can't run shell commands without asking in Scraptron yet, so it can't commit or push. Use a Claude Code agent for git.",
+    "gitAccessAntigravity": "Can commit, pull, merge, push its branch and open pull requests without asking (git and gh only; its other shell commands still need Auto).",
     "importTitle": "Import agents",
     "importSub": "Bring in the agents you already use in Claude Code or Codex, from one of your own machines. They become your agents.",
     "importMachine": "From",

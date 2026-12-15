@@ -3103,6 +3103,11 @@ async fn a_chats_branch_is_merged_or_proposed(db: PgPool) {
     let seen = asked.clone();
     tokio::spawn(async move {
         while let Some(m) = rx.recv().await {
+            if let ServerMsg::GetDiff { request_id, worktree, base_commit, .. } = &m {
+                let work = scraptron::worker::git::work_state(std::path::Path::new(worktree), base_commit).await.ok();
+                hub.deliver_diff(*request_id, scraptron::hub::DiffReply { ok: true, stat: String::new(), patch: String::new(), error: String::new(), work });
+                continue;
+            }
             if let ServerMsg::Branch { request_id, worktree, branch, workspace, action, .. } = m {
                 seen.lock().unwrap().push((branch.clone(), workspace.branch.clone()));
                 let outcome = match action {
@@ -3151,11 +3156,8 @@ async fn a_chats_branch_is_merged_or_proposed(db: PgPool) {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["session"]["pr_url"], "https://github.com/me/app/pull/9");
 
-    // The agent left a change uncommitted (Codex couldn't commit, or git was off): no merge until it is.
+    // The agent left a change uncommitted (Codex couldn't commit, or git was off).
     std::fs::write(wt.path.join("logout.rs"), "fn logout() {}\n").unwrap();
-    let (s, e) = by(&w.cookie, "POST", &merge).send(&w.app).await;
-    assert_eq!(s, StatusCode::CONFLICT);
-    assert!(e["error"].as_str().unwrap().contains("Commit them (Commit changes)"), "{e}");
     // A viewer may not commit; the owner commits it, as its author, with the chat's title by default.
     let commit = format!("/api/sessions/{chat}/commit");
     assert_eq!(by(&bob_cookie, "POST", &commit).json(json!({})).send(&w.app).await.0, StatusCode::FORBIDDEN);
@@ -3173,10 +3175,19 @@ async fn a_chats_branch_is_merged_or_proposed(db: PgPool) {
     let (_, act) = by(&w.cookie, "GET", "/api/activity").send(&w.app).await;
     assert!(act.to_string().contains("committed on"), "{act}");
 
-    // The owner merges: main in the folder has the work, the chat's worktree is gone, Activity says so.
+    // More left uncommitted, and the chat is a task waiting in review. The owner merges in one step: the
+    // leftover is committed as them, the branch merged, and the task is done (merging it is accepting it).
+    std::fs::write(wt.path.join("session.rs"), "fn session() {}\n").unwrap();
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id, session_id) VALUES ($1, 'Login screen', 'review', $2, $3) RETURNING id")
+        .bind(w.project).bind(sara).bind(chat).fetch_one(&w.db).await.unwrap();
     let (s, v) = by(&w.cookie, "POST", &merge).send(&w.app).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert!(v["message"].as_str().unwrap().contains("Merged"), "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.contains("Committed 1 file") && message.contains("Merged") && message.contains("is done"), "{v}");
+    let status: String = sqlx::query_scalar("SELECT status FROM tasks WHERE id = $1").bind(task).fetch_one(&w.db).await.unwrap();
+    assert_eq!(status, "done");
+    assert_eq!(std::fs::read_to_string(folder.join("session.rs")).unwrap(), "fn session() {}\n");
+    // Main in the folder has the work, the chat's worktree is gone, Activity says so.
     assert!(v["session"]["merged_at"].is_string(), "{v}");
     assert_eq!(std::fs::read_to_string(folder.join("login.rs")).unwrap(), "fn login() {}\n");
     assert!(!wt.path.exists());

@@ -123,6 +123,12 @@ async fn accept(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
     Ok(Json(Reviewed { message, task: fetch(&s.db, id).await? }))
 }
 
+/// Accepts a task in review and merges its chat's branch (the chat's **Merge into main**); what happened.
+pub async fn accept_with_merge(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<String> {
+    let t = task_for(s, actor, id).await?;
+    accept_task(s, actor, &t, true).await
+}
+
 /// Accepts a task in review (the board's Review → Done too); what happened.
 pub async fn accept_task(s: &AppState, actor: &Actor, t: &Task, merge: bool) -> ApiResult<String> {
     if t.status != "review" {
@@ -133,12 +139,7 @@ pub async fn accept_task(s: &AppState, actor: &Actor, t: &Task, merge: bool) -> 
     if merge {
         let chat = t.session_id.ok_or_else(|| AppError::bad("This task has no chat whose branch could be merged."))?;
         // Accepted is accepted: what the agent left uncommitted (Codex can't commit from its sandbox) goes in too.
-        let mut done = Vec::new();
-        if sessions::work_state(s, chat).await.is_some_and(|w| w.dirty) {
-            done.push(sessions::commit_chat(s, actor, chat, "").await?);
-        }
-        done.push(sessions::merge_chat(s, actor, chat).await?);
-        message = format!("{} {message}", done.join(" "));
+        message = format!("{} {message}", sessions::commit_and_merge(s, actor, chat).await?);
     }
     let n = sqlx::query("UPDATE tasks SET status = 'done', completed_at = now(), updated_at = now() WHERE id = $1 AND status = 'review'")
         .bind(id)

@@ -22,7 +22,9 @@ export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>, s
       await qc.invalidateQueries()
       return r
     } catch (e) {
-      toast.error(errorMessage(e, t))
+      // Errors stay until closed: a toast that arrives after (a notification) would otherwise cover it
+      // and its short timer would take it away before anyone reads what went wrong.
+      toast.error(errorMessage(e, t), { duration: Infinity })
       throw e
     }
   })

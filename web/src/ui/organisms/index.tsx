@@ -106,5 +106,5 @@ const TOAST_LOOK = {
 } as CSSProperties
 
 export function Toaster() {
-  return <Sonner position="bottom-right" richColors closeButton theme="system" style={TOAST_LOOK} toastOptions={{ style: { fontFamily: 'var(--sans)', fontSize: 13, boxShadow: 'var(--elevation-float)' } }} />
+  return <Sonner position="bottom-right" richColors closeButton visibleToasts={5} theme="system" style={TOAST_LOOK} toastOptions={{ style: { fontFamily: 'var(--sans)', fontSize: 13, boxShadow: 'var(--elevation-float)' } }} />
 }

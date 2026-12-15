@@ -41,6 +41,21 @@ describe('Chat: bringing the work home', () => {
     expect(await screen.findByText('Merged into main')).toBeInTheDocument()
   })
 
+  it("commits what was left and closes the chat's task in review when merging", async () => {
+    const { db, project, agent } = await setup(false)
+    const { user, dialog, sessions } = await openChanges(db, project, agent)
+    const chat = sessions.sessions[0]!
+    db.tasks.push({ ...db.tasks[0]!, id: 'task-login', project_id: project.id, title: 'Build the login API', status: 'review', session_id: chat.id, parent_id: null, work: { commits: 0, dirty: true, pushed: null } })
+    await user.click(within(dialog).getByRole('button', { name: 'Merge into main' }))
+    const ask = await screen.findByRole('dialog', { name: 'Merge scraptron/backend-dev/1 into main?' })
+    expect(within(ask).getByText(/committed first, as you/)).toBeInTheDocument()
+    await user.click(within(ask).getByRole('button', { name: 'Merge into main' }))
+    expect(await screen.findByText(/Committed your changes on .* Merged .* "Build the login API" is done\./)).toBeInTheDocument()
+    const task = db.tasks.find((t) => t.id === 'task-login')!
+    expect(task.status).toBe('done')
+    expect(task.work?.dirty).toBe(false)
+  })
+
   it('refuses a pull request for an agent without git access, and says what to do', async () => {
     const { db, project, agent } = await setup(false)
     const { user, dialog } = await openChanges(db, project, agent)

@@ -1,5 +1,19 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-15): a new demo account emails its person
+
+Branch `feat/demo-ready-email`. Making a demo account from a request emailed nobody: the admin had to copy the sign-in details and send them by hand. The owner asked for the server to email the client.
+
+- **Email** (`mail::demo_ready`, "Your Scraptron demo account is ready"): the sign-in address, their email, when the account closes, and **Choose your password**, a link that works once and as long as the account is open. No password goes by email.
+- **Server** (`routes/demo_requests.rs` `email_visitor`): after the account is saved, `security::create_password_link` (`create_reset_link` with its own hours) makes the link and `Mailer::deliver` sends it and waits for SES, so the answer's new `emailed` tells the admin the truth. When it is false, the account stays. The link is never in the admin's answer or the log.
+- **Web** (Demo requests): the dialog says the email went out and keeps the sign-in details, shown once, in case it doesn't arrive; when it didn't go out, it asks the admin to send them. The first password stops working once the person chooses their own.
+- A used or old password link now says so without naming "an hour" (the links differ now).
+- README, `docs/HOSTING.md` and the page's quick guide. No landing docs page describes demo requests.
+
+Checked: `demo_requests_become_accounts_made_by_an_admin` (the email, the link used once and 5 days long, no password in it, the admin's password gone after it, `emailed` false without email), `mail::tests::a_ready_demo_names_the_address_the_end_and_the_link`, `demo-requests.test.tsx` (both dialogs); a sample of the email looked at in Chrome; `cargo build`, clippy, full `cargo test`, web typecheck, lint, tests and build.
+
+Not checked live: a real email to a visitor. SES has production access now (checked 2026-12-15), so any address can get it. The choose-a-password page is the reset page, so it says "Choose a new password" and "Password changed". An email SES takes but the visitor's mail server refuses still shows as sent.
+
 ## Latest (2026-12-15): the app opens on the Scraptron mark with moons around it
 
 Branch `feat/space-loading-screen`. Web only. Opening the app showed a short grey list while the sign-in was checked, then the menu with a second skeleton. Now one loading screen covers both: the mark in the middle, three moons on leaning orbits that pass behind and in front of it, and faint stars.

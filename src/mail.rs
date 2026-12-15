@@ -1,4 +1,4 @@
-//! Email: password reset links, invites, demo sign-ups and demo reminders, sent through Amazon SES.
+//! Email: password reset links, invites, demo accounts that are ready and demo reminders, sent through Amazon SES.
 //!
 //! Off unless `SCRAPTRON_MAIL_FROM` is set on a hosted server (links need the public address). Mail goes
 //! out through the SES v2 API, signed here with SigV4 (no AWS SDK). Credentials come from the usual
@@ -6,7 +6,7 @@
 //! instance's role (IMDSv2), so no long-lived key is kept on the server.
 //!
 //! Sending never blocks a request and never fails one: a failure is logged (without the link, which is a
-//! secret) and the person can ask again.
+//! secret) and the person can ask again. `deliver` waits for SES, for who has to know whether it went out.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -84,6 +84,22 @@ impl Mailer {
                 tracing::info!("email \"{subject}\" sent");
             }
         });
+    }
+
+    /// Sends and waits: true once SES took it. (It may still bounce later.)
+    pub async fn deliver(self: &std::sync::Arc<Self>, email: Email) -> bool {
+        if let Mailer::Memory(_) = &**self {
+            self.send(email);
+            return true;
+        }
+        let me = self.clone();
+        let subject = email.subject.clone();
+        let sent = tokio::task::spawn_blocking(move || me.send_now(&email)).await.map_err(anyhow::Error::from).and_then(|r| r);
+        match &sent {
+            Ok(()) => tracing::info!("email \"{subject}\" sent"),
+            Err(e) => tracing::warn!("email \"{subject}\" not sent: {e}"),
+        }
+        sent.is_ok()
     }
 
     fn send_now(&self, email: &Email) -> anyhow::Result<()> {
@@ -337,6 +353,23 @@ fn article(role: &str) -> String {
     }
 }
 
+/// An admin made the visitor's demo account: they choose its password through `url` (a one-time link).
+pub fn demo_ready(to: &str, name: &str, ends: DateTime<Utc>, url: &str, site: &str) -> Email {
+    Letter {
+        preheader: "Choose a password and sign in to your Scraptron demo.",
+        heading: "Your demo account is ready",
+        paragraphs: vec![
+            format!("Hi {name},"),
+            format!("Your Scraptron demo account is ready. Choose a password with the button below, then sign in at {site} with {to}."),
+            format!("The account closes on {}. Then it is deleted with everything in it.", when(ends)),
+        ],
+        button: "Choose your password",
+        url,
+        note: "The link works once. If it doesn't work any more, use \u{201c}Forgot your password?\u{201d} on the sign-in page. If you didn't ask for a demo, ignore this email: the account is deleted by itself.".into(),
+    }
+    .to(to, "Your Scraptron demo account is ready", site)
+}
+
 /// A demo account closes within a day.
 pub fn demo_ending(to: &str, name: &str, ends: DateTime<Utc>, install_url: &str, site: &str) -> Email {
     Letter {
@@ -439,6 +472,17 @@ mod tests {
         assert!(e.html.contains("A &amp; B"));
         assert!(e.text.contains("https://x/invite/t"));
         assert!(e.subject.contains("A & B"));
+    }
+
+    #[test]
+    fn a_ready_demo_names_the_address_the_end_and_the_link() {
+        let ends = DateTime::parse_from_rfc3339("2026-12-18T14:00:00Z").unwrap().with_timezone(&Utc);
+        let e = demo_ready("ada@example.com", "<b>Ada</b>", ends, "https://app.example.com/reset/t", "https://app.example.com");
+        assert_eq!((e.to.as_str(), e.subject.as_str()), ("ada@example.com", "Your Scraptron demo account is ready"));
+        for part in ["ada@example.com", "18 December 2026 at 14:00 UTC", "https://app.example.com/reset/t"] {
+            assert!(e.text.contains(part) && e.html.contains(part), "{part}");
+        }
+        assert!(!e.html.contains("<b>Ada"));
     }
 
     #[test]

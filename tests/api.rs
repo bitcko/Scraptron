@@ -7136,7 +7136,7 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
     let (s, _) = Call::new("POST", &format!("/api/users/demo-requests/{id}/account")).send(&app).await;
     assert!(s.is_client_error(), "{s}");
 
-    // The admin makes the account: it closes in 5 days, and the admin gets the password once to send it on.
+    // The admin makes the account: it closes in 5 days, the visitor gets an email, and the admin sees the password once.
     let sent_before = mail().len();
     let (s, made) = public_call("POST", &format!("/api/users/demo-requests/{id}/account")).as_user(&owner).send(&app).await;
     assert_eq!(s, StatusCode::OK, "{made}");
@@ -7146,12 +7146,18 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
     assert_eq!(r["account_open"], true);
     assert_eq!(made["email"], "ada@example.com");
     assert_eq!(made["sign_in"], "https://scraptron.example.com/");
-    assert_eq!(mail().len(), sent_before, "the admin sends the details, not the server");
+    assert_eq!(made["emailed"], true);
+    assert_eq!(mail().len(), sent_before + 1);
+    let ready = mail().last().unwrap().clone();
+    assert_eq!((ready.to.as_str(), ready.subject.as_str()), ("ada@example.com", "Your Scraptron demo account is ready"));
+    let link = ready.text.split_whitespace().find_map(|w| w.strip_prefix("https://scraptron.example.com/reset/")).expect("a link to choose a password").to_string();
     let ends: chrono::DateTime<chrono::Utc> = r["account_ends"].as_str().unwrap().parse().unwrap();
     let left = ends - chrono::Utc::now();
     assert!(left > chrono::Duration::days(5) - chrono::Duration::minutes(5) && left <= chrono::Duration::days(5), "{left}");
     let password = made["password"].as_str().unwrap().to_string();
     assert_eq!(password.len(), 16);
+    assert!(!ready.text.contains(&password) && !ready.html.contains(&password), "no password by email");
+    assert!(!made.to_string().contains(&link), "the visitor's link is only in their email");
     let (_, list) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
     assert!(!list.to_string().contains(&password), "the password is shown once, never listed");
     let stored: String = sqlx::query_scalar("SELECT password_hash FROM users WHERE email = 'ada@example.com'").fetch_one(&db).await.unwrap();
@@ -7165,6 +7171,19 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
     let (s, me, ada) = public_call("POST", "/api/auth/login").json(json!({"email": "ada@example.com", "password": password})).send_full(&app).await;
     assert_eq!(s, StatusCode::OK, "{me}");
     assert!(me["expires_at"].is_string());
+    drop(ada);
+
+    // Their link still works days later, while the account is open, and once: they choose their own password.
+    let hours: f64 = sqlx::query_scalar("SELECT (extract(epoch FROM r.expires_at - now()) / 3600)::float8 FROM password_resets r JOIN users u ON u.id = r.user_id WHERE u.email = 'ada@example.com'").fetch_one(&db).await.unwrap();
+    assert!(hours > 119.0 && hours <= 120.0, "{hours}");
+    let (s, r) = public_call("POST", &format!("/api/auth/reset/{link}")).json(json!({"password": "ada's own password"})).send(&app).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let (s, _) = public_call("POST", &format!("/api/auth/reset/{link}")).json(json!({"password": "somebody else's one"})).send(&app).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = public_call("POST", "/api/auth/login").json(json!({"email": "ada@example.com", "password": password})).send(&app).await;
+    assert_eq!(s, StatusCode::UNAUTHORIZED, "the one the admin saw is gone");
+    let (s, _, ada) = public_call("POST", "/api/auth/login").json(json!({"email": "ada@example.com", "password": "ada's own password"})).send_full(&app).await;
+    assert_eq!(s, StatusCode::OK);
     let ada = ada.unwrap();
 
     // Demo people (not admins) don't see the requests at all.
@@ -7205,6 +7224,20 @@ async fn demo_requests_become_accounts_made_by_an_admin(db: PgPool) {
     scraptron::routes::contact::tidy(&state).await;
     let (_, r) = public_call("GET", "/api/users/demo-requests").as_user(&owner).send(&app).await;
     assert_eq!(r.as_array().unwrap().len(), 2);
+
+    // No email went out: the account is made all the same, and the admin is told to send the details.
+    let silent = scraptron::app(AppState {
+        db: db.clone(),
+        security: Arc::new(Security::new(TOKEN.into(), 4780, false).hosted(public.clone(), None).with_demo(5)),
+        hub: Default::default(),
+        net: Default::default(),
+        app_net: Default::default(),
+        web_dir: None,
+    });
+    let (s, r) = public_call("POST", &format!("/api/users/demo-requests/{again}/account")).as_user(&owner).send(&silent).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["emailed"], false);
+    assert_eq!(r["password"].as_str().unwrap().len(), 16);
 
     // Not a demo server: the page lists, but makes no accounts.
     let plain = scraptron::app(AppState {

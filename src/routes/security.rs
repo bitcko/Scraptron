@@ -289,6 +289,12 @@ async fn reset_requests(State(s): State<AppState>, actor: Actor) -> ApiResult<Js
 
 /// Makes a one-hour reset link for `user` (replacing older ones). Returns its path.
 pub async fn create_reset_link(db: &sqlx::PgPool, user: Uuid, by: Option<Uuid>) -> Result<(String, DateTime<Utc>), sqlx::Error> {
+    create_password_link(db, user, by, RESET_HOURS).await
+}
+
+/// A link to choose `user`'s password that works once, for `hours` (a new demo account's first password
+/// has longer than a reset). Replaces older ones. Returns its path.
+pub async fn create_password_link(db: &sqlx::PgPool, user: Uuid, by: Option<Uuid>, hours: i32) -> Result<(String, DateTime<Utc>), sqlx::Error> {
     let token = auth::new_token();
     let mut tx = db.begin().await?;
     // Open requests are answered, and older links stop working.
@@ -299,7 +305,7 @@ pub async fn create_reset_link(db: &sqlx::PgPool, user: Uuid, by: Option<Uuid>) 
     .bind(user)
     .bind(auth::sha256_hex(&token))
     .bind(by)
-    .bind(RESET_HOURS)
+    .bind(hours)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -324,7 +330,7 @@ async fn find_reset(db: &sqlx::PgPool, token: &str) -> ApiResult<(Uuid, Uuid, St
     .bind(auth::sha256_hex(token))
     .fetch_optional(db)
     .await?;
-    row.ok_or_else(|| AppError::NotFound("This reset link is not valid any more (it works once, for an hour). Ask for a new one.".into()))
+    row.ok_or_else(|| AppError::NotFound("This link is not valid any more (it was used already, or it is too old). Ask for a new one.".into()))
 }
 
 async fn reset_preview(State(s): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Value>> {

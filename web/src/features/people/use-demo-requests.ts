@@ -5,7 +5,7 @@ import { unwrap } from '@/domain/result'
 import { useAuthStatus, useMe } from '@/features/auth/use-auth'
 import { useAction } from '@/features/shared/use-action'
 
-/** Admins: contact form requests, and on a demo server, a demo account made from one (its password shown once to send on). */
+/** Admins: contact form requests, and on a demo server, a demo account made from one (the visitor is emailed; its first password is shown once, as a fallback). */
 export function useDemoRequestsViewModel() {
   const { people } = useRepositories()
   const t = useTranslations('DemoRequests')

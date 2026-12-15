@@ -31,11 +31,12 @@ describe('Demo requests', () => {
     expect(within(ada).getByText('Hello from Ada, we would like to try it.')).toBeInTheDocument()
     await user.click(within(ada).getByRole('button', { name: 'Create demo account' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create a demo account for Ada?' })
-    expect(within(dialog).getByText(/closes after 5 days/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/ada@example.com gets an email with a link to choose a password.*closes after 5 days/)).toBeInTheDocument()
     await user.click(within(dialog).getByRole('button', { name: 'Create demo account' }))
-    // The details are shown once, for the admin to send; nothing is emailed.
+    // The visitor is emailed; the details are shown once, in case that doesn't arrive.
     const made = people.users.find((u) => u.email === 'ada@example.com')!
-    const details = await screen.findByRole('dialog', { name: 'Send Ada their sign-in details' })
+    const details = await screen.findByRole('dialog', { name: "Ada's demo account is ready" })
+    expect(within(details).getByText(/We emailed ada@example.com a link/)).toBeInTheDocument()
     expect(within(details).getByText('ada@example.com')).toBeInTheDocument()
     expect(within(details).getByText(made.password)).toBeInTheDocument()
     expect(within(details).getByText('https://demo.example.com/')).toBeInTheDocument()
@@ -55,6 +56,18 @@ describe('Demo requests', () => {
     expect(await screen.findByText('Request declined.')).toBeInTheDocument()
     expect(await screen.findByText('Nothing waiting for you')).toBeInTheDocument()
     expect(people.users.some((u) => u.email === 'bob@example.com')).toBe(false)
+  })
+
+  it('asks the admin to send the details when the email did not go out', async () => {
+    const user = userEvent.setup()
+    const people = demoServer()
+    people.demoEmails = false
+    renderApp(<GatedApp />, { people, route: '/demo-requests' })
+    await user.click(within(await screen.findByRole('listitem', { name: 'Request from Ada' })).getByRole('button', { name: 'Create demo account' }))
+    await user.click(within(await screen.findByRole('dialog', { name: 'Create a demo account for Ada?' })).getByRole('button', { name: 'Create demo account' }))
+    const details = await screen.findByRole('dialog', { name: 'Send Ada their sign-in details' })
+    expect(within(details).getByText(/the email to ada@example.com didn't go out/)).toBeInTheDocument()
+    expect(within(details).getByText(people.users.find((u) => u.email === 'ada@example.com')!.password)).toBeInTheDocument()
   })
 
   it('says when there are no requests yet', async () => {

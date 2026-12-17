@@ -12,6 +12,7 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 
 - propose a plan of tasks, each with an agent, and an order ("review after the build");
 - ask an agent on a project how its work is going;
+- send finished work back to its agent with what to fix, or add a follow-up task to the same plan;
 - create a project from a folder or a git URL;
 - write a GitHub issue on a project's repository (it waits for your approval);
 - remember what you tell it about how you like to work;
@@ -36,6 +37,14 @@ The chat is on the left and the plans are on the right, in their own column that
 - **Waiting for you**, **Earlier plans** and **Earlier changes** fold away with a click on their name.
 - Each plan opens and closes on its title. The first waiting plan is open; the others say how many tasks are picked. An earlier plan shows how many of its tasks are done. A search opens the plans it finds.
 - Earlier plans come 8 at a time: **Show 8 more** for the next ones.
+
+## How it plans
+
+The manager plans **by feature**: around what a person can do (sign up, add to cart, pay), not by layers of code. Each task builds one feature end to end (its data, API, screens and tests), so you can try it when it's done. Shared groundwork (project setup, the main data model, sign-in) comes first, and the features that need it wait for it.
+
+For a new app or a big change it first lists the features (must have, should have, later), plans the groundwork and the core feature now, and tells you which features come in the next plans. Each task's brief says what done looks like, as checks anyone can try.
+
+When an agent should plan an app itself, add **plan-by-feature** from the [Tools library](/docs/guides/tools); the manager gives it to that agent.
 
 ## Approve a plan
 
@@ -65,7 +74,17 @@ You can write one yourself too: on a project with a GitHub repository, **Write a
 
 ## Reports
 
-When a task's agent finishes, the task moves to **Review** and the manager is told once. It reads the result and reports in its chat. If the work isn't committed or pushed yet, it hears that too.
+When a task's agent finishes, the task moves to **Review** and the manager is told once. It reads the result, checks it against the task's brief and reports in its chat. If the work isn't committed or pushed yet, it hears that too.
+
+## Fixes and follow-ups
+
+When a result isn't right, the manager doesn't need a new plan:
+
+- **Send it back** (`request_changes`): a finished task goes back to the chat that did it, with what to fix. The agent keeps what it knows and its branch, and the task comes back to **Review** when it is done. It needs no approval, since you approved that work already. Together with the project's [reviewer agent](/docs/guides/review) it sends a task back at most 3 times; after that it asks you.
+- **Add to the plan** (`add_to_plan`): new work that follows from a result (a fix in another part, tests, docs) joins the same plan, so it stays with the work it follows. It waits for you or starts by your **Plan approval** setting, like a new plan.
+- **Start over** (`retry_task`): a failed, cancelled or finished task runs again in a new chat, with a note on what to do differently.
+
+You can ask for any of these in the chat too: "send the login back, the error shows the password", "add tests to that plan".
 
 ## Settings
 

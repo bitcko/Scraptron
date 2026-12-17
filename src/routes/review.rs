@@ -1,7 +1,8 @@
 //! The review step. A finished task waits in review: the person accepts it (and may merge its branch), or
 //! sends it back to its chat with what to change. A project's reviewer agent, when set, looks first and says
 //! "accept" or "changes" with the `review_task` tool; its requests go back to the chat too, at most
-//! `MAX_ROUNDS` times, and the person always has the last word.
+//! `MAX_ROUNDS` times, and the person always has the last word. The CEO Manager may send one back too
+//! (`request_changes`), within the same rounds.
 
 use axum::extract::{Path, State};
 use axum::routing::post;
@@ -190,6 +191,33 @@ pub async fn changes_task(s: &AppState, actor: &Actor, t: &Task, comment: &str) 
         sessions::require_driver(s, actor, &session).await?;
     }
     send_back(s, t, &actor.name, &comment, Some(actor.id), false).await
+}
+
+/// The CEO Manager sends a task in review back to its own chat (`request_changes`), as its person: the agent
+/// keeps what it knows and did. It counts as a round, like the reviewer agent's, so the two together send a
+/// task back at most `MAX_ROUNDS` times before the person decides.
+pub async fn manager_changes(s: &AppState, actor: &Actor, id: Uuid, comment: &str) -> ApiResult<Task> {
+    let t = task_for(s, actor, id).await?;
+    if t.status != "review" {
+        return Err(AppError::Conflict(format!(
+            "\"{}\" is {}, not in review, so there is nothing to send back. Use retry_task for a failed or cancelled task, or add_to_plan for new work.",
+            t.title, t.status
+        )));
+    }
+    if t.review_rounds >= MAX_ROUNDS {
+        return Err(AppError::Conflict(format!(
+            "\"{}\" went back {MAX_ROUNDS} times already. Tell the CEO what is still wrong and let them decide (accept it, or send it back themselves).",
+            t.title
+        )));
+    }
+    let comment = comment_of(comment)?;
+    // The comment becomes the next turn of the chat, on its starter's machine: only if its person may drive it.
+    if let Some(chat) = t.session_id {
+        let session = sessions::fetch(&s.db, chat).await?;
+        sessions::require_driver(s, actor, &session).await?;
+    }
+    send_back(s, &t, "the CEO Manager", &comment, Some(actor.id), true).await?;
+    fetch(&s.db, id).await
 }
 
 fn comment_of(text: &str) -> ApiResult<String> {

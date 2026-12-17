@@ -1,5 +1,31 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-17): plans by feature, and a plan-by-feature skill
+
+Branch `feat/plan-by-feature`, on top of `feat/manager-follow-ups`. The owner asked for planning an app by feature, in the manager and as a skill.
+
+- **Manager** (`MANAGER_INSTRUCTIONS`, step 2): plans around what a person can do, each task one feature end to end (data, API, screens, tests), never split by layer; groundwork first with `after`; for a new app or a big change, features listed as must have / should have / later, the groundwork and the core feature planned now and the rest named for the next plans; briefs end in checks anyone can try. When an agent will plan an app itself, it links the **plan-by-feature** skill to it if the CEO added it.
+- **Skill** (`web/src/features/tools/starter-library.ts`, Tools → Add from library): `plan-by-feature`: goal and stories, features with priorities, groundwork, order, what each feature needs (done-when checks, what it touches, tests, size, risks), the plan's shape (a table, then a section per feature, saved as e.g. `docs/plan.md`), and the rules (no splitting by layer, every step leaves the app working). It's a library preset like the others, so nothing is added to anyone's skills until they choose it, and a deleted one doesn't come back.
+- README, the CEO Manager and Tools docs pages, the page's quick guide.
+
+Checked: `tools.test.tsx` (found by searching "feature", added in one click with its text; every library skill has a name the server takes, a "Use when/before" description, no duplicate names); `cargo build`, clippy, full `cargo test`, web typecheck, lint, tests and build, landing typecheck, tests and build.
+
+Not checked live: how a real manager's plans read with the new step 2, or an agent using the skill.
+
+## Latest (2026-12-17): the CEO Manager sends work back and adds follow-ups to a plan
+
+Branch `feat/manager-follow-ups`, on top of `feat/manager-plan-approval`. When a result wasn't right the manager could only message the agent, retry a failed task, or propose a whole new plan that waited for the CEO. The owner asked for a way to have an agent fix something, or start the next thing in the same plan, without a new approval.
+
+- **`request_changes`** (`/api/pm/work/tasks/changes`, `review::manager_changes`): a task in review goes back to the chat that did it, with the manager's comment, through the same `send_back` as the CEO's **Send back** (the chat's person must be able to drive it). No approval: the work was approved. It counts as a round with the reviewer agent's (`MAX_ROUNDS`, 3), so the two can't loop; after that it's refused and the manager is told to ask the CEO.
+- **`add_to_plan`** (`/api/pm/work/plans/add`): one more task in one of the person's work plans (not the Product Owner's, not a rejected one), waiting for earlier tasks by id or title. The plan opens again (`pending`) and its updates go to the chat that added it; then `auto_start` decides, by the plan approval setting, like a new plan. `auto_start` now looks only at undecided tasks, and its notification names the added task.
+- **`retry_task`** also takes a finished task (review): a new chat from the start; `request_changes` is the way to keep the chat.
+- **Manager instructions** (step 5): check a finished task against its brief; send it back or add a follow-up when needed, and say so in the report; ask the CEO after 3 rounds or when it needs a decision.
+- README, the CEO Manager and review docs pages, the page's quick guide.
+
+Checked: `the_manager_sends_work_back_and_adds_to_its_plan` (blank comment refused; sent back to the same chat with the comment, round 1 of 3; refused when not in review and after 3 rounds; bad plan and unknown `after` refused; a follow-up waits under `ask`, reopens the plan and moves its updates to the chat; under `all` it starts, with the one still waiting; retry of a finished task links the old chat; a rejected plan takes nothing), `mcp::tool_lists`; `cargo build`, clippy, full `cargo test` (worker suite too), web typecheck, lint, tests and build, landing typecheck, tests and build.
+
+Not checked live: a real manager deciding to send work back after reading a result.
+
 ## Latest (2026-12-17): the CEO Manager can start plans without waiting for you
 
 Branch `feat/manager-plan-approval`. Every task the manager planned waited on the CEO Manager page, even when the owner wanted it to just get on with it. The owner asked for an option to let it proceed, following the work it recommends.

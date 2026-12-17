@@ -922,7 +922,7 @@ fn work_tools() -> Value {
         },
         {
             "name": "retry_task",
-            "description": "Run a failed or cancelled task again in a new chat. The old chat stays linked (previous_sessions in get_plan). The note goes into the agent's brief: say what to do differently.",
+            "description": "Run a failed, cancelled or finished (review) task again in a new chat, from the start. The old chat stays linked (previous_sessions in get_plan). The note goes into the agent's brief: say what to do differently. To fix finished work, request_changes is usually better: the same chat keeps what it knows.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -931,6 +931,37 @@ fn work_tools() -> Value {
                     "project": { "type": "string", "description": "The task's project, when a title is used in several (optional)." }
                 },
                 "required": ["task"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "request_changes",
+            "description": "Send a finished task (in review) back to the chat that did it, with what to fix. The agent keeps its context and branch; the task comes back to review when it is done and you hear of it. No approval needed: it is the same approved work. With a project reviewer agent, the two of you send a task back at most 3 times; after that it's the CEO's call.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "task": { "type": "string", "description": "Task id (from get_plan or get_tasks), or its exact title." },
+                    "comment": { "type": "string", "description": "What is wrong and what to change, specific enough to act on (what you saw, where, what done looks like)." },
+                    "project": { "type": "string", "description": "The task's project, when a title is used in several (optional)." }
+                },
+                "required": ["task", "comment"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "add_to_plan",
+            "description": "Add one more task to an existing plan of yours: a fix elsewhere, tests, docs, the next step a result showed. It waits for the CEO, or starts at once by their plan approval setting, like a new plan; the reply says which. Not for a rejected plan.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "plan": { "type": "string", "description": "The plan_id (from propose_plan, list_plans or get_plan)." },
+                    "title": { "type": "string", "description": "Short title." },
+                    "description": { "type": "string", "description": "A clear brief: what to do, where, and how the agent knows it is done." },
+                    "agent": { "type": "string", "description": "Agent name (or person name)." },
+                    "after": { "type": "array", "items": { "type": "string" }, "description": "Ids or titles of tasks of this plan that must finish first (optional)." },
+                    "optional": { "type": "boolean", "description": "Nice to have, not needed: it waits for the CEO even when recommended tasks start (optional)." }
+                },
+                "required": ["plan", "title", "description", "agent"],
                 "additionalProperties": false
             }
         }
@@ -1147,6 +1178,8 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
         "reassign_task" => need_text(name, args, &["task", "agent"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/reassign", Some(pick(&["task", "agent", "note", "force", "project"])))),
         "cancel_task" => need_text(name, args, &["task", "reason"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/cancel", Some(pick(&["task", "reason", "project"])))),
         "retry_task" => need_text(name, args, &["task"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/retry", Some(pick(&["task", "note", "project"])))),
+        "request_changes" => need_text(name, args, &["task", "comment"]).and_then(|_| pm_request(cfg, "POST", "/work/tasks/changes", Some(pick(&["task", "comment", "project"])))),
+        "add_to_plan" => need_text(name, args, &["plan", "title", "description", "agent"]).and_then(|_| pm_request(cfg, "POST", "/work/plans/add", Some(pick(&["plan", "title", "description", "agent", "after", "optional"])))),
         "get_session_artifacts" | "read_session_file" => {
             let id = match args["session_id"].as_str().map(str::trim).and_then(|v| v.parse::<uuid::Uuid>().ok()) {
                 Some(id) => id,
@@ -1343,7 +1376,7 @@ mod tool_lists {
             "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
             "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
             "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "create_issue", "reassign_task", "cancel_task", "retry_task",
-            "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
+            "request_changes", "add_to_plan", "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
         ];
         for t in org {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");

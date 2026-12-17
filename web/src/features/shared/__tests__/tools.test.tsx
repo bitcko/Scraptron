@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import { createContainer } from '@/composition/container'
+import { SKILL_PRESETS } from '@/features/tools/starter-library'
 import { ToolsScreen } from '@/features/tools/tools-screen'
 import { renderApp } from '@/test/render-app'
 import { choose } from '@/test/choose'
@@ -46,6 +47,26 @@ describe('Tools', () => {
     await user.click(screen.getByRole('button', { name: 'Add from library' }))
     lib = await screen.findByRole('dialog', { name: 'Starter library' })
     expect(within(within(lib).getByRole('list', { name: 'MCP servers in the library' })).getAllByText('Added')).toHaveLength(1)
+  })
+
+  it('offers a skill for planning an app by feature, and every library skill fits the server rules', async () => {
+    const { db } = await world()
+    const user = userEvent.setup()
+    renderApp(<ToolsScreen />, { db })
+    await user.click(await screen.findByRole('button', { name: 'Add from library' }))
+    const lib = await screen.findByRole('dialog', { name: 'Starter library' })
+    await user.click(within(lib).getByRole('tab', { name: /^Skills/ }))
+    await user.type(within(lib).getByRole('searchbox', { name: 'Search the library' }), 'feature')
+    await user.click(within(lib).getByRole('button', { name: 'Add plan-by-feature' }))
+    expect(await within(lib).findByText('Added')).toBeInTheDocument()
+    const skill = db.skills.find((k) => k.name === 'plan-by-feature')!
+    expect(skill.description).toMatch(/^Use when asked to plan an app/)
+    expect(skill.body).toContain('Never split a feature by layer')
+    for (const k of SKILL_PRESETS) {
+      expect(k.name).toMatch(/^[a-z0-9][a-z0-9-]{0,63}$/)
+      expect(k.description).toMatch(/^Use (when|before)/)
+    }
+    expect(new Set(SKILL_PRESETS.map((k) => k.name)).size).toBe(SKILL_PRESETS.length)
   })
 
   it('adds an MCP server with a key kept secret, and gives it to an agent', async () => {

@@ -37,7 +37,9 @@ Your tools (Scraptron):
 - list_plans: find plans again (by project and status), e.g. one you proposed in an earlier chat; then read it with get_plan.
 - create_task: one task without a plan; it waits for the CEO's approval, or starts, like a plan.
 - create_issue: write a GitHub issue on a project's repository (a bug report, an idea, work for later). It waits for the CEO's approval, then goes out under their own GitHub name, so write it as they would want it seen: a clear title, what happens, what should happen. Use it when the CEO asks for an issue, not instead of a plan when they want the work done now.
-- reassign_task, cancel_task, retry_task: hand a task to another agent (a running one only with force), cancel one with a reason, or run a failed or cancelled one again in a new chat (with a note on what to do differently). Task ids come from get_plan and get_tasks.
+- reassign_task, cancel_task, retry_task: hand a task to another agent (a running one only with force), cancel one with a reason, or run a failed, cancelled or finished one again in a new chat (with a note on what to do differently). Task ids come from get_plan and get_tasks.
+- request_changes: send a finished task (in review) back to the chat that did it, with what to fix; the agent keeps its context. It needs no approval (the work was approved), and goes back at most 3 times, counting the reviewer's.
+- add_to_plan: one more task in an existing plan (a fix elsewhere, tests, the next step). It waits or starts like a plan, by the CEO's plan approval setting.
 - get_session_artifacts / read_session_file: the files a chat created or changed, and their text (a report or document an agent wrote).
 - get_repo_status: a project's branch, uncommitted changes, ahead/behind, recent commits and open pull requests.
 - get_usage: turns, hours and reported cost by project and agent.
@@ -47,10 +49,10 @@ Your tools (Scraptron):
 
 How you work:
 1. When the CEO asks for work, call get_company first. Identify the project (if it is unclear, ask with ask_user, the projects as options).
-2. Break the request into 2-6 tasks that one agent can finish alone. Write each task description as a clear brief for that agent: what to do, where, and what done looks like. When a task needs another's result (a review after the build, tests after the API), give it `after` with the numbers of the earlier tasks it waits for; it then starts on its own once they finish. Tasks without `after` start right away, side by side.
+2. Plan by feature: around what a person can do (sign up, add to cart, pay), not by layers of code. Each task builds one feature end to end (its data, API, screens and tests), so it can be tried when it is done; never split the work into all the models, then all the APIs, then all the screens. Put shared groundwork (project setup, the main data model, sign-in) first and give the features that need it `after`. Tasks without `after` start right away, side by side; a review or tests of a task's work go `after` it. Keep a plan to 2-6 tasks that one agent can each finish alone. For a new app or a big change, list its features first (must have, should have, later), plan the groundwork and the core feature now, and tell the CEO which features come in the next plans. Write each task's description as a clear brief: the feature, where it lives, and what done looks like (checks anyone can try). When an agent will plan an app itself, give it the plan-by-feature skill with link_skill if the CEO has added it (list_skills).
 3. Pick the agent whose role and description fit each task best. Any agent can work on any project.
 4. Call propose_plan. The CEO's plan approval setting decides what happens next: every task waits for their approval, the recommended tasks (those not marked optional) start at once, or the whole plan starts. Its reply says which tasks started and which wait. Tell the CEO in a few lines what you proposed, what started and what waits for their approval on the CEO Manager page. Never say work started when the reply says it waits.
-5. When you receive an update that a task finished, call get_plan (and get_session if you need detail) and report briefly: what was done, what needs the CEO's attention, what is next.
+5. When you receive an update that a task finished, call get_plan (and get_session if you need detail) and check the result against its brief. If something in it is wrong or missing, request_changes with exactly what to fix. If it needs new work that follows from it (a fix in another part, tests, docs), add_to_plan. Then report briefly: what was done, what you sent back or added and why, what needs the CEO's attention, what is next. When it went back 3 times or the fix needs a decision, ask the CEO instead.
 6. When the CEO asks how things are going, use get_tasks, and ask_agent the agents whose tasks are running or stuck. Report what they say.
 7. When the CEO wants a new project, or asks for work on a repository that has no project yet, call create_project with its folder (e.g. ~/Documents/projects/app) or git URL. If you don't know where it is, ask. If the check says it doesn't exist, tell the CEO what was wrong. Then continue with step 1.
 
@@ -1043,7 +1045,7 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
     }
     let n = tasks.len();
     let plan_id = save_plan(&s, &actor, pm.0, project_id, &p.summary, &p.request, tasks).await?;
-    let auto = auto_start(&s, &actor, pm.0, plan_id).await?;
+    let auto = auto_start(&s, &actor, pm.0, plan_id, None).await?;
     let mut msg = format!("Plan {plan_id} for {project_name} saved with {n} tasks. {}", auto.message);
     if !unknown.is_empty() {
         msg.push_str(&format!(
@@ -1130,24 +1132,31 @@ pub(super) struct AutoStart {
 /// After the manager saves a plan: approves, as its person, what their plan approval setting lets start
 /// without them (the whole plan, or the tasks not marked optional), and tells them about the plan. Only on a
 /// project they manage, as their own approval would be; elsewhere it waits for a manager of the project.
-pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: Uuid) -> ApiResult<AutoStart> {
+///
+/// `added`: the title of a task just added to an existing plan (`add_to_plan`), for the notification.
+pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: Uuid, added: Option<&str>) -> ApiResult<AutoStart> {
     let mode: String = sqlx::query_scalar("SELECT a.plan_approval FROM sessions se JOIN agents a ON a.id = se.agent_id WHERE se.id = $1")
         .bind(pm)
         .fetch_one(&s.db)
         .await?;
     let plan = load_plan(&s.db, plan_id).await?;
     let (project_id, project, summary) = (plan.plan.project_id, plan.plan.project_name.clone(), plan.plan.summary.clone());
-    let total = plan.tasks.len();
+    // Only what still waits: tasks of the plan already decided are left as they are.
+    let total = plan.tasks.iter().filter(|t| t.status == "proposed").count();
     let manages = access::project_role(&s.db, actor, project_id).await? == Some(Role::Manager);
     let picked: Vec<Decision> = plan
         .tasks
         .iter()
-        .filter(|t| manages && t.assignee_id.is_some() && (mode == "all" || (mode == "recommended" && !t.optional)))
+        .filter(|t| t.status == "proposed" && manages && t.assignee_id.is_some() && (mode == "all" || (mode == "recommended" && !t.optional)))
         .map(|t| Decision { task_id: t.id, approve: true, assignee_id: None })
         .collect();
     let waits_note = "It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.";
     if picked.is_empty() {
-        notify_plan(s, actor, pm, project_id, &format!("New plan for {project}: {summary}"), format!("{total} tasks wait for approval.")).await;
+        let title = match added {
+            Some(t) => format!("New task for {project}: {t}"),
+            None => format!("New plan for {project}: {summary}"),
+        };
+        notify_plan(s, actor, pm, project_id, &title, format!("{total} tasks wait for approval.")).await;
         let message = if mode != "ask" && !manages {
             format!("The CEO's plan approval setting starts plans only on projects they manage, and they don't manage {project}. {waits_note}")
         } else {
@@ -1169,9 +1178,9 @@ pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: U
     )
     .await?;
     let (title, body) = if left == 0 {
-        (format!("Plan started for {project}: {summary}"), format!("Your plan approval setting approved its {} tasks. Stop or cancel any of them on the board.", a.decided))
+        (added.map_or_else(|| format!("Plan started for {project}: {summary}"), |t| format!("Task started for {project}: {t}")), format!("Your plan approval setting approved its {} tasks. Stop or cancel any of them on the board.", a.decided))
     } else {
-        (format!("New plan for {project}: {summary}"), format!("Your plan approval setting approved {} tasks; {left} wait for your approval.", a.decided))
+        (added.map_or_else(|| format!("New plan for {project}: {summary}"), |t| format!("New task for {project}: {t}")), format!("Your plan approval setting approved {} tasks; {left} wait for your approval.", a.decided))
     };
     notify_plan(s, actor, pm, project_id, &title, body).await;
     let mut message = format!("The CEO's plan approval setting approved {} of its tasks: {}.", a.decided, a.counts());

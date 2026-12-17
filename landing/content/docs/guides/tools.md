@@ -11,6 +11,7 @@ Both live on the **Tools** page. You keep each one once and give it to agents, t
 **Skills** are added at once:
 
 - **explain-like-a-beginner:** plain words, short steps, no jargon, for people new to coding.
+- **plan-by-feature:** plan an app or a big change around what a person can do: features ranked must have, should have, later; groundwork first; each feature built end to end (data, API, screens, tests) with checks anyone can try.
 - **code-review**, **security-check**, **frontend-accessibility:** checklists for reviewing a change.
 - **test-driven-development**, **systematic-debugging**, **safe-refactoring:** how to build, fix and tidy code safely.
 - **git-commits-and-prs**, **write-docs**, **release-checklist:** commits, pull requests, docs and releases.

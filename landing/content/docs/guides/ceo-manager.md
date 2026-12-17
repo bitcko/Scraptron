@@ -38,6 +38,14 @@ The chat is on the left and the plans are on the right, in their own column that
 - Each plan opens and closes on its title. The first waiting plan is open; the others say how many tasks are picked. An earlier plan shows how many of its tasks are done. A search opens the plans it finds.
 - Earlier plans come 8 at a time: **Show 8 more** for the next ones.
 
+## How it plans
+
+The manager plans **by feature**: around what a person can do (sign up, add to cart, pay), not by layers of code. Each task builds one feature end to end (its data, API, screens and tests), so you can try it when it's done. Shared groundwork (project setup, the main data model, sign-in) comes first, and the features that need it wait for it.
+
+For a new app or a big change it first lists the features (must have, should have, later), plans the groundwork and the core feature now, and tells you which features come in the next plans. Each task's brief says what done looks like, as checks anyone can try.
+
+When an agent should plan an app itself, add **plan-by-feature** from the [Tools library](/docs/guides/tools); the manager gives it to that agent.
+
 ## Approve a plan
 
 A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start 3 tasks** (the count follows what you ticked), or **Reject plan**.

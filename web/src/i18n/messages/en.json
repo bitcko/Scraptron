@@ -2057,6 +2057,7 @@
           "It proposes a plan: tasks, agents and order. Optional tasks come unticked.",
           "Approve all of it or only some tasks, and pick another agent for any task.",
           "Settings → Plan approval can let it start the recommended tasks, or whole plans, without you.",
+          "When a result isn't right, it sends it back to the agent or adds a fix to the same plan.",
           "Settings also choose its machine, tool, model, account and your own instructions."
         ]
       },

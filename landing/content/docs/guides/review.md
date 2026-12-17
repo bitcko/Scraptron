@@ -19,7 +19,7 @@ The card warns **Changes not committed** or **N commits not pushed** when the wo
 
 - It gets the task's changes with the request, so it needs neither git nor the other agent's folder.
 - It answers **accept** (the card says it approved; you still accept) or **changes** with what to fix, which goes back to the agent's chat.
-- After it sends a task back 3 times, it's your call. It never reviews its own work.
+- After it sends a task back 3 times (the CEO Manager's send-backs count too), it's your call. It never reviews its own work.
 - Picked while tasks already wait in Review, it looks at those too.
 - If its turn fails (not signed in, out of quota), the card says why, and **Ask … again** tries once more.
 

@@ -1992,6 +1992,81 @@ async fn the_managers_plans_start_by_the_plan_approval_setting(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_manager_sends_work_back_and_adds_to_its_plan(db: PgPool) {
+    let w = world(db).await;
+    w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let pm = w.session(mgr, w.owner, wid, "running").await;
+    let tool = |path: &'static str, body: Value| w.pm(pm, "POST", path, Some(body));
+
+    // A plan, approved by the CEO; its task finishes and waits in review.
+    let (_, p) = tool("/api/pm/plans", json!({"project": "MyApp", "summary": "Login", "tasks": [{"title": "Login", "description": "Build the login", "agent": "sara"}]})).await;
+    let plan = Uuid::parse_str(p["plan_id"].as_str().unwrap()).unwrap();
+    let t: Uuid = sqlx::query_scalar("SELECT id FROM tasks WHERE plan_id = $1").bind(plan).fetch_one(&w.db).await.unwrap();
+    decide(&w, plan, &[(t, true)]).await;
+    let chat = runs(&mut rx).remove(0).0;
+    w.reports(wid, chat, "running").await;
+    w.reports(wid, chat, "idle").await;
+    w.task_becomes(t, "review").await;
+    let _ = runs(&mut rx);
+
+    // request_changes: back to the same chat, with what to fix; no new chat, no approval.
+    let (s, e) = tool("/api/pm/work/tasks/changes", json!({"task": "Login", "comment": "  "})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, r) = tool("/api/pm/work/tasks/changes", json!({"task": t.to_string(), "comment": "The error message shows the password. Hide it."})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert!(r["message"].as_str().unwrap().contains("round 1 of 3"), "{r}");
+    assert_eq!(w.task_status(t).await, "running");
+    let sent = runs_soon(&mut rx, 1).await;
+    assert_eq!(sent[0].0, chat, "the same chat");
+    assert!(sent[0].1.contains("by the CEO Manager") && sent[0].1.contains("Hide it."), "{}", sent[0].1);
+    let (s, e) = tool("/api/pm/work/tasks/changes", json!({"task": t.to_string(), "comment": "Again"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "not in review now: {e}");
+    // It and the reviewer send a task back at most 3 times; then it is the CEO's call.
+    sqlx::query("UPDATE tasks SET status = 'review', review_rounds = 3 WHERE id = $1").bind(t).execute(&w.db).await.unwrap();
+    let (s, e) = tool("/api/pm/work/tasks/changes", json!({"task": t.to_string(), "comment": "Once more"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("let them decide"), "{e}");
+
+    // add_to_plan with plan approval "ask": the new task waits, and the plan is open again.
+    let (s, e) = tool("/api/pm/work/plans/add", json!({"plan": "not-a-plan", "title": "Tests", "description": "x", "agent": "sara"})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, e) = tool("/api/pm/work/plans/add", json!({"plan": plan.to_string(), "title": "Tests", "description": "x", "agent": "sara", "after": ["Nope"]})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (s, a) = tool("/api/pm/work/plans/add", json!({"plan": plan.to_string(), "title": "Tests", "description": "Test the login", "agent": "sara", "after": ["Login"]})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["task"]["status"], "proposed", "{a}");
+    let tests = Uuid::parse_str(a["task"]["id"].as_str().unwrap()).unwrap();
+    assert_eq!(a["task"]["depends_on"], json!([t]));
+    let (status, follows): (String, Option<Uuid>) = sqlx::query_as("SELECT status, pm_session_id FROM plans WHERE id = $1").bind(plan).fetch_one(&w.db).await.unwrap();
+    assert_eq!((status.as_str(), follows), ("pending", Some(pm)));
+    assert!(runs(&mut rx).is_empty());
+    let (_, n) = Call::new("GET", "/api/notifications").send(&w.app).await;
+    assert_eq!(n["items"][0]["title"], "New task for MyApp: Tests", "{n}");
+
+    // With "all", a follow-up starts at once; the earlier task still waiting is left to the CEO.
+    Call::new("PUT", "/api/manager/settings").as_user(&w.cookie).json(json!({"plan_approval": "all"})).send(&w.app).await;
+    let (s, a) = tool("/api/pm/work/plans/add", json!({"plan": plan.to_string(), "title": "Docs", "description": "Write the docs", "agent": "sara"})).await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(a["task"]["status"], "running", "{a}");
+    assert!(a["message"].as_str().unwrap().contains("approved 2 of its tasks"), "{a}");
+    assert_eq!(w.task_status(tests).await, "running", "the waiting one is approved by the setting too");
+
+    // retry_task now takes finished work too: a new chat, the old one linked.
+    let (s, r) = tool("/api/pm/work/tasks/retry", json!({"task": t.to_string(), "note": "Start over with the auth module"})).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["task"]["previous_sessions"], json!([chat]), "{r}");
+
+    // A rejected plan takes nothing more.
+    let (_, p2) = tool("/api/pm/plans", json!({"project": "MyApp", "summary": "Other", "tasks": [{"title": "Other", "description": "x", "agent": "sara"}]})).await;
+    let plan2 = Uuid::parse_str(p2["plan_id"].as_str().unwrap()).unwrap();
+    sqlx::query("UPDATE plans SET status = 'rejected' WHERE id = $1").bind(plan2).execute(&w.db).await.unwrap();
+    let (s, e) = tool("/api/pm/work/plans/add", json!({"plan": plan2.to_string(), "title": "More", "description": "x", "agent": "sara"})).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn two_messages_at_once_start_one_turn(db: PgPool) {
     let w = world(db).await;
     let sara = w.agent(json!({"name": "sara"})).await;

@@ -1,11 +1,13 @@
 //! The CEO Manager's tools for projects, plans and tasks (`scraptron mcp` → `/api/pm/work/*`, as the
 //! manager's person): change or archive a project, put agents and teams on it, find its plans again, add a
-//! single task, and hand a task over, cancel it or try it again.
+//! single task or one more task to a plan, send finished work back for a fix, and hand a task over, cancel it
+//! or try it again.
 //!
 //! They use the same functions as the Projects page and the plan approval (`projects::update_project`,
 //! `projects::add_project_agent`, `sessions::start_task`, …), so the rules are the same either way.
 //! Archiving a project and changing its repository wait for the CEO, like hiring an agent
-//! (`manager_org::propose`); a new task waits for approval like a plan of one. So does a new GitHub issue:
+//! (`manager_org::propose`); a new task, alone or added to a plan, waits for approval or starts by the CEO's
+//! plan approval setting (`manager::auto_start`), like a plan. A new GitHub issue always waits:
 //! it goes out under the CEO's own GitHub name, to people outside Scraptron, and can't be taken back.
 
 use axum::extract::{Query, State};
@@ -37,6 +39,8 @@ pub fn pm() -> Router<AppState> {
         .route("/work/tasks/reassign", post(reassign_task))
         .route("/work/tasks/cancel", post(cancel_task))
         .route("/work/tasks/retry", post(retry_task))
+        .route("/work/tasks/changes", post(request_changes))
+        .route("/work/plans/add", post(add_to_plan))
 }
 
 // ---------- projects ----------
@@ -494,7 +498,7 @@ async fn create_task(State(s): State<AppState>, Extension(pm): Extension<PmSessi
     }
     let task = PlanTaskIn { title: title.clone(), description, agent: Some(agent.0), depends_on: after, after: vec![], optional: false };
     let plan_id = save_plan(&s, &actor, pm.0, project, &title, "", vec![task]).await?;
-    let auto = auto_start(&s, &actor, pm.0, plan_id).await?;
+    let auto = auto_start(&s, &actor, pm.0, plan_id, None).await?;
     let task_id: Uuid = sqlx::query_scalar("SELECT id FROM tasks WHERE plan_id = $1").bind(plan_id).fetch_one(&s.db).await?;
     Ok(Json(json!({
         "plan_id": plan_id,
@@ -651,14 +655,15 @@ struct Retry {
     project: Option<String>,
 }
 
-/// Runs a failed or cancelled task again in a new chat, linked to the old one so its history stays.
+/// Runs a failed, cancelled or finished (in review) task again in a new chat, linked to the old one so its
+/// history stays. To fix finished work in the chat that did it, `request_changes` keeps what the agent knows.
 async fn retry_task(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<Retry>) -> ApiResult<Json<Value>> {
     let actor = pm_actor(&s, pm).await?;
     let t = task_named(&s, &actor, &b.task, b.project.as_deref()).await?;
     let cancelled = t.status == "rejected" && t.cancel_reason.is_some();
-    if t.status != "failed" && !cancelled {
+    if t.status != "failed" && t.status != "review" && !cancelled {
         let shown = if t.status == "rejected" { "rejected by the CEO" } else { t.status.as_str() };
-        return Err(AppError::Conflict(format!("Only a failed or cancelled task can be retried; \"{}\" is {shown}.", t.title)));
+        return Err(AppError::Conflict(format!("Only a failed, cancelled or finished (review) task can be retried; \"{}\" is {shown}.", t.title)));
     }
     if t.assignee_id.is_none() {
         return Err(AppError::bad(format!("\"{}\" has no agent. Give it one with reassign_task first.", t.title)));
@@ -693,11 +698,146 @@ async fn retry_task(State(s): State<AppState>, Extension(pm): Extension<PmSessio
             kind: "task.retried",
             user_id: Some(actor.id),
             message: format!("The manager tried \"{}\" again", t.title),
-            detail: Some(json!({ "before": { "status": if cancelled { "cancelled" } else { "failed" }, "session": t.session_id }, "after": { "status": "queued" }, "note": note })),
+            detail: Some(json!({ "before": { "status": if cancelled { "cancelled" } else { t.status.as_str() }, "session": t.session_id }, "after": { "status": "queued" }, "note": note })),
         },
     )
     .await?;
     tx.commit().await?;
     let message = start_now_or_later(&s, &actor, t.id).await?;
     Ok(Json(json!({ "task": task_json(&s.db, t.id).await?, "message": format!("\"{}\" runs again. {message}", t.title) })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Changes {
+    task: String,
+    comment: String,
+    #[serde(default)]
+    project: Option<String>,
+}
+
+/// Sends a finished task (in review) back to the chat that did it, with what to fix: the agent keeps its
+/// context and its branch, and the task comes back to review when it is done (the manager hears of it).
+async fn request_changes(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<Changes>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let t = task_named(&s, &actor, &b.task, b.project.as_deref()).await?;
+    let task = super::review::manager_changes(&s, &actor, t.id, &b.comment).await?;
+    let who = t.assignee.as_deref().unwrap_or("its agent");
+    Ok(Json(json!({
+        "task": task_json(&s.db, t.id).await?,
+        "message": format!(
+            "\"{}\" went back to {who}'s chat with your comment (round {} of {}). It comes back to review when they are done, and you hear of it.",
+            t.title,
+            task.review_rounds,
+            super::review::MAX_ROUNDS
+        ),
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AddToPlan {
+    plan: String,
+    title: String,
+    description: String,
+    agent: String,
+    /// Ids or titles of tasks of this plan that must finish first.
+    #[serde(default)]
+    after: Vec<String>,
+    #[serde(default)]
+    optional: bool,
+}
+
+#[derive(FromRow)]
+struct PlanHead {
+    project_id: Uuid,
+    project: String,
+    summary: String,
+    status: String,
+    kind: String,
+}
+
+/// One more task in an existing plan (a fix, tests, the next step a result showed), so it stays with the work
+/// it follows. Like a new plan, it waits for the CEO or starts by their plan approval setting.
+async fn add_to_plan(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<AddToPlan>) -> ApiResult<Json<Value>> {
+    let actor = pm_actor(&s, pm).await?;
+    let visible = access::visible_projects(&s.db, &actor).await?;
+    let bad_plan = || AppError::bad(format!("No plan {:?} was found. Use a plan_id from propose_plan, list_plans or get_plan.", b.plan.trim()));
+    let plan_id = b.plan.trim().parse::<Uuid>().map_err(|_| bad_plan())?;
+    let head: PlanHead = sqlx::query_as(
+        "SELECT pl.project_id, p.name AS project, pl.summary, pl.status, pl.kind FROM plans pl JOIN projects p ON p.id = pl.project_id
+         WHERE pl.id = $1 AND pl.project_id = ANY($2)",
+    )
+    .bind(plan_id)
+    .bind(&visible)
+    .fetch_optional(&s.db)
+    .await?
+    .ok_or_else(bad_plan)?;
+    if head.kind != "work" {
+        return Err(AppError::bad("That is the Product Owner's plan of stories. Add work to one of your own plans, or propose a new one."));
+    }
+    if access::project_role(&s.db, &actor, head.project_id).await? < Some(Role::Editor) {
+        return Err(AppError::Forbidden(format!("{} is a viewer on {}, so you can't plan work there.", actor.name, head.project)));
+    }
+    if head.status == "rejected" {
+        return Err(AppError::Conflict("The CEO rejected this plan, so nothing is added to it. Propose a new plan if the work is still wanted.".into()));
+    }
+    open_for_plans(&s.db, head.project_id, &head.project).await?;
+    let title: String = b.title.trim().chars().take(120).collect();
+    let description: String = b.description.trim().chars().take(8000).collect();
+    if title.is_empty() {
+        return Err(AppError::bad("A task needs a title."));
+    }
+    if description.is_empty() {
+        return Err(AppError::bad("A task needs a description: what to do, and how the agent knows it is done."));
+    }
+    let agent = agents_named(&s, &actor, std::slice::from_ref(&b.agent)).await?.remove(0);
+    let mut after = vec![];
+    for a in b.after.iter().map(|a| a.trim()).filter(|a| !a.is_empty()) {
+        let found: Option<(Uuid, bool, String)> = sqlx::query_as(
+            "SELECT id, optional, status FROM tasks WHERE plan_id = $1 AND (id::text = lower($2) OR lower(title) = lower($2)) ORDER BY created_at DESC LIMIT 1",
+        )
+        .bind(plan_id)
+        .bind(a)
+        .fetch_optional(&s.db)
+        .await?;
+        let (id, optional, status) = found.ok_or_else(|| AppError::bad(format!("No task {a:?} in this plan to wait for. Use task ids or titles from get_plan. Nothing was added.")))?;
+        // It would start, then wait for a task nobody may ever approve.
+        if !b.optional && optional && status == "proposed" {
+            return Err(AppError::bad(format!("{a:?} is optional and not approved yet. Mark the new task optional too, or don't make it wait. Nothing was added.")));
+        }
+        after.push(id);
+    }
+    let mut tx = s.db.begin().await?;
+    let task_id: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, plan_id, title, description, status, assignee_id, depends_on, optional) VALUES ($1, $2, $3, $4, 'proposed', $5, $6, $7) RETURNING id")
+        .bind(head.project_id)
+        .bind(plan_id)
+        .bind(&title)
+        .bind(&description)
+        .bind(agent.0)
+        .bind(&after)
+        .bind(b.optional)
+        .fetch_one(&mut *tx)
+        .await?;
+    // Open again for the new task, and its updates go to the chat that is following up.
+    sqlx::query("UPDATE plans SET status = 'pending', pm_session_id = $2, updated_at = now() WHERE id = $1").bind(plan_id).bind(pm.0).execute(&mut *tx).await?;
+    crate::activity::log(
+        &mut *tx,
+        crate::activity::Entry {
+            project_id: Some(head.project_id),
+            kind: "plan.proposed",
+            user_id: Some(actor.id),
+            message: format!("Manager added \"{title}\" to the plan: {}", head.summary),
+            ..Default::default()
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    s.hub.emit(crate::hub::UiEvent::Plan { plan_id });
+    let auto = auto_start(&s, &actor, pm.0, plan_id, Some(&title)).await?;
+    Ok(Json(json!({
+        "plan_id": plan_id,
+        "task": task_json(&s.db, task_id).await?,
+        "message": format!("\"{title}\" added to plan {plan_id} for {}, assigned to {}. {}", head.project, agent.1, auto.message),
+    })))
 }

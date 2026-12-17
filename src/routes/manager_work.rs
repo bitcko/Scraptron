@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use sqlx::FromRow;
 use uuid::Uuid;
 
-use super::manager::{open_for_plans, pm_actor, save_plan, PlanTaskIn};
+use super::manager::{auto_start, open_for_plans, pm_actor, save_plan, PlanTaskIn};
 use super::manager_org::{agents_named, names_of, not_running_on, propose, unknown};
 use super::{projects, teams};
 use crate::access::{self, Actor, Role};
@@ -469,8 +469,8 @@ struct NewTask {
     after: Vec<String>,
 }
 
-/// One task, without a plan around it. It waits for the CEO's approval like a plan (it is saved as a plan
-/// of one).
+/// One task, without a plan around it. It is saved as a plan of one, so it waits for the CEO's approval, or
+/// starts at once when their plan approval setting lets the manager's plans start.
 async fn create_task(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<NewTask>) -> ApiResult<Json<Value>> {
     let actor = pm_actor(&s, pm).await?;
     let (project, name) = project_named(&s, &actor, &b.project, Role::Editor, "plan work there").await?;
@@ -492,13 +492,14 @@ async fn create_task(State(s): State<AppState>, Extension(pm): Extension<PmSessi
         };
         after.push(id.ok_or_else(|| AppError::bad(format!("No task {a:?} in {name} to wait for. Use task ids from get_plan or get_tasks. Nothing was created.")))?);
     }
-    let task = PlanTaskIn { title: title.clone(), description, agent: Some(agent.0), depends_on: after, after: vec![] };
-    let plan_id = save_plan(&s, &actor, pm.0, project, &name, &title, "", vec![task]).await?;
+    let task = PlanTaskIn { title: title.clone(), description, agent: Some(agent.0), depends_on: after, after: vec![], optional: false };
+    let plan_id = save_plan(&s, &actor, pm.0, project, &title, "", vec![task]).await?;
+    let auto = auto_start(&s, &actor, pm.0, plan_id).await?;
     let task_id: Uuid = sqlx::query_scalar("SELECT id FROM tasks WHERE plan_id = $1").bind(plan_id).fetch_one(&s.db).await?;
     Ok(Json(json!({
         "plan_id": plan_id,
         "task": task_json(&s.db, task_id).await?,
-        "message": format!("Task saved as plan {plan_id} for {name}, assigned to {}. It waits for approval on the CEO Manager page; nothing runs before that.", agent.1),
+        "message": format!("Task saved as plan {plan_id} for {name}, assigned to {}. {}", agent.1, auto.message),
     })))
 }
 

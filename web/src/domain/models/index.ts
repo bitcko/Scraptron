@@ -665,6 +665,10 @@ export type AssistantKind = (typeof ASSISTANTS)[number]
 export const MANAGER_TOOLS = ['auto', ...PROVIDERS] as const
 export type ManagerTool = (typeof MANAGER_TOOLS)[number]
 
+/** How the CEO Manager's plans start (its settings). */
+export const PLAN_APPROVALS = ['ask', 'recommended', 'all'] as const
+export type PlanApproval = (typeof PLAN_APPROVALS)[number]
+
 /** Your own CEO Manager's settings. */
 export const ManagerSettingsSchema = z.object({
   display_name: z.string().default(''),
@@ -680,6 +684,9 @@ export const ManagerSettingsSchema = z.object({
   /** The manager's: `default` (the tool's usual login), or the id of one of your accounts, which then decides its
    * tool and machine. */
   account: z.string().default('default'),
+  /** The manager's: how its plans start. `ask`: every task waits for you. `recommended`: the tasks it
+   * recommends start at once, the optional ones wait. `all`: the whole plan starts. */
+  plan_approval: z.enum(PLAN_APPROVALS).optional().catch(undefined),
 })
 export type ManagerSettings = z.infer<typeof ManagerSettingsSchema>
 
@@ -768,6 +775,8 @@ export const PlanTaskSchema = z.object({
   points: z.number().nullable().default(null),
   /** The GitHub issue it came from (`owner/name#12`). */
   source_ref: z.string().default(''),
+  /** The manager proposed it as nice to have: it waits for you even when the recommended tasks start. */
+  optional: z.boolean().default(false),
 })
 export type PlanTask = z.infer<typeof PlanTaskSchema>
 

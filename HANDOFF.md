@@ -1,5 +1,19 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-17): the CEO Manager can start plans without waiting for you
+
+Branch `feat/manager-plan-approval`. Every task the manager planned waited on the CEO Manager page, even when the owner wanted it to just get on with it. The owner asked for an option to let it proceed, following the work it recommends.
+
+- **Setting** (CEO Manager → Settings → **Plan approval**, `agents.plan_approval`, migration `0062`): `ask` (default, as before), `recommended` (tasks not marked optional start at once, optional ones wait), `all` (the whole plan starts). Only the manager has it; the Product Owner's and Scrum Master's settings refuse it.
+- **Optional tasks** (`tasks.optional`, `propose_plan`'s `optional`): nice to have, not needed for the request. A recommended task may not wait (`after`) for an optional one, so it can't start and then wait on a task nobody approves; the plan is refused with what to change.
+- **Server** (`routes/manager.rs`): `decide`'s loop is now `approve_tasks`, shared by the CEO's decision and `auto_start`, which runs after `propose_plan` and `create_task` and approves as the person, with the same checks, queue and activity entry. It acts only where they are a manager of the project (as `decide` requires); elsewhere the plan waits and the manager is told why. The notification says what started and what waits (`notify_plan`); `save_plan` no longer notifies by itself. Tool replies and the manager's instructions say what started, so it never reports waiting work as started.
+- **Web**: the setting in the manager's settings dialog (with what each choice does); plan cards show **Optional** on such tasks, unticked by default, and show tasks that already started with their status instead of a checkbox (only undecided tasks are sent on approve).
+- README, the CEO Manager docs page and the page's quick guide.
+
+Checked: `the_managers_plans_start_by_the_plan_approval_setting` (default waits; bad value and Product Owner refused; recommended starts one, leaves the optional one, refuses a recommended task after an optional one, notification text; all starts `create_task`; an editor's setting doesn't start anything), the existing plan tests, `assistant-settings.test.tsx` and `task-order.test.tsx` (setting saved, optional unticked, started tasks without checkbox); `cargo build`, clippy, full `cargo test` (`words_streamed_before_a_restart_are_not_lost` in `tests/worker.rs` failed once under the full run and passed 3 times alone; it doesn't touch plans), web typecheck, lint, tests and build, landing typecheck, tests and build.
+
+Not checked live: a real manager chat with the setting on (what it says to the CEO after a started plan).
+
 ## Latest (2026-12-15): a new demo account emails its person
 
 Branch `feat/demo-ready-email`. Making a demo account from a request emailed nobody: the admin had to copy the sign-in details and send them by hand. The owner asked for the server to email the client.

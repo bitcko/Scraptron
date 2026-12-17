@@ -101,6 +101,24 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
     expect(po.ok).toBe(false)
   })
 
+  it('lets the manager start its plans without you, and only the manager', async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<ManagerSettingsDialog open onOpenChange={() => {}} />)
+    const approval = await screen.findByLabelText('Plan approval')
+    expect(approval).toHaveTextContent('Ask me before anything starts')
+    expect(screen.getByText('Every plan waits for your approval on this page.')).toBeInTheDocument()
+    await choose(user, approval, 'Start the recommended tasks, ask me about optional ones')
+    expect(screen.getByText(/the ones it marks optional wait for you/)).toBeInTheDocument()
+    expect(screen.getByText(/Only on projects you manage/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(async () => {
+      const m = await r.container.manager.settings()
+      expect(m.ok && m.value.plan_approval).toBe('recommended')
+    })
+    const po = await r.container.manager.updateSettings({ plan_approval: 'all' }, 'product_owner')
+    expect(!po.ok && po.error.userMessage).toMatch(/always wait for your approval/)
+  })
+
   it("runs the manager on one of your accounts, which sets its tool and machine", async () => {
     const user = userEvent.setup()
     const r = renderApp(<OpenManagerSettings />)

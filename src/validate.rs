@@ -60,6 +60,9 @@ pub fn may_hold(parent: &str, child: &str) -> bool {
 pub const PROVIDERS: &[&str] = crate::tools::Tool::IDS;
 /// Model servers on a worker an agent may run on instead of its tool's own account; empty for none.
 pub const LOCAL_SERVERS: &[&str] = &["", "ollama", "lmstudio"];
+/// How the CEO Manager's plans start (`agents.plan_approval`): each waits for the CEO, the recommended tasks
+/// start at once, or the whole plan does.
+pub const PLAN_APPROVALS: &[&str] = &["ask", "recommended", "all"];
 
 /// A local model's name, safe on a command line and in a TOML string: letters, digits and `._:/@-`,
 /// not starting with `-` (`qwen3:8b`, `hf.co/org/model:Q4_K_M`).

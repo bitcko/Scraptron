@@ -378,7 +378,7 @@ export class LocalProjectRepository implements ProjectRepository {
     const now = this.db.now()
     const p = this.db.projects.find((x) => x.id === id)
     this.db.plans.unshift({ id: this.db.id(), project_id: id, project_name: p?.name ?? '', pm_session_id: null, request: '', summary: `Stories from ${i.issues.length} issues`, status: 'pending', kind: 'stories', user_name: null, created_at: now,
-      tasks: i.issues.map((x) => ({ id: this.db.id(), title: `As a user: ${x.title}`, description: x.body, status: 'proposed', assignee_id: null, assignee_name: null, session_id: null, session_status: null, depends_on: [], kind: 'story', parent_id: null, acceptance: [`${x.title} works`], points: 3, source_ref: `${i.repo}#${x.number}` })) })
+      tasks: i.issues.map((x) => ({ id: this.db.id(), title: `As a user: ${x.title}`, description: x.body, status: 'proposed', assignee_id: null, assignee_name: null, session_id: null, session_status: null, depends_on: [], kind: 'story', parent_id: null, acceptance: [`${x.title} works`], points: 3, source_ref: `${i.repo}#${x.number}`, optional: false })) })
     return ok({ session_id: 'po-chat', message: `The Product Owner is turning ${i.issues.length} issues into stories. They'll wait for your approval on the project page.` })
   }
 }
@@ -1050,7 +1050,7 @@ export class LocalManagerRepository implements ManagerRepository {
     for (const t of p.tasks) {
       const x = d.find((y) => y.task_id === t.id)
       // Like the server: a task that waits for others of the plan stays queued until they finish.
-      if (x) t.status = !x.approve ? 'rejected' : t.depends_on.length ? 'queued' : 'running'
+      if (x && t.status === 'proposed') t.status = !x.approve ? 'rejected' : t.depends_on.length ? 'queued' : 'running'
     }
     p.status = p.tasks.some((t) => t.status === 'proposed') ? 'pending' : p.tasks.some((t) => t.status !== 'rejected') ? 'approved' : 'rejected'
     return ok(p)
@@ -1108,7 +1108,7 @@ export class LocalManagerRepository implements ManagerRepository {
   }
   /** Each assistant's settings, as the server keeps them. */
   settings_: Record<AssistantKind, ManagerSettings> = {
-    manager: { display_name: 'Manager', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto', account: 'default' },
+    manager: { display_name: 'Manager', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto', account: 'default', plan_approval: 'ask' },
     product_owner: { display_name: 'Product Owner', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto', account: 'default' },
     scrum_master: { display_name: 'Scrum Master', model: '', custom_instructions: '', tool: 'auto', local: '', runs_on: 'claude', worker: 'auto', account: 'default' },
   }
@@ -1126,6 +1126,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (next.local && !next.model) return invalid(`Pick the local model the ${name} runs on.`)
     if (who !== 'manager' && next.worker !== 'auto') return invalid(`The ${name} prefers its project's worker. Pick it on the project (Edit → Preferred worker).`)
     if (who !== 'manager' && b.account && b.account !== 'default') return invalid(`The ${name} uses its project's accounts. Pick them on the project (Accounts).`)
+    if (who !== 'manager' && b.plan_approval) return invalid(`The ${name}'s proposals always wait for your approval.`)
     // An account fits only the tool it was picked with.
     if (b.account === undefined && moved) next.account = 'default'
     this.settings_[who] = { ...next, runs_on: next.tool === 'auto' ? 'claude' : next.tool }

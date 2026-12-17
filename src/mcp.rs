@@ -453,7 +453,7 @@ fn base_tools() -> Value {
         },
         {
             "name": "propose_plan",
-            "description": "Propose a plan for one project: small tasks, each assigned to the best agent. It waits for the CEO's approval; nothing runs before that.",
+            "description": "Propose a plan for one project: small tasks, each assigned to the best agent. By the CEO's plan approval setting it waits for their approval, its recommended tasks start at once (optional ones wait), or all of it starts. The reply says which: report that, never more.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -468,7 +468,8 @@ fn base_tools() -> Value {
                                 "title": { "type": "string" },
                                 "description": { "type": "string", "description": "A clear brief for the agent: what to do, where, what done looks like." },
                                 "agent": { "type": "string", "description": "Agent name (e.g. backend-dev) or person name, or its id when two share a name." },
-                                "after": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Numbers of earlier tasks in this list (1 is the first) that must finish before this one starts, e.g. [1] for a review of task 1's work. Leave out to start right away." }
+                                "after": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "description": "Numbers of earlier tasks in this list (1 is the first) that must finish before this one starts, e.g. [1] for a review of task 1's work. Leave out to start right away." },
+                                "optional": { "type": "boolean", "description": "Nice to have, not needed for what the CEO asked (extra polish, a second opinion). It waits for the CEO even when the recommended tasks start. A task that isn't optional can't wait for one that is." }
                             },
                             "required": ["title", "description", "agent"]
                         }
@@ -860,7 +861,7 @@ fn work_tools() -> Value {
         },
         {
             "name": "create_task",
-            "description": "Add one task without a plan around it. Like a plan, it waits for the CEO's approval; nothing runs before that. Returns the task and its plan_id.",
+            "description": "Add one task without a plan around it. Like a plan, it waits for the CEO's approval or starts at once, by their plan approval setting; the reply says which. Returns the task and its plan_id.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

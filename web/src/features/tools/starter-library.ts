@@ -38,6 +38,54 @@ Many people reading your messages are new to software. Write so they understand 
 - Show commands in code blocks and say what each one does.`,
   },
   {
+    name: 'plan-by-feature',
+    description: 'Use when asked to plan an app, a product or a big change: split it into features people can use, build each one end to end (data, API, screens, tests), in an order where every step can be tried.',
+    body: `# Plan the app by feature
+
+Plan around what a person can do, not around layers of code. A feature is done when someone can try it.
+
+## 1. Understand the goal
+- Say in one sentence who the app is for and what they get from it.
+- List what a person can do with it, as short stories: "As a shopper, I can add a product to my cart."
+- If something important is unclear (who uses it, must-haves, platforms, deadline), ask before planning. Give 2-4 options when you can.
+
+## 2. List the features
+- One feature per thing a person can do: sign up, browse products, add to cart, pay, see past orders.
+- Mark each one **must have** (the app is useless without it), **should have** or **later**.
+- The first release is the smallest set of must-haves that is useful on its own.
+
+## 3. Find the groundwork
+- What every feature needs first: project setup, the main data model, sign-in, the layout, deployment to a test place.
+- Keep it small. Build only what the first features need; the rest grows with them.
+
+## 4. Order the work
+1. Groundwork.
+2. The core feature: the one the app exists for.
+3. The other must-haves, each building on what is there.
+4. Should-haves, then later ones, in later plans.
+- Note what waits for what ("pay" needs "cart"). Features that don't depend on each other can be built side by side.
+
+## 5. Describe each feature
+For each one write:
+- **What a person can do**, in one sentence.
+- **Done when**: 2-5 checks anyone can try ("an empty cart says so", "a wrong card shows the reason").
+- **Touches**: data, API, screens, background jobs: whatever it needs, all of it.
+- **Tests**: the main path and the important failures.
+- **Size**: small enough for one person in one sitting; split it if not ("cart" → "add and remove", "cart totals and discounts").
+- **Risks and open questions**.
+
+## 6. Write the plan
+- A short table: feature, priority, waits for, done when.
+- Then one section per feature with the details above.
+- End with what comes after the first release.
+- Save it where the team will find it (for example \`docs/plan.md\`) if you can write files, and say where.
+
+## Rules
+- Never split a feature by layer ("all the models, then all the APIs, then all the screens"): nothing can be tried until the end.
+- Every step leaves the app working, with tests passing.
+- Prefer a thin version of a feature that works over a complete one that doesn't yet.`,
+  },
+  {
     name: 'code-review',
     description: 'Use when reviewing a diff, a branch or a pull request: finds bugs, security holes, missing tests and unclear code, and reports them by severity.',
     body: `# Code review

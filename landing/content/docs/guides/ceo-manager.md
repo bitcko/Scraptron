@@ -1,6 +1,6 @@
 # The CEO Manager and plans
 
-Tell your CEO Manager a goal; it proposes tasks and who does each, and nothing starts until you approve.
+Tell your CEO Manager a goal; it proposes tasks and who does each. By default nothing starts until you approve; the **Plan approval** setting can let it start work on its own.
 
 ::shot manager-plan | A plan from the CEO Manager waiting for approval, with an agent on each task
 
@@ -44,6 +44,18 @@ A plan waits under **Waiting for you**. Untick tasks you don't want, change who 
 - Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
 - When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.
 - A task that waits for others shows **Waits for …** and starts when they are finished, with their work already merged into its branch, even what they left uncommitted. Work it can't get (another machine, a conflict) is left out, and the agent is told which.
+- A task marked **Optional** is one the manager thinks is nice to have, not needed for what you asked. It comes unticked: tick it to approve it too.
+- Tasks that already started (by your plan approval setting, or an earlier approval) show where they are instead of a checkbox.
+
+## Let it start work without you
+
+**Settings → Plan approval** decides what happens when the manager plans work:
+
+- **Ask me before anything starts** (the default): every plan waits for you, as above.
+- **Start the recommended tasks, ask me about optional ones**: the tasks it doesn't mark optional start at once; the optional ones wait for you.
+- **Start the whole plan at once**: every task starts as soon as it is planned.
+
+What the setting approves starts exactly as if you had pressed **Approve**: same machines, same permissions, same queue. You get a notification saying what started and what waits, and you can cancel any task on the board. It only acts on projects you manage; on others the plan waits for a manager of the project. Finished work still goes to **Review**, and nothing is merged without you.
 
 ## GitHub issues
 
@@ -57,6 +69,6 @@ When a task's agent finishes, the task moves to **Review** and the manager is to
 
 ## Settings
 
-**Settings** on the CEO Manager page: its name, the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
+**Settings** on the CEO Manager page: its name, its **Plan approval** (above), the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
 
 **Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would (your least busy machine), so the manager is never stuck. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.

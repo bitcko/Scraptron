@@ -117,9 +117,12 @@ function PlanToggle({ open, onToggle, controls, children }: { open: boolean; onT
 
 function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDecide }: { plan: Plan; agents: readonly Agent[]; busy: boolean; defaultOpen: boolean; searching: boolean; onDecide: (d: { task_id: string; approve: boolean; assignee_id?: string }[]) => void }) {
   const t = useTranslations('Manager')
-  const [approve, setApprove] = useState<Record<string, boolean>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, true])))
+  // Optional tasks are the manager's nice-to-haves: yours to tick. Tasks already approved (by you, or your plan
+  // approval setting) only show where they are.
+  const [approve, setApprove] = useState<Record<string, boolean>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, !x.optional])))
   const [assignee, setAssignee] = useState<Record<string, string>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, x.assignee_id ?? ''])))
-  const chosen = plan.tasks.filter((x) => approve[x.id])
+  const undecided = plan.tasks.filter((x) => x.status === 'proposed')
+  const chosen = undecided.filter((x) => approve[x.id])
   const missing = chosen.some((x) => !assignee[x.id])
   const canDecide = plan.can_decide !== false
   // Until you open or close it yourself: the first plan is open, and a search opens what it found.
@@ -127,7 +130,7 @@ function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDecide }: {
   const open = opened ?? (defaultOpen || searching)
   const list = useId()
   const submit = (all: boolean) =>
-    onDecide(plan.tasks.map((x) => ({ task_id: x.id, approve: all && !!approve[x.id], assignee_id: assignee[x.id] || undefined })))
+    onDecide(undecided.map((x) => ({ task_id: x.id, approve: all && !!approve[x.id], assignee_id: assignee[x.id] || undefined })))
   return (
     <Card className="border-amber-500/40 p-4">
       <div className="flex items-start gap-2">
@@ -135,18 +138,25 @@ function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDecide }: {
           <p className="text-[12px] font-medium text-muted">{plan.project_name}{plan.user_name ? ` · ${t('askedBy', { name: plan.user_name })}` : ''} · {timeAgo(plan.created_at)}</p>
           <PlanToggle open={open} onToggle={() => setOpened(!open)} controls={list}>{plan.summary}</PlanToggle>
           {plan.request && <p className={cn('mt-0.5 text-[12.5px] text-muted', !open && 'line-clamp-2')}>“{plan.request}”</p>}
-          {!open && <p className="mt-1 text-[12px] text-muted">{t('chosen', { chosen: chosen.length, n: plan.tasks.length })}</p>}
+          {!open && <p className="mt-1 text-[12px] text-muted">{t('chosen', { chosen: chosen.length, n: undecided.length })}</p>}
         </div>
         <Badge tone="amber">{t('needsApproval')}</Badge>
       </div>
       {open && (
       <ul id={list} className="mt-3 flex flex-col gap-2">
-        {plan.tasks.map((x) => (
+        {plan.tasks.map((x) => x.status !== 'proposed' ? (
+          <li key={x.id} className="flex items-center gap-2 rounded-lg border border-line p-2.5 text-[13.5px]">
+            <span className="min-w-0 flex-1 truncate font-medium">{x.title}</span>
+            {x.assignee_name && <span className="truncate text-[12px] text-muted">{x.assignee_name}</span>}
+            <TaskStatusBadge status={x.status} />
+          </li>
+        ) : (
           <li key={x.id} className={cn('rounded-lg border border-line p-2.5', !approve[x.id] && 'border-dashed bg-surface-2')}>
             <label className="flex cursor-pointer items-start gap-2">
               <input type="checkbox" className="mt-1 h-4 w-4 accent-[var(--accent)]" checked={!!approve[x.id]} onChange={(e) => setApprove({ ...approve, [x.id]: e.target.checked })} />
               <span className="min-w-0 flex-1">
                 <span className={cn('block text-[13.5px] font-medium', !approve[x.id] && 'text-muted line-through')}>{x.title}</span>
+                {x.optional && <Badge className="mt-1">{t('optional')}</Badge>}
                 {x.description && <span className="mt-0.5 line-clamp-3 block text-[12.5px] text-muted">{x.description}</span>}
                 {x.depends_on.length > 0 && <span className="mt-1 block text-[12px] font-medium text-muted">{t('after', { tasks: quoted(plan.tasks.filter((y) => x.depends_on.includes(y.id)).map((y) => y.title)) })}</span>}
               </span>

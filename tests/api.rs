@@ -1914,6 +1914,84 @@ async fn a_plan_stays_open_until_every_task_is_decided(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_managers_plans_start_by_the_plan_approval_setting(db: PgPool) {
+    let w = world(db).await;
+    w.agent(json!({"name": "sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 4).await;
+    let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let pm = w.session(mgr, w.owner, wid, "running").await;
+    let propose = |tasks: Value| w.pm(pm, "POST", "/api/pm/plans", Some(json!({"project": "MyApp", "summary": "Login", "tasks": tasks})));
+    let settings = |body: Value| Call::new("PUT", "/api/manager/settings").as_user(&w.cookie).json(body).send(&w.app);
+    let tasks_of = |plan: &Value| {
+        let plan = Uuid::parse_str(plan["plan_id"].as_str().unwrap()).unwrap();
+        let db = w.db.clone();
+        async move { sqlx::query_as::<_, (String, String, bool)>("SELECT title, status, optional FROM tasks WHERE plan_id = $1 ORDER BY created_at").bind(plan).fetch_all(&db).await.unwrap() }
+    };
+
+    // By default every plan waits for the CEO, as before.
+    let (_, v) = Call::new("GET", "/api/manager/settings").as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(v["plan_approval"], "ask");
+    let (s, p) = propose(json!([{"title": "Login", "description": "Build it", "agent": "sara"}])).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert!(p["message"].as_str().unwrap().contains("waits for approval"), "{p}");
+    assert_eq!(tasks_of(&p).await, [("Login".into(), "proposed".into(), false)]);
+    assert!(runs(&mut rx).is_empty());
+
+    // Only the manager has the setting, and only with a known value.
+    assert_eq!(settings(json!({"plan_approval": "sometimes"})).await.0, StatusCode::BAD_REQUEST);
+    let (s, e) = Call::new("PUT", "/api/product-owner/settings").as_user(&w.cookie).json(json!({"plan_approval": "all"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    let (_, v) = Call::new("GET", "/api/product-owner/settings").as_user(&w.cookie).send(&w.app).await;
+    assert!(v.get("plan_approval").is_none(), "{v}");
+
+    // Recommended: what isn't optional starts at once; the optional task waits for the CEO.
+    let (s, v) = settings(json!({"plan_approval": "recommended"})).await;
+    assert_eq!((s, v["plan_approval"].as_str()), (StatusCode::OK, Some("recommended")), "{v}");
+    let (s, e) = propose(json!([
+        {"title": "API", "description": "x", "agent": "sara"},
+        {"title": "Polish", "description": "x", "agent": "sara", "optional": true},
+        {"title": "Docs", "description": "x", "agent": "sara", "after": [2]}
+    ]))
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "a recommended task can't wait for an optional one: {e}");
+    let (s, p) = propose(json!([
+        {"title": "API", "description": "x", "agent": "sara"},
+        {"title": "Polish", "description": "x", "agent": "sara", "optional": true}
+    ]))
+    .await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let msg = p["message"].as_str().unwrap();
+    assert!(msg.contains("approved 1 of its tasks") && msg.contains("The other 1"), "{msg}");
+    assert_eq!(tasks_of(&p).await, [("API".into(), "running".into(), false), ("Polish".into(), "proposed".into(), true)]);
+    assert_eq!(runs(&mut rx).len(), 1);
+    let (_, plans) = Call::new("GET", "/api/plans?status=pending").as_user(&w.cookie).send(&w.app).await;
+    assert!(plans.as_array().unwrap().iter().any(|pl| pl["id"] == p["plan_id"] && pl["tasks"][1]["optional"] == true), "{plans}");
+    let (_, n) = Call::new("GET", "/api/notifications").send(&w.app).await;
+    assert_eq!(n["items"][0]["body"], "Your plan approval setting approved 1 tasks; 1 wait for your approval.", "{n}");
+
+    // All: a single task starts too, and the person hears it started.
+    settings(json!({"plan_approval": "all"})).await;
+    let (s, t) = w.pm(pm, "POST", "/api/pm/work/tasks", Some(json!({"project": "MyApp", "title": "Fix", "description": "Fix the bug", "agent": "sara"}))).await;
+    assert_eq!(s, StatusCode::OK, "{t}");
+    assert_eq!(t["task"]["status"], "running", "{t}");
+    assert_eq!(runs(&mut rx).len(), 1);
+    let (_, n) = Call::new("GET", "/api/notifications").send(&w.app).await;
+    assert!(n["items"][0]["title"].as_str().unwrap().starts_with("Plan started for MyApp"), "{n}");
+
+    // Someone who only edits the project: the setting can't approve for them, so it waits for a manager.
+    let (lina, cookie) = w.person("lina", "member").await;
+    w.member(lina, "editor").await;
+    Call::new("PUT", "/api/manager/settings").as_user(&cookie).json(json!({"plan_approval": "all"})).send(&w.app).await;
+    let theirs: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(lina).fetch_one(&w.db).await.unwrap();
+    let their_pm = w.session(theirs, lina, wid, "running").await;
+    let (s, p) = w.pm(their_pm, "POST", "/api/pm/plans", Some(json!({"project": "MyApp", "summary": "x", "tasks": [{"title": "Theirs", "description": "x", "agent": "sara"}]}))).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    assert!(p["message"].as_str().unwrap().contains("they don't manage MyApp"), "{p}");
+    assert_eq!(tasks_of(&p).await[0].1, "proposed");
+    assert!(runs(&mut rx).is_empty());
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn two_messages_at_once_start_one_turn(db: PgPool) {
     let w = world(db).await;
     let sara = w.agent(json!({"name": "sara"})).await;

@@ -1036,7 +1036,7 @@
   },
   "Manager": {
     "title": "CEO Manager",
-    "sub": "Tell your AI project manager what you want. It plans the work and picks agents; nothing runs until you approve.",
+    "sub": "Tell your AI project manager what you want. It plans the work and picks agents; your plan approval setting decides what starts before you approve.",
     "role": "AI Project Manager · proposes plans, you approve",
     "helloBody": "Describe the work, e.g. \"Start working on the authentication system for MyApp\". I will propose a plan for you to approve.",
     "plans": "Plans",
@@ -1045,6 +1045,7 @@
     "noPlans": "No plans waiting",
     "noPlansBody": "Ask the manager for work; its proposals show up here.",
     "needsApproval": "Needs approval",
+    "optional": "Optional",
     "assignee": "Agent for {task}",
     "pickAgent": "Pick an agent…",
     "after": "After {tasks}",
@@ -1716,6 +1717,18 @@
     "accountGone": "An account that's signed out or gone",
     "accountHint": "The login the manager's chats use. With an account picked, it runs on that account's tool, on its machine. Add accounts on the Workers page.",
     "accountDecides": "Set by the account above.",
+    "planApproval": "Plan approval",
+    "planApprovalOption": {
+      "ask": "Ask me before anything starts",
+      "recommended": "Start the recommended tasks, ask me about optional ones",
+      "all": "Start the whole plan at once"
+    },
+    "planApprovalHint": {
+      "ask": "Every plan waits for your approval on this page.",
+      "recommended": "The tasks the manager recommends start as soon as it plans them; the ones it marks optional wait for you. Finished work still waits for your review.",
+      "all": "Every task of a plan starts as soon as the manager plans it. You hear what started, can cancel any task, and finished work still waits for your review."
+    },
+    "planApprovalManagers": "Only on projects you manage. Elsewhere plans wait for a manager of the project.",
     "projectWorker": "On each project the {who} starts on the project's preferred worker when it's yours, online and has the tool (Edit project → Preferred worker).",
     "name": "Name",
     "model": "Model",
@@ -2041,9 +2054,10 @@
         "tip": "Tell your AI project manager what you want; it plans and you approve.",
         "steps": [
           "Describe the goal in plain words, as you would to a person.",
-          "It proposes a plan: tasks, agents and order. Nothing runs until you approve.",
+          "It proposes a plan: tasks, agents and order. Optional tasks come unticked.",
           "Approve all of it or only some tasks, and pick another agent for any task.",
-          "Settings choose its machine, tool, model, account and your own instructions."
+          "Settings → Plan approval can let it start the recommended tasks, or whole plans, without you.",
+          "Settings also choose its machine, tool, model, account and your own instructions."
         ]
       },
       "office": {

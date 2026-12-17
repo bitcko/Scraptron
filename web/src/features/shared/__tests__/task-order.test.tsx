@@ -70,6 +70,30 @@ describe('Tasks that wait for others', () => {
     expect(await screen.findByText('1 task started; 1 starts when the tasks before it finish')).toBeInTheDocument()
   })
 
+  it('leaves optional tasks to you, and shows the tasks your setting already started', async () => {
+    const { db } = await company()
+    const m = await createContainer({ mode: 'local', db }).agents.create({ name: 'ceo-manager' })
+    if (!m.ok) throw new Error('setup')
+    db.agents.find((x) => x.id === m.value.id)!.id = 'manager'
+    db.plans.push(PlanSchema.parse({
+      id: 'plan-2', project_id: 'p', project_name: 'MyApp', summary: 'Login', created_at: new Date().toISOString(),
+      tasks: [
+        { id: 't1', title: 'Build the login API', status: 'running', assignee_id: 'a1', assignee_name: 'Sara' },
+        { id: 't2', title: 'Polish the login page', status: 'proposed', assignee_id: 'a1', optional: true },
+      ],
+    }))
+    renderApp(<ManagerScreen />, { db })
+    const user = userEvent.setup()
+    expect(await screen.findByText('Optional', {}, { timeout: 3000 })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Build the login API/ })).not.toBeInTheDocument()
+    const polish = screen.getByRole('checkbox', { name: /Polish the login page/ })
+    expect(polish).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Approve and start 0 tasks' })).toBeDisabled()
+    await user.click(polish)
+    await user.click(screen.getByRole('button', { name: 'Approve and start 1 task' }))
+    await waitFor(() => expect(db.plans.find((p) => p.id === 'plan-2')!.tasks.map((t) => t.status)).toEqual(['running', 'running']))
+  })
+
   it('shows the task a chat works on', async () => {
     const { db, project, agent } = await company()
     const user = userEvent.setup()

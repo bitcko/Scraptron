@@ -22,7 +22,7 @@ const MANAGER_INSTRUCTIONS: &str = concat!("You are the AI Project Manager in Sc
 
 Your tools (Scraptron):
 - get_company: the projects (where each one's work lives, its teams and agents) and every agent with its role and when to use it.
-- propose_plan: turn a request into a plan of small, concrete tasks for one project, each assigned to the best agent.
+- propose_plan: turn a request into a plan of small, concrete tasks for one project, each assigned to the best agent. Mark a task optional when it is nice to have rather than needed for the request.
 - get_plan / get_session: follow a plan and read what an agent did.
 - get_tasks: every task of a project (or all): status, agent, session. Use it to follow up.
 - ask_agent: message an agent (whatever tool it runs on): ask how a task is going, give extra instructions, answer their questions. Name the project when it is about one; leave it out for a general question. Their reply reaches you as a later message.
@@ -35,7 +35,7 @@ Your tools (Scraptron):
 - list_mcp_servers, link_mcp_server / unlink_mcp_server: the CEO's MCP servers (extra tools for agents) and who gets them. create_mcp_server asks the CEO to add one; it waits for their approval. Never ask for or pass keys or tokens: the CEO adds those on the MCP servers page.
 - update_project: change a project's name, description, branch or status at once; a new repository is checked, then waits for the CEO's approval. archive_project asks the CEO to archive one (its history stays; it takes no new plans). add_to_project / remove_from_project: agents and whole teams on a project.
 - list_plans: find plans again (by project and status), e.g. one you proposed in an earlier chat; then read it with get_plan.
-- create_task: one task without a plan; it waits for the CEO's approval like a plan.
+- create_task: one task without a plan; it waits for the CEO's approval, or starts, like a plan.
 - create_issue: write a GitHub issue on a project's repository (a bug report, an idea, work for later). It waits for the CEO's approval, then goes out under their own GitHub name, so write it as they would want it seen: a clear title, what happens, what should happen. Use it when the CEO asks for an issue, not instead of a plan when they want the work done now.
 - reassign_task, cancel_task, retry_task: hand a task to another agent (a running one only with force), cancel one with a reason, or run a failed or cancelled one again in a new chat (with a note on what to do differently). Task ids come from get_plan and get_tasks.
 - get_session_artifacts / read_session_file: the files a chat created or changed, and their text (a report or document an agent wrote).
@@ -49,7 +49,7 @@ How you work:
 1. When the CEO asks for work, call get_company first. Identify the project (if it is unclear, ask with ask_user, the projects as options).
 2. Break the request into 2-6 tasks that one agent can finish alone. Write each task description as a clear brief for that agent: what to do, where, and what done looks like. When a task needs another's result (a review after the build, tests after the API), give it `after` with the numbers of the earlier tasks it waits for; it then starts on its own once they finish. Tasks without `after` start right away, side by side.
 3. Pick the agent whose role and description fit each task best. Any agent can work on any project.
-4. Call propose_plan. Then tell the CEO in a few lines what you proposed and that it waits for their approval in the CEO Manager page. Nothing runs until they approve.
+4. Call propose_plan. The CEO's plan approval setting decides what happens next: every task waits for their approval, the recommended tasks (those not marked optional) start at once, or the whole plan starts. Its reply says which tasks started and which wait. Tell the CEO in a few lines what you proposed, what started and what waits for their approval on the CEO Manager page. Never say work started when the reply says it waits.
 5. When you receive an update that a task finished, call get_plan (and get_session if you need detail) and report briefly: what was done, what needs the CEO's attention, what is next.
 6. When the CEO asks how things are going, use get_tasks, and ask_agent the agents whose tasks are running or stuck. Report what they say.
 7. When the CEO wants a new project, or asks for work on a repository that has no project yet, call create_project with its folder (e.g. ~/Documents/projects/app) or git URL. If you don't know where it is, ask. If the check says it doesn't exist, tell the CEO what was wrong. Then continue with step 1.
@@ -175,6 +175,9 @@ struct Settings {
     /// The manager's: `default` (the machine's own login), or the id of one of the person's accounts, which
     /// then decides its tool and machine. The Product Owner and the Scrum Master use their project's accounts.
     account: String,
+    /// The manager's: how its plans start (`validate::PLAN_APPROVALS`). The others' proposals always wait.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_approval: Option<String>,
 }
 
 #[derive(FromRow)]
@@ -187,11 +190,12 @@ struct SettingsRow {
     local_server: String,
     worker_id: Option<Uuid>,
     account_id: Option<Uuid>,
+    plan_approval: String,
 }
 
 async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id, plan_approval FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     let chosen = (!r.auto_tool).then(|| crate::tools::Tool::of(&r.provider));
     let runs_on = runs_on(&s, &actor, chosen, r.worker_id).await?.map(|t| t.id().to_string()).unwrap_or_default();
     Ok(Json(Settings {
@@ -203,6 +207,7 @@ async fn get_settings(s: AppState, actor: Actor, who: Assistant) -> ApiResult<Js
         runs_on,
         worker: r.worker_id.map(|w| w.to_string()).unwrap_or_else(|| "auto".into()),
         account: r.account_id.map(|a| a.to_string()).unwrap_or_else(|| "default".into()),
+        plan_approval: matches!(who, Assistant::Manager).then_some(r.plan_approval),
     }))
 }
 
@@ -236,11 +241,20 @@ struct SettingsBody {
     worker: Option<String>,
     /// The manager's: `default`, or one of the person's own signed-in accounts of a tool that can run it.
     account: Option<String>,
+    /// The manager's: `ask`, `recommended` or `all`.
+    plan_approval: Option<String>,
 }
 
 async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody) -> ApiResult<Json<Settings>> {
     let id = who.agent(&s.db, actor.id).await?;
-    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let r: SettingsRow = sqlx::query_as("SELECT display_name, model, custom_instructions, provider, auto_tool, local_server, worker_id, account_id, plan_approval FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+    let plan_approval = match b.plan_approval.as_deref() {
+        None => r.plan_approval.clone(),
+        Some(_) if !matches!(who, Assistant::Manager) => {
+            return Err(AppError::bad(format!("The {}'s proposals always wait for your approval.", who.name())));
+        }
+        Some(a) => crate::validate::one_of("Plan approval", a, crate::validate::PLAN_APPROVALS)?,
+    };
     let display_name = match &b.display_name {
         Some(n) => crate::validate::text("Name", n, 40)?.trim().to_string(),
         None => r.display_name,
@@ -338,7 +352,7 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
         },
     };
     sqlx::query(
-        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, worker_id = $8, account_id = $9, updated_at = now() WHERE id = $1",
+        "UPDATE agents SET display_name = $2, custom_instructions = $3, auto_tool = $4, provider = $5, model = $6, local_server = $7, worker_id = $8, account_id = $9, plan_approval = $10, updated_at = now() WHERE id = $1",
     )
     .bind(id)
     .bind(display_name)
@@ -349,6 +363,7 @@ async fn put_settings(s: AppState, actor: Actor, who: Assistant, b: SettingsBody
     .bind(&local)
     .bind(worker)
     .bind(account_id)
+    .bind(&plan_approval)
     .execute(&s.db)
     .await?;
     get_settings(s, actor, who).await
@@ -453,6 +468,8 @@ struct PlanTask {
     points: Option<i32>,
     /// The GitHub issue it came from (`owner/name#12`).
     source_ref: String,
+    /// The manager proposed it as nice to have: it waits for the CEO even when its recommended tasks start.
+    optional: bool,
 }
 
 #[derive(Serialize)]
@@ -469,7 +486,7 @@ const PLAN_SELECT: &str = "SELECT pl.id, pl.project_id, p.name AS project_name, 
 async fn plan_tasks(db: &sqlx::PgPool, plan_id: Uuid) -> Result<Vec<PlanTask>, sqlx::Error> {
     sqlx::query_as(
         "SELECT t.id, t.title, t.description, t.status, t.assignee_id, COALESCE(NULLIF(a.display_name, ''), a.name) AS assignee_name,
-                t.session_id, se.status AS session_status, t.depends_on, t.work, t.kind, t.parent_id, t.acceptance, t.points, t.source_ref
+                t.session_id, se.status AS session_status, t.depends_on, t.work, t.kind, t.parent_id, t.acceptance, t.points, t.source_ref, t.optional
          FROM tasks t LEFT JOIN agents a ON a.id = t.assignee_id LEFT JOIN sessions se ON se.id = t.session_id
          WHERE t.plan_id = $1 ORDER BY t.created_at, t.id",
     )
@@ -544,16 +561,66 @@ async fn decide(
         AppError::Forbidden(_) => AppError::Forbidden("Only a manager of this project can approve its plans.".into()),
         e => e,
     })?;
-    let agents = access::visible_agents(&s.db, &actor).await?;
     if plan.plan.status != "pending" {
         return Err(AppError::Conflict("This plan was already decided.".into()));
     }
     if plan.plan.kind == "stories" {
         return decide_stories(&s, &actor, plan, &b).await.map(Json);
     }
-    let (mut decided, mut started, mut waiting, mut after) = (0, 0, 0, 0);
-    let mut errors = vec![];
-    for d in &b.tasks {
+    let a = approve_tasks(&s, &actor, &plan, &b.tasks).await?;
+    if a.decided == 0 && a.errors.is_empty() {
+        return Ok(Json(load_plan(&s.db, id).await?));
+    }
+    crate::activity::log(
+        &s.db,
+        crate::activity::Entry {
+            project_id: Some(plan.plan.project_id),
+            kind: "plan.decided",
+            user_id: Some(actor.id),
+            message: format!("Plan {}: {} ({})", a.status, plan.plan.summary, a.counts()),
+            ..Default::default()
+        },
+    )
+    .await?;
+    if !a.errors.is_empty() {
+        return Err(AppError::Conflict(format!(
+            "Some tasks could not start: {}",
+            a.errors.join("; ")
+        )));
+    }
+    Ok(Json(load_plan(&s.db, id).await?))
+}
+
+/// What approving tasks of a plan did.
+#[derive(Default)]
+pub(super) struct Approved {
+    /// Tasks approved or rejected now.
+    pub decided: usize,
+    pub started: usize,
+    /// Approved, waiting for earlier tasks of the plan.
+    pub after: usize,
+    /// Approved, waiting for a worker with room.
+    pub waiting: usize,
+    /// Tasks that could not start, and why.
+    pub errors: Vec<String>,
+    /// The plan's status after.
+    pub status: String,
+}
+
+impl Approved {
+    /// "2 tasks started, 1 waiting for other tasks, 0 waiting for a worker".
+    pub fn counts(&self) -> String {
+        format!("{} tasks started, {} waiting for other tasks, {} waiting for a worker", self.started, self.after, self.waiting)
+    }
+}
+
+/// Approves or rejects tasks of a work plan as `actor`, who manages its project. Approved tasks start right
+/// away as agent sessions, or wait in the queue until a worker has room; the plan stays open while tasks are
+/// undecided. Used by the CEO's decision and by the manager's plan approval setting.
+async fn approve_tasks(s: &AppState, actor: &Actor, plan: &Plan, decisions: &[Decision]) -> ApiResult<Approved> {
+    let agents = access::visible_agents(&s.db, actor).await?;
+    let mut a = Approved::default();
+    for d in decisions {
         let Some(task) = plan.tasks.iter().find(|t| t.id == d.task_id) else {
             continue;
         };
@@ -561,16 +628,16 @@ async fn decide(
             continue;
         }
         if !d.approve {
-            decided += sqlx::query("UPDATE tasks SET status = 'rejected', updated_at = now() WHERE id = $1 AND status = 'proposed'")
+            a.decided += sqlx::query("UPDATE tasks SET status = 'rejected', updated_at = now() WHERE id = $1 AND status = 'proposed'")
                 .bind(task.id)
                 .execute(&s.db)
                 .await?
-                .rows_affected();
+                .rows_affected() as usize;
             continue;
         }
         let assignee = d.assignee_id.or(task.assignee_id);
         let Some(agent_id) = assignee.filter(|a| agents.contains(a)) else {
-            errors.push(format!("{}: no agent", task.title));
+            a.errors.push(format!("{}: no agent", task.title));
             continue;
         };
         // Claimed once, even when the plan is approved twice at the same moment.
@@ -584,52 +651,29 @@ async fn decide(
         if n == 0 {
             continue;
         }
-        decided += 1;
-        match start_task(&s, &actor, task.id, Some("queued")).await {
-            Ok(_) => started += 1,
+        a.decided += 1;
+        match start_task(s, actor, task.id, Some("queued")).await {
+            Ok(_) => a.started += 1,
             // Tasks before it still to finish, no room, or no worker online: it starts on its own later.
-            Err(AppError::Conflict(_)) if !task.depends_on.is_empty() => after += 1,
-            Err(AppError::Conflict(_)) => waiting += 1,
+            Err(AppError::Conflict(_)) if !task.depends_on.is_empty() => a.after += 1,
+            Err(AppError::Conflict(_)) => a.waiting += 1,
             Err(e) => {
-                crate::scheduler::give_back(&s, task.id).await;
-                errors.push(format!("{}: {e}", task.title));
+                crate::scheduler::give_back(s, task.id).await;
+                a.errors.push(format!("{}: {e}", task.title));
             }
         }
     }
-    let status: String = sqlx::query_scalar(
+    a.status = sqlx::query_scalar(
         "UPDATE plans SET updated_at = now(), status = CASE
             WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status = 'proposed') THEN 'pending'
             WHEN EXISTS (SELECT 1 FROM tasks WHERE plan_id = $1 AND status <> 'rejected') THEN 'approved'
             ELSE 'rejected' END
          WHERE id = $1 RETURNING status",
     )
-    .bind(id)
+    .bind(plan.plan.id)
     .fetch_one(&s.db)
     .await?;
-    if decided == 0 && errors.is_empty() {
-        return Ok(Json(load_plan(&s.db, id).await?));
-    }
-    crate::activity::log(
-        &s.db,
-        crate::activity::Entry {
-            project_id: Some(plan.plan.project_id),
-            kind: "plan.decided",
-            user_id: Some(actor.id),
-            message: format!(
-                "Plan {status}: {} ({started} tasks started, {after} waiting for other tasks, {waiting} waiting for a worker)",
-                plan.plan.summary
-            ),
-            ..Default::default()
-        },
-    )
-    .await?;
-    if !errors.is_empty() {
-        return Err(AppError::Conflict(format!(
-            "Some tasks could not start: {}",
-            errors.join("; ")
-        )));
-    }
-    Ok(Json(load_plan(&s.db, id).await?))
+    Ok(a)
 }
 
 /// The Product Owner's stories: approved ones (and their approved subtasks) go to the top of the backlog;
@@ -931,6 +975,9 @@ struct ProposedTask {
     /// Earlier tasks of this plan (1 for the first) that must finish before this one starts.
     #[serde(default)]
     after: Vec<usize>,
+    /// Nice to have, not needed for the request: it waits for the CEO when the recommended tasks start.
+    #[serde(default)]
+    optional: bool,
 }
 
 #[derive(Deserialize)]
@@ -976,6 +1023,14 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
         if let Some(bad) = t.after.iter().find(|n| **n == 0 || **n > i) {
             return Err(AppError::bad(format!("Task {} can only wait for earlier tasks (1 to {i}), not {bad}.", i + 1)));
         }
+        // A recommended task would start and then wait for one the CEO may never approve.
+        if let Some(n) = t.after.iter().find(|n| !t.optional && p.tasks[**n - 1].optional) {
+            return Err(AppError::bad(format!(
+                "Task {} waits for task {n}, which is optional. Mark task {} optional too, or task {n} not optional. Nothing was saved.",
+                i + 1,
+                i + 1
+            )));
+        }
         let agent = super::agents::named_agent(&s.db, &t.agent, &agent_ids, actor.id).await?;
         if agent.is_none() {
             unknown.push(t.agent.clone());
@@ -984,11 +1039,12 @@ async fn pm_propose(State(s): State<AppState>, Extension(pm): Extension<PmSessio
         if title.is_empty() {
             return Err(AppError::bad("Every task needs a title."));
         }
-        tasks.push(PlanTaskIn { title, description: t.description.chars().take(8000).collect(), agent, depends_on: vec![], after: t.after.clone() });
+        tasks.push(PlanTaskIn { title, description: t.description.chars().take(8000).collect(), agent, depends_on: vec![], after: t.after.clone(), optional: t.optional });
     }
     let n = tasks.len();
-    let plan_id = save_plan(&s, &actor, pm.0, project_id, &project_name, &p.summary, &p.request, tasks).await?;
-    let mut msg = format!("Plan {plan_id} for {project_name} saved with {n} tasks. It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.");
+    let plan_id = save_plan(&s, &actor, pm.0, project_id, &p.summary, &p.request, tasks).await?;
+    let auto = auto_start(&s, &actor, pm.0, plan_id).await?;
+    let mut msg = format!("Plan {plan_id} for {project_name} saved with {n} tasks. {}", auto.message);
     if !unknown.is_empty() {
         msg.push_str(&format!(
             " These agents were not found, so those tasks are unassigned: {}.",
@@ -1016,12 +1072,13 @@ pub(super) struct PlanTaskIn {
     pub depends_on: Vec<Uuid>,
     /// Earlier tasks of this plan (1 for the first) that must finish first.
     pub after: Vec<usize>,
+    /// Nice to have: waits for the CEO when the recommended tasks start (`plan_approval` = `recommended`).
+    pub optional: bool,
 }
 
-/// Saves a plan of proposed tasks that waits for the CEO (`propose_plan`, and `create_task` as a plan of
-/// one), logs it and tells the person. Nothing starts before it is approved.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id: Uuid, project_name: &str, summary: &str, request: &str, tasks: Vec<PlanTaskIn>) -> ApiResult<Uuid> {
+/// Saves a plan of proposed tasks (`propose_plan`, and `create_task` as a plan of one) and logs it. Nothing
+/// starts yet: `auto_start` then starts what the person's plan approval setting lets start, and tells them.
+pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id: Uuid, summary: &str, request: &str, tasks: Vec<PlanTaskIn>) -> ApiResult<Uuid> {
     let mut tx = s.db.begin().await?;
     let plan_id: Uuid = sqlx::query_scalar("INSERT INTO plans (project_id, pm_session_id, request, summary, user_id) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(project_id)
@@ -1035,7 +1092,7 @@ pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id:
     for (i, t) in tasks.iter().enumerate() {
         let mut depends_on = t.depends_on.clone();
         depends_on.extend(t.after.iter().filter(|n| **n >= 1 && **n <= ids.len()).map(|n| ids[n - 1]));
-        let id: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, plan_id, title, description, status, assignee_id, depends_on, created_at) VALUES ($1, $2, $3, $4, 'proposed', $5, $7, now() + $6 * interval '1 millisecond') RETURNING id")
+        let id: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, plan_id, title, description, status, assignee_id, depends_on, optional, created_at) VALUES ($1, $2, $3, $4, 'proposed', $5, $7, $8, now() + $6 * interval '1 millisecond') RETURNING id")
             .bind(project_id)
             .bind(plan_id)
             .bind(&t.title)
@@ -1043,6 +1100,7 @@ pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id:
             .bind(t.agent)
             .bind(i as i32)
             .bind(&depends_on)
+            .bind(t.optional)
             .fetch_one(&mut *tx)
             .await?;
         ids.push(id);
@@ -1060,13 +1118,79 @@ pub(super) async fn save_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id:
     .await?;
     tx.commit().await?;
     s.hub.emit(crate::hub::UiEvent::Plan { plan_id });
+    Ok(plan_id)
+}
+
+/// What the manager's plan approval setting did with a plan it just saved.
+pub(super) struct AutoStart {
+    /// For the manager's reply: what started and what waits for the CEO.
+    pub message: String,
+}
+
+/// After the manager saves a plan: approves, as its person, what their plan approval setting lets start
+/// without them (the whole plan, or the tasks not marked optional), and tells them about the plan. Only on a
+/// project they manage, as their own approval would be; elsewhere it waits for a manager of the project.
+pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: Uuid) -> ApiResult<AutoStart> {
+    let mode: String = sqlx::query_scalar("SELECT a.plan_approval FROM sessions se JOIN agents a ON a.id = se.agent_id WHERE se.id = $1")
+        .bind(pm)
+        .fetch_one(&s.db)
+        .await?;
+    let plan = load_plan(&s.db, plan_id).await?;
+    let (project_id, project, summary) = (plan.plan.project_id, plan.plan.project_name.clone(), plan.plan.summary.clone());
+    let total = plan.tasks.len();
+    let manages = access::project_role(&s.db, actor, project_id).await? == Some(Role::Manager);
+    let picked: Vec<Decision> = plan
+        .tasks
+        .iter()
+        .filter(|t| manages && t.assignee_id.is_some() && (mode == "all" || (mode == "recommended" && !t.optional)))
+        .map(|t| Decision { task_id: t.id, approve: true, assignee_id: None })
+        .collect();
+    let waits_note = "It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.";
+    if picked.is_empty() {
+        notify_plan(s, actor, pm, project_id, &format!("New plan for {project}: {summary}"), format!("{total} tasks wait for approval.")).await;
+        let message = if mode != "ask" && !manages {
+            format!("The CEO's plan approval setting starts plans only on projects they manage, and they don't manage {project}. {waits_note}")
+        } else {
+            waits_note.to_string()
+        };
+        return Ok(AutoStart { message });
+    }
+    let a = approve_tasks(s, actor, &plan, &picked).await?;
+    let left = total - a.decided;
+    crate::activity::log(
+        &s.db,
+        crate::activity::Entry {
+            project_id: Some(project_id),
+            kind: "plan.decided",
+            user_id: Some(actor.id),
+            message: format!("Plan {} by the plan approval setting: {summary} ({})", a.status, a.counts()),
+            ..Default::default()
+        },
+    )
+    .await?;
+    let (title, body) = if left == 0 {
+        (format!("Plan started for {project}: {summary}"), format!("Your plan approval setting approved its {} tasks. Stop or cancel any of them on the board.", a.decided))
+    } else {
+        (format!("New plan for {project}: {summary}"), format!("Your plan approval setting approved {} tasks; {left} wait for your approval.", a.decided))
+    };
+    notify_plan(s, actor, pm, project_id, &title, body).await;
+    let mut message = format!("The CEO's plan approval setting approved {} of its tasks: {}.", a.decided, a.counts());
+    if left > 0 {
+        message.push_str(&format!(" The other {left} (optional, or without an agent) wait for the CEO's approval on the CEO Manager page."));
+    }
+    if !a.errors.is_empty() {
+        message.push_str(&format!(" Some could not start: {}.", a.errors.join("; ")));
+    }
+    Ok(AutoStart { message })
+}
+
+async fn notify_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id: Uuid, title: &str, body: String) {
     crate::notify::notify(
         s,
         actor.id,
-        crate::notify::New { kind: "plan", title: format!("New plan for {project_name}: {summary}"), body: format!("{} tasks wait for approval.", tasks.len()), link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm), ..Default::default() },
+        crate::notify::New { kind: "plan", title: title.to_string(), body, link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm), ..Default::default() },
     )
     .await;
-    Ok(plan_id)
 }
 
 async fn pm_plan(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {

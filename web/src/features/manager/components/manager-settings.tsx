@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
-import { LOCAL_SERVERS, MANAGER_TOOLS, TOOL_INFO, type AssistantKind, type LocalServer } from '@/domain/models'
+import { LOCAL_SERVERS, MANAGER_TOOLS, PLAN_APPROVALS, TOOL_INFO, type AssistantKind, type LocalServer } from '@/domain/models'
 import { checkLocalModel, checkModel, localModels, toolModels } from '@/domain/services'
 import { MemoryPanel } from '@/features/memory/memory-panel'
 import { ModelSelect } from '@/features/shared/model-select'
@@ -36,13 +36,13 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
   const { settings: q, workers: workerList, accounts, save } = useAssistantSettings(who, open)
   const { register, control, handleSubmit, reset, setValue, formState: { errors } } = useForm<Values>({
     mode: 'onTouched',
-    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto', account: 'default' },
+    defaultValues: { display_name: '', model: '', custom_instructions: '', tool: 'auto', local: '', worker: 'auto', account: 'default', plan_approval: 'ask' },
   })
   // Until the saved settings are in the form, a change of tool is theirs arriving, not the person's.
   const loaded = useRef(false)
   useEffect(() => {
     if (q.data && open) {
-      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local, worker: q.data.worker, account: q.data.account })
+      reset({ display_name: q.data.display_name, model: q.data.model, custom_instructions: q.data.custom_instructions, tool: q.data.tool, local: q.data.local, worker: q.data.worker, account: q.data.account, plan_approval: q.data.plan_approval ?? 'ask' })
       loaded.current = true
     }
     if (!open) loaded.current = false
@@ -110,6 +110,13 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
               <Field label={t('name')} className="sm:col-span-2">
                 <Input placeholder={name.charAt(0).toUpperCase() + name.slice(1)} {...register('display_name')} />
               </Field>
+              {who === 'manager' && (
+                <Field label={t('planApproval')} hint={v.plan_approval && v.plan_approval !== 'ask' ? `${t(`planApprovalHint.${v.plan_approval}`)} ${t('planApprovalManagers')}` : t('planApprovalHint.ask')} className="sm:col-span-2">
+                  <Select {...register('plan_approval')}>
+                    {PLAN_APPROVALS.map((a) => (<option key={a} value={a}>{t(`planApprovalOption.${a}`)}</option>))}
+                  </Select>
+                </Field>
+              )}
               {who === 'manager' && (
                 <Field label={t('account')} hint={t('accountHint')} className="sm:col-span-2">
                   <Select {...register('account')}>

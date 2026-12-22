@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Check, Copy, ImageIcon, Send } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import { cn } from '@/lib/utils'
+import { mdBlocks, mdInline, type MdBlock, type MdInline, type MdItem } from './markdown-blocks'
 
 /**
  * Safe markdown for agent replies, built as React nodes (never HTML strings): headings, lists,
@@ -9,99 +10,10 @@ import { cn } from '@/lib/utils'
  * images (data: inline; web images only after a click, so nothing loads from other sites unasked).
  */
 export function Markdown({ text, onAnswer }: { text: string; onAnswer?: (reply: string) => void }) {
-  return <>{blocks(text).map((b, i) => <Block key={i} b={b} onAnswer={onAnswer} />)}</>
+  return <>{mdBlocks(text).map((b, i) => <Block key={i} b={b} onAnswer={onAnswer} />)}</>
 }
 
-type B =
-  | { k: 'code'; lang: string; body: string }
-  | { k: 'h'; level: number; text: string }
-  | { k: 'list'; ordered: boolean; items: { text: string; task: null | boolean }[] }
-  | { k: 'quote'; text: string }
-  | { k: 'table'; head: string[]; rows: string[][] }
-  | { k: 'hr' }
-  | { k: 'p'; text: string }
-
-const LIST = /^\s*([-*+]|\d+[.)])\s+(.*)$/
-const TASK = /^\[( |x|X)\]\s+(.*)$/
-const ROW = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())
-
-function blocks(text: string): B[] {
-  const out: B[] = []
-  const lines = text.replace(/\r\n/g, '\n').split('\n')
-  let i = 0
-  let para: string[] = []
-  const flush = () => {
-    if (para.join('').trim()) out.push({ k: 'p', text: para.join('\n') })
-    para = []
-  }
-  while (i < lines.length) {
-    const l = lines[i]!
-    const fence = l.match(/^\s*```\s*([\w+.-]*)\s*$/)
-    if (fence) {
-      flush()
-      const body: string[] = []
-      i++
-      while (i < lines.length && !/^\s*```\s*$/.test(lines[i]!)) body.push(lines[i++]!)
-      out.push({ k: 'code', lang: fence[1] ?? '', body: body.join('\n') })
-      i++
-      continue
-    }
-    const h = l.match(/^(#{1,4})\s+(.*)$/)
-    if (h) {
-      flush()
-      out.push({ k: 'h', level: h[1]!.length, text: h[2]! })
-      i++
-      continue
-    }
-    if (/^\s*(---|\*\*\*|___)\s*$/.test(l)) {
-      flush()
-      out.push({ k: 'hr' })
-      i++
-      continue
-    }
-    if (l.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(lines[i + 1]!)) {
-      flush()
-      const head = ROW(l)
-      i += 2
-      const rows: string[][] = []
-      while (i < lines.length && lines[i]!.includes('|') && lines[i]!.trim()) rows.push(ROW(lines[i++]!))
-      out.push({ k: 'table', head, rows })
-      continue
-    }
-    if (/^\s*>/.test(l)) {
-      flush()
-      const q: string[] = []
-      while (i < lines.length && /^\s*>/.test(lines[i]!)) q.push(lines[i++]!.replace(/^\s*>\s?/, ''))
-      out.push({ k: 'quote', text: q.join('\n') })
-      continue
-    }
-    const li = l.match(LIST)
-    if (li) {
-      flush()
-      const ordered = /\d/.test(li[1]!)
-      const items: { text: string; task: null | boolean }[] = []
-      while (i < lines.length) {
-        const m = lines[i]!.match(LIST)
-        if (m) {
-          const t = m[2]!.match(TASK)
-          items.push(t ? { text: t[2]!, task: t[1] !== ' ' } : { text: m[2]!, task: null })
-          i++
-        } else if (lines[i]!.trim() && /^\s{2,}/.test(lines[i]!) && items.length) {
-          items[items.length - 1]!.text += ' ' + lines[i++]!.trim()
-        } else break
-      }
-      out.push({ k: 'list', ordered, items })
-      continue
-    }
-    if (!l.trim()) flush()
-    else para.push(l)
-    i++
-  }
-  flush()
-  return out
-}
-
-function Block({ b, onAnswer }: { b: B; onAnswer?: (reply: string) => void }) {
+function Block({ b, onAnswer }: { b: MdBlock; onAnswer?: (reply: string) => void }) {
   switch (b.k) {
     case 'code':
       return <CodeBlock lang={b.lang} body={b.body} />
@@ -110,7 +22,7 @@ function Block({ b, onAnswer }: { b: B; onAnswer?: (reply: string) => void }) {
     case 'hr':
       return <hr className="my-2 border-line" />
     case 'quote':
-      return <blockquote className="my-1.5 border-l-2 border-accent/50 pl-3 text-muted">{inline(b.text)}</blockquote>
+      return <blockquote className="my-1.5 border-l-2 border-accent/50 pl-3 whitespace-pre-wrap text-muted">{inline(b.text)}</blockquote>
     case 'table':
       return (
         <div className="my-1.5 overflow-x-auto rounded-lg border border-line">
@@ -128,7 +40,7 @@ function Block({ b, onAnswer }: { b: B; onAnswer?: (reply: string) => void }) {
       )
     case 'list':
       return b.items.some((x) => x.task !== null) ? <Checklist items={b.items} onAnswer={onAnswer} /> : (
-        <ListTag ordered={b.ordered}>{b.items.map((x, i) => <li key={i} className="my-0.5">{inline(x.text)}</li>)}</ListTag>
+        <ListTag ordered={b.ordered}>{b.items.map((x, i) => <li key={i} className="my-0.5" style={indent(x)}>{inline(x.text)}</li>)}</ListTag>
       )
     default:
       return <p className="my-1 whitespace-pre-wrap first:mt-0 last:mb-0">{inline(b.text)}</p>
@@ -140,7 +52,7 @@ function ListTag({ ordered, children }: { ordered: boolean; children: ReactNode 
 }
 
 /** A checklist the person can tick and send back as their answer. */
-function Checklist({ items, onAnswer }: { items: { text: string; task: null | boolean }[]; onAnswer?: (reply: string) => void }) {
+function Checklist({ items, onAnswer }: { items: MdItem[]; onAnswer?: (reply: string) => void }) {
   const t = useTranslations('Markdown')
   const [checked, setChecked] = useState(() => items.map((x) => !!x.task))
   const [sent, setSent] = useState(false)
@@ -149,7 +61,7 @@ function Checklist({ items, onAnswer }: { items: { text: string; task: null | bo
     <div className="my-1.5">
       <ul className="flex flex-col gap-1">
         {items.map((x, i) => (
-          <li key={i}>
+          <li key={i} style={indent(x)}>
             <label className={cn('flex items-start gap-2', onAnswer && !sent ? 'cursor-pointer' : '')}>
               <input
                 type="checkbox"
@@ -227,25 +139,30 @@ function Img({ src, alt }: { src: string; alt: string }) {
   return <img src={src} alt={alt} loading="lazy" referrerPolicy="no-referrer" className="my-1.5 max-h-80 max-w-full rounded-lg border border-line" />
 }
 
-function inline(s: string): ReactNode[] {
-  // images, links, code, bold, italic: tokenised left to right
-  const re = /(!\[[^\]]*\]\([^)\s]+\)|\[[^\]]+\]\([^)\s]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*[^*\n]+\*(?![\w*])|(?<![\w_])_[^_\n]+_(?![\w_]))/g
-  return s.split(re).map((tok, i) => {
-    if (!tok) return null
-    let m = tok.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/)
-    if (m) return <Img key={i} alt={m[1]!} src={m[2]!} />
-    m = tok.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)
-    if (m) {
-      const href = m[2]!
-      return /^https?:\/\//.test(href) ? (
-        <a key={i} href={href} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{m[1]}</a>
-      ) : (
-        <span key={i} className="text-accent">{m[1]}</span>
-      )
+/** An item of a list inside a list sits further in. */
+const indent = (x: MdItem) => (x.depth ? { marginLeft: `${x.depth * 1.25}rem` } : undefined)
+
+const inline = (s: string): ReactNode[] => nodes(mdInline(s))
+
+function nodes(toks: MdInline[]): ReactNode[] {
+  return toks.map((tok, i) => {
+    switch (tok.k) {
+      case 'image':
+        return <Img key={i} alt={tok.text} src={tok.href} />
+      case 'link':
+        return /^https?:\/\//.test(tok.href) ? (
+          <a key={i} href={tok.href} target="_blank" rel="noopener noreferrer" className="text-accent underline underline-offset-2">{tok.text}</a>
+        ) : (
+          <span key={i} className="text-accent">{tok.text}</span>
+        )
+      case 'code':
+        return <code key={i} className="rounded bg-surface-2 px-1 font-mono text-[12px]">{tok.text}</code>
+      case 'strong':
+        return <strong key={i}>{nodes(tok.children)}</strong>
+      case 'em':
+        return <em key={i}>{nodes(tok.children)}</em>
+      default:
+        return <Fragment key={i}>{tok.text}</Fragment>
     }
-    if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) return <code key={i} className="rounded bg-surface-2 px-1 font-mono text-[12px]">{tok.slice(1, -1)}</code>
-    if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) return <strong key={i}>{tok.slice(2, -2)}</strong>
-    if ((tok.startsWith('*') && tok.endsWith('*')) || (tok.startsWith('_') && tok.endsWith('_'))) return <em key={i}>{tok.slice(1, -1)}</em>
-    return <Fragment key={i}>{tok}</Fragment>
   })
 }

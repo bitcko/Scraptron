@@ -643,7 +643,7 @@ async fn tell_inviter(s: &AppState, i: &InviteRow, user: Uuid) {
             "/workers".to_string(),
             None,
         ),
-        "project" => (format!("{name} joined {target}"), "Change their role on the project's People card.".into(), format!("/projects/{}", i.target_id.unwrap_or_default()), i.target_id),
+        "project" => (format!("{name} joined {target}"), "Change their role on the project's People card.".into(), format!("/projects/{}?tab=people", i.target_id.unwrap_or_default()), i.target_id),
         "workspace" => (format!("{name} joined your workspace"), "They have their role on all your projects.".into(), "/account".into(), None),
         _ => return,
     };

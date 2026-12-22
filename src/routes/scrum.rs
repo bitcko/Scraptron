@@ -468,7 +468,7 @@ async fn pm_sprint(State(s): State<AppState>, Extension(pm): Extension<PmSession
             kind: "plan",
             title: format!("Sprint proposed: {name}"),
             body: format!("{} items for {days} days wait for your approval.", ids.len()),
-            link: format!("/projects/{project}"),
+            link: format!("/projects/{project}?tab=plan"),
             project_id: Some(project),
             session_id: Some(pm.0),
             ..Default::default()
@@ -715,7 +715,7 @@ pub async fn standup(s: &AppState, project: Uuid, user: Uuid) {
     crate::notify::notify(
         s,
         user,
-        crate::notify::New { kind: "standup", title: format!("Stand-up: {name}"), body, link: format!("/projects/{project}"), project_id: Some(project), ..Default::default() },
+        crate::notify::New { kind: "standup", title: format!("Stand-up: {name}"), body, link: format!("/projects/{project}?tab=plan"), project_id: Some(project), ..Default::default() },
     )
     .await;
 }

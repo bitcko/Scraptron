@@ -14,7 +14,7 @@ Everyone sees only their own projects and the ones they were invited to, with th
 
 ## Invite someone to a project
 
-On the project's page, the **People** card says who works on this project. **Invite**, give their email and a role.
+On the project's page, the **People** tab says who works on this project. **Invite**, give their email and a role.
 
 - An invite is a link. It works for 7 days, once, and only for the email it was made for.
 - The person who opens it makes their account there, or signs in if they already have one.

@@ -1,9 +1,9 @@
-import { ArrowLeft, CircleDot, Orbit, GitBranch, GitPullRequest, KeyRound, Pencil, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowLeft, CircleDot, Orbit, Flag, GitBranch, GitPullRequest, History, KeyRound, NotebookText, Pencil, Plus, Settings2, SquareKanban, Trash2, Users } from 'lucide-react'
 import { ImportIssuesDialog } from './import-issues'
 import { NewIssueDialog } from './new-issue'
 import { WorkspaceLine } from './workspace-line'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
@@ -12,9 +12,9 @@ import { KanbanBoard } from '@/features/tasks/components/kanban-board'
 import { TaskFormDialog } from '@/features/tasks/components/task-form'
 import { useTaskActions } from '@/features/tasks/use-tasks-view-model'
 import type { Task } from '@/domain/models'
-import { displayName } from '@/domain/services'
+import { displayName, isOpenTask } from '@/domain/services'
 import { Button } from '@/ui/atoms'
-import { Card, CardHeader, CheckList, Empty, LoadMore } from '@/ui/molecules'
+import { Card, CardHeader, CheckList, Empty, LoadMore, Tabs } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useProjectViewModel } from '../use-projects-view-model'
@@ -32,6 +32,9 @@ import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 import { Badge } from '@/ui/atoms'
 import { PageGuide } from '@/features/shared/page-guide'
 
+const TABS = ['board', 'plan', 'people', 'knowledge', 'activity'] as const
+type Tab = (typeof TABS)[number]
+
 export function ProjectScreen() {
   const { id = '' } = useParams()
   const t = useTranslations()
@@ -48,6 +51,15 @@ export function ProjectScreen() {
   const [writingIssue, setWritingIssue] = useState(false)
   const repoCheck = useRepoCheck()
   const [linking, setLinking] = useState(false)
+  // The open section is in the address, so a link or the back button returns to it.
+  const [params, setParams] = useSearchParams()
+  const tab: Tab = TABS.find((x) => x === params.get('tab')) ?? 'board'
+  const setTab = (next: Tab) => setParams((was) => {
+    const to = new URLSearchParams(was)
+    if (next === 'board') to.delete('tab')
+    else to.set('tab', next)
+    return to
+  }, { replace: true })
   const repoKey = vm.project ? `${vm.project.repo_url}|${vm.project.default_branch}|${vm.project.preferred_worker_id ?? ''}` : ''
   // Check the repository from its worker when the page opens (and after the settings change).
   useEffect(() => {
@@ -103,66 +115,90 @@ export function ProjectScreen() {
             </div>
           </div>
 
-          <div className="mb-6 grid gap-4 md:grid-cols-2">
-            <Card>
-              <CardHeader title={t('Projects.teamsTitle')} sub={t('Projects.teamsSub')} action={canManage && <Button size="sm" variant="ghost" onClick={() => setManaging('teams')}><Settings2 size={14} /> {t('Projects.manage')}</Button>} />
-              <div className="flex flex-wrap gap-2 p-4">
-                {vm.projectTeams.length === 0 && <p className="text-[13px] text-muted">{t('Projects.noTeams')}</p>}
-                {vm.projectTeams.map((tm) => (
-                  <span key={tm.id} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-[13px]">
-                    <span className="h-2.5 w-2.5 rounded-full" style={{ background: tm.color }} /> {tm.name}
-                  </span>
-                ))}
-              </div>
-            </Card>
-            <Card>
-              <CardHeader title={t('Projects.agentsTitle')} sub={t('Projects.agentsSub')} action={canManage && <Button size="sm" variant="ghost" onClick={() => setManaging('agents')}><Settings2 size={14} /> {t('Projects.manage')}</Button>} />
-              <div className="flex flex-wrap gap-2 p-4">
-                {vm.projectAgents.length === 0 && <p className="text-[13px] text-muted">{t('Projects.noAgents')}</p>}
-                {vm.projectAgents.map((a) => (
-                  <Link key={a.id} to={routes.agent(a.id)} className="inline-flex items-center gap-2 rounded-full border border-line py-0.5 pr-3 pl-0.5 text-[13px] hover:border-accent/50">
-                    <AgentAvatar agent={a} size={22} /> {displayName(a)}
-                  </Link>
-                ))}
-              </div>
-            </Card>
-          </div>
-
-          <div className="mb-6">
-            <MembersCard project={p} />
-          </div>
-
-          <div className="mb-6">
-            <ProjectMemoryCard project={p} agents={vm.projectAgents} canEdit={canEdit} />
-            <ProductOwnerCard project={p} canEdit={canEdit} />
-            <ScrumCard project={p} agents={vm.agents} canEdit={canEdit} canManage={canManage} />
-            <FilesCard project={p} />
-          </div>
-
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <h2 className="flex-1 text-[16px] font-semibold">{t('Projects.tasksTitle')}</h2>
-            {canEdit ? (
-              <span className="flex flex-wrap gap-2">
-                {p.workspace_kind === 'git' && p.repo_url && (
-                  <>
-                    <Button size="sm" onClick={() => setImporting(true)}><GitPullRequest size={15} /> {t('Import.button')}</Button>
-                    <Button size="sm" onClick={() => setWritingIssue(true)}><CircleDot size={15} /> {t('NewIssue.button')}</Button>
-                  </>
-                )}
-                <Button size="sm" onClick={() => setTask('new')}><Plus size={15} /> {t('Tasks.new')}</Button>
-                <Button size="sm" variant="primary" onClick={() => setAssigning(true)}>{t('Assign.button')}</Button>
-              </span>
-            ) : (
-              <span className="text-[12px] text-muted">{t('Members.viewerNote')}</span>
+          <Tabs
+            label={t('Projects.tabs.label')}
+            value={tab}
+            onChange={setTab}
+            items={[
+              { id: 'board', label: t('Projects.tabs.board'), icon: <SquareKanban size={14} aria-hidden />, count: vm.tasks.filter(isOpenTask).length },
+              { id: 'plan', label: t('Projects.tabs.plan'), icon: <Flag size={14} aria-hidden /> },
+              { id: 'people', label: t('Projects.tabs.people'), icon: <Users size={14} aria-hidden /> },
+              { id: 'knowledge', label: t('Projects.tabs.knowledge'), icon: <NotebookText size={14} aria-hidden /> },
+              { id: 'activity', label: t('Projects.tabs.activity'), icon: <History size={14} aria-hidden /> },
+            ]}
+          >
+            {tab === 'board' && (
+              <>
+                  <div className="mb-3 flex flex-wrap items-center gap-2">
+                    <h2 className="flex-1 text-[16px] font-semibold">{t('Projects.tasksTitle')}</h2>
+                    {canEdit ? (
+                      <span className="flex flex-wrap gap-2">
+                        {p.workspace_kind === 'git' && p.repo_url && (
+                          <>
+                            <Button size="sm" onClick={() => setImporting(true)}><GitPullRequest size={15} /> {t('Import.button')}</Button>
+                            <Button size="sm" onClick={() => setWritingIssue(true)}><CircleDot size={15} /> {t('NewIssue.button')}</Button>
+                          </>
+                        )}
+                        <Button size="sm" onClick={() => setTask('new')}><Plus size={15} /> {t('Tasks.new')}</Button>
+                        <Button size="sm" variant="primary" onClick={() => setAssigning(true)}>{t('Assign.button')}</Button>
+                      </span>
+                    ) : (
+                      <span className="text-[12px] text-muted">{t('Members.viewerNote')}</span>
+                    )}
+                  </div>
+                  <KanbanBoard tasks={vm.tasks} agents={vm.agents} projects={[p]} projectId={p.id} actions={tasks} onOpen={setTask} />
+              </>
             )}
-          </div>
-          <KanbanBoard tasks={vm.tasks} agents={vm.agents} projects={[p]} projectId={p.id} actions={tasks} onOpen={setTask} />
+            {tab === 'plan' && (
+              <>
+                <ProductOwnerCard project={p} canEdit={canEdit} />
+                <ScrumCard project={p} agents={vm.agents} canEdit={canEdit} canManage={canManage} />
+              </>
+            )}
+            {tab === 'people' && (
+              <>
+              <div className="mb-6 grid gap-4 md:grid-cols-2">
+                <Card>
+                  <CardHeader title={t('Projects.teamsTitle')} sub={t('Projects.teamsSub')} action={canManage && <Button size="sm" variant="ghost" onClick={() => setManaging('teams')}><Settings2 size={14} /> {t('Projects.manage')}</Button>} />
+                  <div className="flex flex-wrap gap-2 p-4">
+                    {vm.projectTeams.length === 0 && <p className="text-[13px] text-muted">{t('Projects.noTeams')}</p>}
+                    {vm.projectTeams.map((tm) => (
+                      <span key={tm.id} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1 text-[13px]">
+                        <span className="h-2.5 w-2.5 rounded-full" style={{ background: tm.color }} /> {tm.name}
+                      </span>
+                    ))}
+                  </div>
+                </Card>
+                <Card>
+                  <CardHeader title={t('Projects.agentsTitle')} sub={t('Projects.agentsSub')} action={canManage && <Button size="sm" variant="ghost" onClick={() => setManaging('agents')}><Settings2 size={14} /> {t('Projects.manage')}</Button>} />
+                  <div className="flex flex-wrap gap-2 p-4">
+                    {vm.projectAgents.length === 0 && <p className="text-[13px] text-muted">{t('Projects.noAgents')}</p>}
+                    {vm.projectAgents.map((a) => (
+                      <Link key={a.id} to={routes.agent(a.id)} className="inline-flex items-center gap-2 rounded-full border border-line py-0.5 pr-3 pl-0.5 text-[13px] hover:border-accent/50">
+                        <AgentAvatar agent={a} size={22} /> {displayName(a)}
+                      </Link>
+                    ))}
+                  </div>
+                </Card>
+              </div>
 
-          <Card className="mt-6">
-            <CardHeader title={t('Projects.activityTitle')} />
-            <ActivityList items={vm.activity.items} showProject={false} empty={t('Common.noActivity')} />
-            <LoadMore className="border-t border-line" shown={vm.activity.items.length} more={vm.activity.more} loading={vm.activity.loadingMore} onMore={vm.activity.showMore} />
-          </Card>
+                <MembersCard project={p} />
+              </>
+            )}
+            {tab === 'knowledge' && (
+              <>
+                <ProjectMemoryCard project={p} agents={vm.projectAgents} canEdit={canEdit} />
+                <FilesCard project={p} />
+              </>
+            )}
+            {tab === 'activity' && (
+              <Card>
+                <CardHeader title={t('Projects.activityTitle')} />
+                <ActivityList items={vm.activity.items} showProject={false} empty={t('Common.noActivity')} />
+                <LoadMore className="border-t border-line" shown={vm.activity.items.length} more={vm.activity.more} loading={vm.activity.loadingMore} onMore={vm.activity.showMore} />
+              </Card>
+            )}
+          </Tabs>
 
           <ProjectFormDialog open={editing} onOpenChange={setEditing} project={p} onSubmit={vm.update.execute} busy={vm.update.isRunning} />
           {accounts && <ProjectAccountsDialog open onOpenChange={setAccounts} project={p} />}

@@ -4,14 +4,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { CalendarClock, GitPullRequest, GripVertical, Lock } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import type { Agent, Task } from '@/domain/models'
-import { issueUrl, quoted } from '@/domain/services'
+import { dueText, issueUrl, quoted } from '@/domain/services'
 import { AgentAvatar, PriorityDot } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/ui/atoms'
 import { ReviewLine } from './review-panel'
 import { WorkWarning } from './task-board'
-
-const due = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 
 /** What a card shows: title, place, progress, labels, due date, who works on it and how it is going. */
 export function CardBody({ task, agent, onOpen }: { task: Task; agent?: Agent; onOpen: () => void }) {
@@ -51,7 +49,7 @@ export function CardBody({ task, agent, onOpen }: { task: Task; agent?: Agent; o
         {(task.waiting_for.length > 0 || task.due_at || (chat && task.status === 'running')) && (
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">
             {task.waiting_for.length > 0 && <span className="flex items-center gap-1 font-medium text-warn"><Lock size={11} aria-hidden /> {t('Tasks.waitsFor', { tasks: quoted(task.waiting_for) })}</span>}
-            {task.due_at && <span className={cn('flex items-center gap-1', overdue ? 'font-medium text-danger' : 'text-muted')}><CalendarClock size={11} aria-hidden /> {overdue ? t('Board.overdue', { date: due(task.due_at) }) : t('Board.due', { date: due(task.due_at) })}</span>}
+            {task.due_at && <span className={cn('flex items-center gap-1', overdue ? 'font-medium text-danger' : 'text-muted')}><CalendarClock size={11} aria-hidden /> {overdue ? t('Board.overdue', { date: dueText(task.due_at) }) : t('Board.due', { date: dueText(task.due_at) })}</span>}
             {chat && task.status === 'running' && <span className="text-muted">{t(`Chat.status.${chat.status}`)}</span>}
           </p>
         )}

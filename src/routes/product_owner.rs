@@ -346,7 +346,7 @@ async fn pm_stories(State(s): State<AppState>, Extension(pm): Extension<PmSessio
             kind: "plan",
             title: format!("New stories for {project_name}: {summary}"),
             body: format!("{} stories and {subtasks} subtasks wait for approval.", p.stories.len()),
-            link: format!("/projects/{project}"),
+            link: format!("/projects/{project}?tab=plan"),
             project_id: Some(project),
             session_id: Some(pm.0),
             ..Default::default()

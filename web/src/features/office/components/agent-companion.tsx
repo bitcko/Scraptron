@@ -10,7 +10,7 @@ import { Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { agentShape } from '../scene/robot-shape'
 import type { CompanionScene } from '../scene/companion'
-import { useCompanion } from '../use-companion'
+import { useCompanion, type BusyAgent } from '../use-companion'
 
 /** A text field or editor has the focus: the floating agent steps aside so it never covers what you type. */
 const typing = (el: EventTarget | null) =>
@@ -20,7 +20,8 @@ const typing = (el: EventTarget | null) =>
  * The floating agent: a small 3D robot in the bottom-right corner of every page (the office has its own). It
  * shows the agent working now (or the one you pinned, or the CEO Manager), moves as that agent does (types while
  * working, looks around while a chat waits, dozes when idle), looks at your pointer and waves, and opens a card
- * with what it does and a link to its chat. It can be minimised to a small button.
+ * with what it does and a link to its chat. Everyone else at work stands in a row beside it, each a link to its chat.
+ * It can be minimised to a small button, which then says how many work.
  */
 export function AgentCompanion() {
   const t = useTranslations('Companion')
@@ -99,18 +100,22 @@ export function AgentCompanion() {
   const name = displayName(agent)
   const st = vm.status
 
+  /** Everyone at work, this one too. */
+  const count = vm.working.length + (st.state === 'working' ? 1 : 0)
+
   if (vm.hidden)
     return (
       <div className="pointer-events-none fixed right-3 bottom-3 z-30 sm:right-5 sm:bottom-5">
         <button
           type="button"
           onClick={() => vm.setHidden(false)}
-          aria-label={t('show', { name })}
-          title={t('show', { name })}
+          aria-label={count > 1 ? `${t('show', { name })}. ${t('working', { count })}` : t('show', { name })}
+          title={count > 1 ? t('working', { count }) : t('show', { name })}
           className={cn('pointer-events-auto relative grid h-10 w-10 cursor-pointer place-items-center rounded-full border border-line bg-surface shadow-lg transition hover:scale-105', tucked && 'pointer-events-none opacity-0')}
         >
           <AgentAvatar agent={agent} size={30} />
           <AgentStateDot decorative state={st.state} className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5" />
+          {count > 1 && <span aria-hidden className="absolute -top-1.5 -right-1.5 grid h-5 min-w-5 place-items-center rounded-full border border-line bg-surface-3 px-1 text-[11px] font-semibold text-ok tabular-nums">{count}</span>}
         </button>
       </div>
     )
@@ -192,54 +197,86 @@ export function AgentCompanion() {
         </div>
       )}
 
-      <div className="group pointer-events-auto relative">
-        <button
-          type="button"
-          aria-label={t('open', { name, state: t(`state.${st.state}`) })}
-          aria-expanded={open}
-          aria-controls={open ? card : undefined}
-          title={st.state === 'working' && st.title ? `${name} · ${st.title}` : name}
-          onClick={() => {
-            scene.current?.poke()
-            setOpen(!open)
-          }}
-          onPointerMove={(e) => {
-            const r = e.currentTarget.getBoundingClientRect()
-            scene.current?.setPointer({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -(((e.clientY - r.top) / r.height) * 2 - 1) })
-          }}
-          onPointerLeave={() => scene.current?.setPointer(null)}
-          onFocus={() => scene.current?.setPointer({ x: 0, y: 0 })}
-          onBlur={() => scene.current?.setPointer(null)}
-          className={cn(
-            'relative block h-20 w-20 cursor-pointer rounded-full transition-transform focus-visible:ring-3 focus-visible:ring-accent/40 focus-visible:outline-none active:scale-95 sm:h-24 sm:w-24',
-            // A soft halo in the state's colour behind the robot.
-            st.state === 'working' ? 'bg-ok/10' : st.state === 'active' ? 'bg-accent/10' : 'bg-fg/[0.04]',
-          )}
-        >
-          <div ref={host} aria-hidden className="absolute inset-0" />
-          {three !== 'on' && (
-            <span className="absolute inset-0 grid place-items-center">
-              {three === 'loading' ? <Bot size={22} className="animate-pulse text-muted" /> : <AgentAvatar agent={agent} size={48} />}
-            </span>
-          )}
-        </button>
-        <span className="pointer-events-none absolute -bottom-1 left-1/2 flex max-w-36 -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shadow-sm">
-          <AgentStateDot decorative state={st.state} className="h-2 w-2 ring-0" />
-          <span className="truncate">{name}</span>
-        </span>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false)
-            vm.setHidden(true)
-          }}
-          aria-label={t('hide')}
-          title={t('hide')}
-          className="absolute -top-1 -left-1 grid h-6 w-6 cursor-pointer place-items-center rounded-full border border-line bg-surface text-muted opacity-0 shadow-sm transition group-hover:opacity-100 group-focus-within:opacity-100 hover:text-fg focus-visible:opacity-100 max-sm:opacity-100"
-        >
-          <X size={12} />
-        </button>
+      <div className="flex max-w-[calc(100vw-1.5rem)] items-end gap-3">
+        {vm.working.length > 0 && <WorkingRow agents={vm.working} count={count} />}
+        <div className="group pointer-events-auto relative shrink-0">
+          <button
+            type="button"
+            aria-label={t('open', { name, state: t(`state.${st.state}`) })}
+            aria-expanded={open}
+            aria-controls={open ? card : undefined}
+            title={st.state === 'working' && st.title ? `${name} · ${st.title}` : name}
+            onClick={() => {
+              scene.current?.poke()
+              setOpen(!open)
+            }}
+            onPointerMove={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              scene.current?.setPointer({ x: ((e.clientX - r.left) / r.width) * 2 - 1, y: -(((e.clientY - r.top) / r.height) * 2 - 1) })
+            }}
+            onPointerLeave={() => scene.current?.setPointer(null)}
+            onFocus={() => scene.current?.setPointer({ x: 0, y: 0 })}
+            onBlur={() => scene.current?.setPointer(null)}
+            className={cn(
+              'relative block h-20 w-20 cursor-pointer rounded-full transition-transform focus-visible:ring-3 focus-visible:ring-accent/40 focus-visible:outline-none active:scale-95 sm:h-24 sm:w-24',
+              // A soft halo in the state's colour behind the robot.
+              st.state === 'working' ? 'bg-ok/10' : st.state === 'active' ? 'bg-accent/10' : 'bg-fg/[0.04]',
+            )}
+          >
+            <div ref={host} aria-hidden className="absolute inset-0" />
+            {three !== 'on' && (
+              <span className="absolute inset-0 grid place-items-center">
+                {three === 'loading' ? <Bot size={22} className="animate-pulse text-muted" /> : <AgentAvatar agent={agent} size={48} />}
+              </span>
+            )}
+          </button>
+          <span className="pointer-events-none absolute -bottom-1 left-1/2 flex max-w-36 -translate-x-1/2 items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap shadow-sm">
+            <AgentStateDot decorative state={st.state} className="h-2 w-2 ring-0" />
+            <span className="truncate">{name}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              vm.setHidden(true)
+            }}
+            aria-label={t('hide')}
+            title={t('hide')}
+            className="absolute -top-1 -left-1 grid h-6 w-6 cursor-pointer place-items-center rounded-full border border-line bg-surface text-muted opacity-0 shadow-sm transition group-hover:opacity-100 group-focus-within:opacity-100 hover:text-fg focus-visible:opacity-100 max-sm:opacity-100"
+          >
+            <X size={12} />
+          </button>
+        </div>
       </div>
     </div>
+  )
+}
+
+/** Everyone else at work now, however many: the row scrolls sideways. A phone shows only the faces. */
+function WorkingRow({ agents, count }: { agents: readonly BusyAgent[]; count: number }) {
+  const t = useTranslations('Companion')
+  return (
+    <section aria-label={t('dock')} className="pointer-events-auto mb-1 flex min-w-0 items-center gap-2 rounded-full border border-line bg-surface-3 py-1 pr-1.5 pl-3 shadow-lg">
+      <p className="flex shrink-0 items-center gap-1.5 text-[12px] font-medium whitespace-nowrap text-muted max-sm:hidden">
+        <span aria-hidden className="scraptron-live h-1.5 w-1.5 rounded-full bg-ok" /> {t('working', { count })}
+      </p>
+      <ul className="flex min-w-0 gap-1 overflow-x-auto sm:max-w-[min(34rem,calc(100vw-20rem))]">
+        {agents.map((b) => {
+          const name = displayName(b.agent)
+          const title = b.status.title || t('aChat')
+          return (
+            <li key={b.agent.id} className="shrink-0">
+              <Link to={b.link} title={`${name} · ${title}`} aria-label={t('dockOpen', { name, title })} className="flex items-center gap-1.5 rounded-full p-1 text-[12.5px] font-medium hover:bg-fg/[0.06] focus-visible:outline-offset-[-2px] sm:pr-2.5">
+                <span className="relative shrink-0">
+                  <AgentAvatar agent={b.agent} size={26} />
+                  <AgentStateDot decorative state="working" className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5" />
+                </span>
+                <span className="max-w-28 truncate max-sm:hidden">{name}</span>
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

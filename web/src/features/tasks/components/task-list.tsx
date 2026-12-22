@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import { TASK_STATUSES, type Task } from '@/domain/models'
+import { dueText } from '@/domain/services'
 import { TaskStatusBadge } from '@/features/shared/status'
 import { usePaged } from '@/features/shared/use-paged'
 import { cn } from '@/lib/utils'
@@ -37,7 +38,7 @@ export function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t
               <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
                 <TaskStatusBadge status={x.status} />
                 <span>{t(`Kinds.${x.kind}`)}</span>·<span>{t(`Status.${x.priority}`)}</span>·<span>{x.assignee_name ?? t('Common.unassigned')}</span>
-                {x.due_at && <><span>·</span><span>{new Date(x.due_at).toLocaleDateString()}</span></>}
+                {x.due_at && <><span>·</span><span>{dueText(x.due_at, true)}</span></>}
               </span>
             </button>
           </li>
@@ -68,7 +69,7 @@ export function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t
               <td className="px-2 py-1.5"><TaskStatusBadge status={x.status} /></td>
               <td className="px-2 py-1.5 text-muted">{t(`Status.${x.priority}`)}</td>
               <td className="px-2 py-1.5 text-muted">{x.assignee_name ?? t('Common.unassigned')}</td>
-              <td className="px-2 py-1.5 text-muted">{x.due_at ? new Date(x.due_at).toLocaleDateString() : ''}</td>
+              <td className="px-2 py-1.5 text-muted">{x.due_at ? dueText(x.due_at, true) : ''}</td>
             </tr>
           ))}
         </tbody>

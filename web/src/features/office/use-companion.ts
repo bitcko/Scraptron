@@ -31,6 +31,8 @@ const write = (key: string, value: string | null) => {
 export interface BusyAgent {
   agent: Agent
   status: AgentStatus
+  /** Its chat (or its page, when the chat has no project). */
+  link: string
 }
 
 /**
@@ -62,15 +64,16 @@ export function useCompanion() {
   const agent = followed ? (known(followed) ?? null) : null
   const status = agentStatusOf(live.statuses, followed ?? '')
 
+  /** Its chat: the one it works in, else the CEO page for the manager, else its page. */
+  const linkOf = (id: string, s: AgentStatus) => (s.sessionId && s.projectId ? routes.agentChat(id, s.projectId, s.sessionId) : id === bossId ? routes.ceo : routes.agent(id))
   const busy: BusyAgent[] = [...live.statuses]
     .filter(([id]) => id !== followed)
-    .map(([id, s]) => ({ agent: known(id), status: s }))
+    .map(([id, s]) => ({ agent: known(id), status: s, link: linkOf(id, s) }))
     .filter((x): x is BusyAgent => !!x.agent)
     .sort((a, b) => Number(b.status.state === 'working') - Number(a.status.state === 'working') || b.status.since.localeCompare(a.status.since))
 
   const isBoss = !!agent && agent.id === bossId
-  /** Its chat: the one it works in, else the CEO page for the manager, else its page. */
-  const chatLink = !agent ? null : status.sessionId && status.projectId ? routes.agentChat(agent.id, status.projectId, status.sessionId) : isBoss ? routes.ceo : routes.agent(agent.id)
+  const chatLink = agent ? linkOf(agent.id, status) : null
 
   return {
     ready: live.ready && !catalog.loading,
@@ -80,6 +83,8 @@ export function useCompanion() {
     chatLink,
     pageLink: !agent ? null : isBoss ? routes.ceo : routes.agent(agent.id),
     busy,
+    /** Everyone else at work now, for the row beside the robot. */
+    working: busy.filter((b) => b.status.state === 'working'),
     /** It shows the agent you picked rather than following whoever works. */
     pinned: !!pin,
     pick: (id: string | null) => {

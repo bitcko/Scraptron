@@ -118,6 +118,7 @@ describe('Sharing', () => {
       </Routes>,
       { db, route: `/projects/${p.value.id}` },
     )
+    await user.click(await screen.findByRole('tab', { name: 'People' }))
     expect(await screen.findByText('Only the owner so far.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^Invite$/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Invite someone to MyApp' })

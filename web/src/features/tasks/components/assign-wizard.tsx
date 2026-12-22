@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { Controller, useForm, useWatch } from 'react-hook-form'
 import { Check, ChevronRight, Cpu, FolderKanban, ListTodo, Plus, Search, Server, Sparkles, UserRound } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import { PRIORITIES, PROVIDERS, type Agent, type Provider, type Priority, type Project, type Task } from '@/domain/models'
@@ -7,9 +7,10 @@ import { displayName, isOwnWorker, matchesSearch, usableWorkers, workerTools } f
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
 import { useCatalog } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
-import { Badge, Button, Input, Textarea } from '@/ui/atoms'
+import { Badge, Button, Input } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { RichTextEditor } from '@/ui/rich-text/editor'
 import { useAssignWizard } from './use-assign-wizard'
 
 type Tool = Provider
@@ -214,8 +215,8 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
               <Field label={t('taskTitle')} error={errors.title?.message}>
                 <Input autoFocus aria-invalid={!!errors.title} placeholder={t('titlePlaceholder')} {...register('title', { shouldUnregister: true, validate: (v) => !!v.trim() || t('titleError') })} />
               </Field>
-              <Field label={t('details')} hint={t('detailsHint')}>
-                <Textarea {...register('description')} />
+              <Field group label={t('details')} hint={t('detailsHint')}>
+                <Controller control={control} name="description" render={({ field }) => <RichTextEditor label={t('details')} value={field.value} onChange={field.onChange} />} />
               </Field>
               <Field label={tc('Tasks.priority')} className="w-40">
                 <Select {...register('priority')}>

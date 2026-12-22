@@ -30,12 +30,19 @@ describe('The backlog', () => {
     await user.type(within(dialog).getByLabelText('Done when'), 'An email gets a link{Enter}{Enter}A used email is refused')
     await user.type(within(dialog).getByLabelText('Points'), '5')
     await user.type(within(dialog).getByLabelText('Labels'), 'Auth, UI')
-    await user.type(within(dialog).getByLabelText('Due'), '2026-12-24')
+    await user.click(within(dialog).getByRole('button', { name: 'Due: Not set' }))
+    const month = await screen.findByRole('dialog', { name: 'Due' })
+    const day = new Date()
+    day.setDate(day.getDate() + 1)
+    await user.keyboard('{ArrowRight}')
+    await user.click(within(month).getByRole('button', { name: day.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) }))
+    await user.click(within(month).getByRole('button', { name: 'Done' }))
+    const due = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     const story = db.tasks.find((t) => t.title === 'As a visitor I can sign up')!
     expect([story.kind, story.status, story.points]).toEqual(['story', 'backlog', 5])
-    expect([story.labels, story.due_at]).toEqual([['auth', 'ui'], '2026-12-24T12:00:00Z'])
+    expect([story.labels, story.due_at]).toEqual([['auth', 'ui'], `${due}T12:00:00Z`])
     expect(story.acceptance).toEqual(['An email gets a link', 'A used email is refused'])
 
     // A subtask needs its story.

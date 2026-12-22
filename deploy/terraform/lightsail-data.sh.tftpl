@@ -1,3 +1,10 @@
+#!/bin/sh
+# Lightsail runs user data with sh, after its own start script (in one file), so the setup is written out and
+# run with bash. Its own step that trusts the browser console's SSH key restarts "sshd", which Ubuntu 24.04 calls
+# "ssh": restart it here so that console works.
+systemctl restart ssh || true
+umask 077
+cat > /root/scraptron-setup.sh <<'SCRAPTRON_SETUP'
 #!/bin/bash
 # First start of Scraptron on a Lightsail instance (Ubuntu 24.04; runs once, as root). It installs Docker, joins
 # Session Manager and prepares /opt/scraptron. Nothing is built here (1 GiB can't compile the server): the first
@@ -112,3 +119,7 @@ fi
 mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/postgres /srv/scraptron/caddy
 chown -R 10001 /srv/scraptron/scraptron
 echo "== ready: run scripts/deploy.sh app on the Mac to start Scraptron at https://${domain}"
+SCRAPTRON_SETUP
+bash /root/scraptron-setup.sh
+# It holds the one-use activation code: used now, and not needed again.
+rm -f /root/scraptron-setup.sh

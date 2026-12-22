@@ -152,3 +152,20 @@ variable "mail_forward_to" {
   type        = string
   default     = ""
 }
+
+variable "lightsail_bundle" {
+  description = "Run the app on a Lightsail instance of this bundle (lightsail.tf): micro_3_0 (1 GiB, ~$7 a month) fits Scraptron when images are built elsewhere, as scripts/deploy.sh does. Empty: no Lightsail machine. Read only when the machine is made; a bigger one is made from a snapshot by hand."
+  type        = string
+  default     = ""
+}
+
+variable "app_host" {
+  description = "Which machine serves the app: ec2 or lightsail. The outputs (instance_id, public_ip, url, dns_records) and scripts/deploy.sh follow it."
+  type        = string
+  default     = "ec2"
+
+  validation {
+    condition     = contains(["ec2", "lightsail"], var.app_host)
+    error_message = "app_host is ec2 or lightsail."
+  }
+}

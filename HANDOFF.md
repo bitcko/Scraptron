@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-22): the app can run on Lightsail (micro_3_0)
+
+- **Terraform** (`deploy/terraform/lightsail.tf`, `lightsail-data.sh.tftpl`): with `lightsail_bundle = "micro_3_0"` a Lightsail instance (Ubuntu 24.04, static IP, 80/443 open, 22 only for the browser console, daily snapshots) runs the same compose file. No instance role on Lightsail, so it joins **Session Manager as a hybrid node** (`aws_ssm_activation`, one registration; role `scraptron-lightsail`: SSM core, SES from the mail domain, ECR pull). `app_host` (`ec2` | `lightsail`) picks which machine the outputs, DNS and `scripts/deploy.sh` use, so both can exist while moving. The SES and ECR policies are shared locals now (no change to the EC2 role).
+- **Email keys** (`src/mail.rs`): a third source, `AWS_SHARED_CREDENTIALS_FILE` (`[default]`), read again for each message. On Lightsail the agent keeps the role's keys in `/root/.aws/credentials`; a systemd path unit (and a 10-minute timer) copies them read-only for uid 10001 to `/srv/scraptron/aws/credentials`, mounted at `/aws`. Unit test `shared_credentials_file_default_profile`.
+- **Compose**: Postgres `shared_buffers=128MB`, `max_connections=50` (for 1 GiB; the server's pool is 10).
+- **Deploy** (`scripts/deploy.sh`): builds for Terraform's `server_platform` (linux/amd64 on Lightsail, also the worker-binaries carrier image), finds the machine with `app_instance` (says to `apply -refresh-only` when the `mi-…` id isn't known yet), refuses `BUILD=server` on Lightsail.
+- **Checked**: `cargo test` (all), clippy, landing tests, `tofu validate`, shellcheck on `deploy.sh`, and a read-only `plan` on the real state with `lightsail_bundle = "micro_3_0"`: 9 to add, 0 to change, 0 to destroy. **Applied 2026-12-22**: the 9 resources exist (box `scraptron-app`, app still on EC2). Lightsail runs user data with `sh` after its own start script, so `set -o pipefail` stopped the first boot: the template now writes the setup out and runs it with bash, and restarts `ssh` (Lightsail's own step restarts `sshd`, which Ubuntu 24.04 lacks, so the browser console's key wasn't trusted). On the box: registered as a hybrid node, the agent writes `/root/.aws/credentials`, the copy for uid 10001 is in place (400). **Not checked yet**: an email sent with those keys, the first `deploy.sh app` on amd64, the cut-over (`deploy/terraform/README.md`, *Moving from EC2*).
+
 ## Latest (2026-12-17): plans by feature, and a plan-by-feature skill
 
 Branch `feat/plan-by-feature`, on top of `feat/manager-follow-ups`. The owner asked for planning an app by feature, in the manager and as a skill.

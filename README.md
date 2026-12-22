@@ -312,7 +312,7 @@ A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to kee
 ## Hosting it (one server, workers anywhere)
 
 Run the server in the cloud and let every worker connect out to it over `wss://`, like Hive. The step-by-step guide for one EC2 instance (Docker: Postgres, `scraptron`, Caddy with automatic HTTPS) is [docs/HOSTING.md](docs/HOSTING.md).
-To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md) creates a small arm64 instance (`t4g.small`), an Elastic IP, a security group with only 80 and 443 open, Session Manager access and daily disk snapshots, then builds and starts the compose file on it.
+To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md) creates a small arm64 instance (`t4g.small`), an Elastic IP, a security group with only 80 and 443 open, Session Manager access and daily disk snapshots, then builds and starts the compose file on it. Or, for about $7 a month, a Lightsail `micro_3_0` (`lightsail_bundle`, `app_host = "lightsail"`): it joins Session Manager as a hybrid node, so it needs no stored key, and the image is built on your machine.
 - **Hosted mode** (`SCRAPTRON_PUBLIC_URL`):
   - no local worker;
   - the first account needs a setup code from the server log;

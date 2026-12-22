@@ -14,11 +14,9 @@ Set `SCRAPTRON_PUBLIC_URL=https://scraptron.example.com` and the server runs in 
 | Repositories | git URL or a folder | git URL, or a folder on the project owner's own machine |
 | Workers connect to | the worker listener (`:4781`) | the public address |
 
-## On one EC2 instance with Terraform
+## On Lightsail with Terraform
 
-`deploy/terraform` makes, in one `apply`: a small arm64 instance (`t4g.small`), an Elastic IP, a security group with only 80 and 443 open, Session Manager instead of SSH, a daily disk snapshot, and starts Postgres, Scraptron and Caddy (automatic HTTPS) on it.
-
-Cheaper: set `lightsail_bundle = "micro_3_0"` and `app_host = "lightsail"` for a Lightsail machine (1 GiB, about $7 a month with its address and disk). It joins Session Manager as a hybrid node, so it gets short-lived keys and stores none, and `scripts/deploy.sh app` builds the image on your machine (1 GiB can't compile it). See `deploy/terraform/README.md`.
+`deploy/terraform` makes, in one `apply`: a Lightsail machine (`micro_3_0`: 1 GiB, about $7 a month with its static IP, disk and traffic), only 80 and 443 open, Session Manager for deploys and shells, and daily snapshots. The machine joins Session Manager as a hybrid node, so it gets short-lived AWS keys and stores none. The image is built on your machine, since 1 GiB can't compile it.
 
 ```bash
 cd deploy/terraform && cp terraform.tfvars.example terraform.tfvars
@@ -28,9 +26,13 @@ cd deploy/terraform && cp terraform.tfvars.example terraform.tfvars
 AWS_PROFILE=<your profile> ./tf.sh init && AWS_PROFILE=<your profile> ./tf.sh apply
 ```
 
-The first build on the instance takes 10 to 40 minutes. Then read the setup code on the instance (`sudo cat /srv/scraptron/scraptron/setup-code`), open the address `./tf.sh output -raw url` prints, and create the owner account.
+```bash
+AWS_PROFILE=<your profile> ./tf.sh apply -refresh-only && AWS_PROFILE=<your profile> ../../scripts/deploy.sh app
+```
 
-> **Note:** roughly $15–20 a month on demand: the instance, the Elastic IP, the disk and snapshots. Use your own domain for a server you keep: the shared `sslip.io` name is fine for a try, but certificates for it are rate-limited across everyone who uses it.
+The machine sets itself up in about 5 minutes; the second line reads its Session Manager id and starts Scraptron on it. Then read the setup code on the machine (`sudo cat /srv/scraptron/scraptron/setup-code`), open the address `./tf.sh output -raw url` prints, and create the owner account.
+
+> **Note:** about $8 a month with snapshots. Use your own domain for a server you keep: the shared `sslip.io` name is fine for a try, but certificates for it are rate-limited across everyone who uses it.
 
 ## By hand, on any Linux server
 

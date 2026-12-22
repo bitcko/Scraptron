@@ -1,5 +1,12 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-22): the app moved to Lightsail; EC2 removed
+
+- **Live**: app.scraptron.com runs on the Lightsail `micro_3_0` (`scraptron-app`, static IP 16.170.61.113) since 09:42 UTC; ~13 minutes down. Moved: Postgres (`pg_dump -Fc` → `pg_restore`, 2 users, 2 projects, 30 sessions), `secret.key`, `token`, worker binaries (5 platforms), Caddy's data (the certificate). Through a private S3 bucket with presigned URLs, deleted after. Checked: HTTPS 200 with the copied certificate, `/api/health` ok, a password reset email sent through SES with the hybrid role's keys. No workers were online before the move (last seen 2026-12-17).
+- **EC2 removed** (`deploy/terraform`): instance terminated, Elastic IP released, security group, instance role and profile, DLM policy deleted, all through Terraform (15 destroyed, nothing else changed). `main.tf` keeps only the shared locals and policies; `user-data.sh.tftpl`, `instance_type`, `disk_gb`, `ssh_*`, `github_token_parameter` and `app_host` are gone. A final snapshot of the EC2 disk is kept by hand (`scraptron-ec2-final`); the 7 old daily DLM snapshots (tag `Name = scraptron`) stay until deleted by hand.
+- **Deploy** (`scripts/deploy.sh`): no `BUILD=server` (the image is always built here, `linux/amd64`).
+- **Docs**: README, landing hosting page, Terraform README (Lightsail only), HOSTING.
+
 ## Latest (2026-12-22): the app can run on Lightsail (micro_3_0)
 
 - **Terraform** (`deploy/terraform/lightsail.tf`, `lightsail-data.sh.tftpl`): with `lightsail_bundle = "micro_3_0"` a Lightsail instance (Ubuntu 24.04, static IP, 80/443 open, 22 only for the browser console, daily snapshots) runs the same compose file. No instance role on Lightsail, so it joins **Session Manager as a hybrid node** (`aws_ssm_activation`, one registration; role `scraptron-lightsail`: SSM core, SES from the mail domain, ECR pull). `app_host` (`ec2` | `lightsail`) picks which machine the outputs, DNS and `scripts/deploy.sh` use, so both can exist while moving. The SES and ECR policies are shared locals now (no change to the EC2 role).

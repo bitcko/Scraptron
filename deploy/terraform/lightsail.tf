@@ -5,17 +5,11 @@
 # short-lived keys of the role below and keeps them fresh, so deploys (scripts/deploy.sh over Session Manager),
 # image pulls and email all work without a long-lived key stored anywhere. The activation can register one
 # machine only, so its code is worthless once the machine has joined.
-#
-# app_host says which machine serves the app (the outputs, DNS and scripts/deploy.sh follow it). Both can exist
-# while moving: see "Moving from EC2" in README.md.
 
 locals {
   lightsail        = var.lightsail_bundle != ""
-  on_lightsail     = var.app_host == "lightsail"
   lightsail_ip     = local.lightsail ? aws_lightsail_static_ip.app[0].ip_address : ""
   lightsail_domain = var.domain != "" ? var.domain : (local.lightsail ? "${replace(local.lightsail_ip, ".", "-")}.sslip.io" : "")
-  app_ip           = local.on_lightsail ? local.lightsail_ip : aws_eip.this.public_ip
-  app_domain       = local.on_lightsail ? local.lightsail_domain : local.domain
   # The machine's Session Manager id (mi-…): empty until it has joined.
   lightsail_instance_id = local.lightsail ? try(tolist(data.aws_ssm_instances.app[0].ids)[0], "") : ""
 }
@@ -119,7 +113,7 @@ resource "aws_lightsail_instance" "app" {
     activation_code = aws_ssm_activation.app[0].activation_code
   })
 
-  # Daily snapshots, the last 7 kept (Lightsail's own; replaces DLM on EC2).
+  # Daily snapshots, the last 7 kept (Lightsail's own).
   add_on {
     type          = "AutoSnapshot"
     snapshot_time = "03:00"

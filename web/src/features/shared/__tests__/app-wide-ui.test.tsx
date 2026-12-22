@@ -157,6 +157,24 @@ describe('Floating agent', () => {
     for (let i = 10; i < 22; i++) expect(within(card).getByRole('button', { name: `Show Helper ${i}` })).toBeInTheDocument()
   })
 
+  it('puts everyone else at work in a row beside it, each a link to its chat', async () => {
+    const user = userEvent.setup()
+    const r = renderApp(<AgentCompanion />, { db: seed() })
+    await withChats(r, [
+      chat({ id: 'c1', agent_id: 'a2', status: 'running', task_title: 'Review the release', updated_at: '2026-12-09T09:30:00Z' }),
+      chat({ id: 'c2', agent_id: 'a3', status: 'running', task_title: 'Write the tests', updated_at: '2026-12-09T09:00:00Z' }),
+      chat({ id: 'c3', agent_id: 'a1', status: 'idle' }),
+    ])
+    const row = await screen.findByRole('region', { name: 'Agents working now' })
+    expect(within(row).getByText('2 agents working')).toBeInTheDocument()
+    // The one the robot shows and the one only waiting are not in it.
+    expect(within(row).getAllByRole('link')).toHaveLength(1)
+    expect(within(row).getByRole('link', { name: 'Grace, working on Write the tests. Open the chat' })).toHaveAttribute('href', expect.stringContaining('chat=c2'))
+    // Minimised, it still says how many work.
+    await user.click(screen.getByRole('button', { name: 'Hide the floating agent' }))
+    expect(screen.getByRole('button', { name: 'Show Linus. 2 agents working' })).toBeInTheDocument()
+  })
+
   it('follows the Product Owner too, though it is not in the agents list', async () => {
     const db = seed()
     db.agents.push({ id: 'po', name: 'product-owner-1', display_name: 'Product Owner', avatar: '🧩', color: '#0e9f6e', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })

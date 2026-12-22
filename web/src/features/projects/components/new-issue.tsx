@@ -1,12 +1,13 @@
 import { ExternalLink } from 'lucide-react'
 import { useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
 import type { OpenedIssue, Project } from '@/domain/models'
 import { checkIssueLabels, checkIssueTitle, issueLabels } from '@/domain/services'
-import { Button, Input, Textarea } from '@/ui/atoms'
+import { Button, Input } from '@/ui/atoms'
 import { Field } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { RichTextEditor } from '@/ui/rich-text/editor'
 import { useNewIssue } from '../use-new-issue'
 
 /**
@@ -19,7 +20,7 @@ export function NewIssueDialog({ project, onClose }: { project: Project; onClose
   const open = useNewIssue(project.id)
   const [opened, setOpened] = useState<OpenedIssue | null>(null)
   type Values = { title: string; body: string; labels: string }
-  const { register, handleSubmit, formState: { errors } } = useForm<Values>({ mode: 'onTouched', defaultValues: { title: '', body: '', labels: '' } })
+  const { register, control, handleSubmit, formState: { errors } } = useForm<Values>({ mode: 'onTouched', defaultValues: { title: '', body: '', labels: '' } })
   const check = (f: (v: string) => string | null) => (v: string) => { const k = f(v); return k ? tr(`Errors.${k}`) : true }
   const submit = handleSubmit(async (v) => {
     const r = await open.execute({ title: v.title.trim(), body: v.body, labels: issueLabels(v.labels) })
@@ -41,8 +42,8 @@ export function NewIssueDialog({ project, onClose }: { project: Project; onClose
           <Field label={t('titleLabel')} error={errors.title?.message}>
             <Input aria-invalid={!!errors.title} autoFocus {...register('title', { validate: check(checkIssueTitle) })} />
           </Field>
-          <Field label={t('body')} hint={t('bodyHint')}>
-            <Textarea rows={8} {...register('body')} />
+          <Field group label={t('body')} hint={t('bodyHint')}>
+            <Controller control={control} name="body" render={({ field }) => <RichTextEditor label={t('body')} className="min-h-44" value={field.value} onChange={field.onChange} />} />
           </Field>
           <Field label={t('labels')} hint={t('labelsHint')} error={errors.labels?.message}>
             <Input aria-invalid={!!errors.labels} placeholder="bug, ui" {...register('labels', { validate: check(checkIssueLabels) })} />

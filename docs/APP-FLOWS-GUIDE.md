@@ -278,7 +278,8 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 
 **F2. Kinds of tasks**
 - **Epic** (a big goal) → **Story** (one thing a user can do) → **Subtask** (one step).
-- Tasks can have "done when" rules, points, labels, a due date and a priority.
+- Tasks can have "done when" rules, points, labels, a due date (with a time, if you want one) and a priority.
+- Click a task's description or "done when" to edit it in place, with formatting.
 
 **F3. Limits and filters**
 - A project can limit how many cards sit in Running or Review.
@@ -291,7 +292,7 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 ### Group G: Agile helpers (Product Owner, Scrum Master, GitHub)
 
 **G1. Product Owner: from idea to stories**
-1. On a project page, click **Describe a feature**.
+1. On a project page, open **Planning** and click **Describe a feature**.
 2. The Product Owner reads the project and asks up to three questions.
 3. It proposes **user stories** with "done when" rules, points and steps.
 4. You tick what you want and click **Add to the backlog**. Nothing starts yet.

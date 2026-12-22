@@ -206,3 +206,25 @@ h1, h2, h3 {
   background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn);
 }
 .office-name em[hidden] { display: none; }
+
+/* The formatted-text editor (ui/rich-text/editor.tsx): the same look its text has when it is read (ui/markdown.tsx). */
+.rich-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-text[data-blank]::before { content: attr(data-placeholder); float: left; height: 0; color: var(--muted); opacity: 0.8; pointer-events: none; }
+.rich-text :is(p, div) { margin: 0.4rem 0; }
+.rich-text > :first-child { margin-top: 0; }
+.rich-text > :last-child { margin-bottom: 0; }
+.rich-text :is(h1, h2, h3, h4) { margin: 0.6rem 0 0.25rem; font-weight: 600; font-size: 14px; }
+.rich-text :is(h1, h2) { font-size: 15px; }
+.rich-text ul { margin: 0.25rem 0; padding-left: 1.25rem; list-style: disc; }
+.rich-text ol { margin: 0.25rem 0; padding-left: 1.25rem; list-style: decimal; }
+.rich-text li { margin: 0.125rem 0; }
+.rich-text li[data-task] { position: relative; list-style: none; }
+.rich-text li[data-task]::before {
+  content: ""; position: absolute; left: -1.25rem; top: 0.2rem; width: 0.875rem; height: 0.875rem; cursor: pointer;
+  border: 1px solid var(--muted); border-radius: 3px; background: var(--surface);
+}
+.rich-text li[data-task="true"]::before { content: "✓"; border-color: var(--accent); background: var(--accent); color: var(--accent-fg); font-size: 11px; line-height: 0.8rem; text-align: center; }
+.rich-text blockquote { margin: 0.4rem 0; padding-left: 0.75rem; border-left: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); color: var(--muted); }
+.rich-text pre { margin: 0.4rem 0; padding: 0.6rem; border: 1px solid var(--line); border-radius: var(--corner); background: var(--surface-2); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+.rich-text code { padding: 0 0.25rem; border-radius: 4px; background: var(--surface-2); font-family: var(--mono); font-size: 12px; }
+.rich-text a { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }

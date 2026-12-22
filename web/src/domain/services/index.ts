@@ -41,7 +41,7 @@ export function mayHold(parent: string, child: string): boolean {
 
 /** Acceptance criteria from a text box: one per line, empty lines dropped. */
 export function criteriaOf(text: string): string[] {
-  return text.split('\n').map((l) => l.trim()).filter(Boolean)
+  return text.split('\n').map((l) => l.trim().replace(/^([-*+]|\d+[.)])(\s+|$)(\[[ xX]\]\s+)?/, '').trim()).filter(Boolean)
 }
 
 // ----- agents and teams -----
@@ -346,6 +346,7 @@ export * from './templates'
 export * from './speech'
 export * from './search'
 export * from './agent-status'
+export * from './due'
 
 /** A GitHub issue's page, from a source_ref like `owner/repo#42`. */
 export function issueUrl(t: Pick<Task, 'source' | 'source_ref'>): string | null {

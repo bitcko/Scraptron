@@ -174,7 +174,7 @@ pub async fn tick(s: &AppState) {
                 kind: "plan",
                 title: format!("Sprint ended: {name}"),
                 body: format!("{} done, {} carried over. {note}", closed.done, closed.carried.len()),
-                link: format!("/projects/{project}"),
+                link: format!("/projects/{project}?tab=plan"),
                 project_id: Some(project),
                 ..Default::default()
             },
@@ -489,7 +489,7 @@ async fn pm_finish(State(s): State<AppState>, Extension(pm): Extension<PmSession
             kind: "plan",
             title: format!("Retrospective ready: {}", f.name),
             body: body.chars().take(600).collect(),
-            link: format!("/projects/{project}"),
+            link: format!("/projects/{project}?tab=plan"),
             project_id: Some(project),
             session_id: Some(pm.0),
             ..Default::default()

@@ -5,9 +5,10 @@ import type { Agent, Project, Retro, Schedule, ScheduleInput, Sprint } from '@/d
 import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { AssistantSettingsDialog } from '@/features/manager/components/manager-settings'
 import { agentOption } from '@/features/shared/options'
-import { Badge, Button, Input, Switch, Textarea } from '@/ui/atoms'
+import { Badge, Button, Input, Switch } from '@/ui/atoms'
 import { Markdown } from '@/ui/markdown'
-import { Card, CardHeader, Combobox, Field, LoadingSkeleton, Select } from '@/ui/molecules'
+import { Card, CardHeader, Combobox, Field, LoadingSkeleton, Select, TimePicker } from '@/ui/molecules'
+import { RichTextEditor } from '@/ui/rich-text/editor'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useScrum } from './use-scrum'
 
@@ -187,8 +188,8 @@ function Schedules({ schedules, agents, canEdit, vm }: { schedules: readonly Sch
               <Field label={t('agent')}>
                 <Combobox value={draft.assignee_id ?? ''} onChange={(v) => setDraft({ ...draft, assignee_id: v || null })} options={[{ value: '', label: t('pickAgent') }, ...agents.map((a) => agentOption(a))]} />
               </Field>
-              <Field label={t('brief')}>
-                <Textarea rows={3} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+              <Field group label={t('brief')}>
+                <RichTextEditor label={t('brief')} value={draft.description ?? ''} onChange={(description) => setDraft((d) => ({ ...d, description }))} />
               </Field>
             </>
           )}
@@ -205,10 +206,9 @@ function Schedules({ schedules, agents, canEdit, vm }: { schedules: readonly Sch
                 </Select>
               </Field>
             )}
-            <Field label={t('atHour')}>
-              <Select value={draft.hour} onChange={(e) => setDraft({ ...draft, hour: Number(e.target.value) })}>
-                {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${String(h).padStart(2, '0')}:00`}</option>)}
-              </Select>
+            <Field group label={t('atHour')}>
+              {/* Schedules run on the hour. */}
+              <TimePicker label={t('atHour')} step={60} value={`${String(draft.hour).padStart(2, '0')}:00`} onChange={(v) => setDraft({ ...draft, hour: Number(v.slice(0, 2)) })} />
             </Field>
           </div>
           <div className="flex gap-2">

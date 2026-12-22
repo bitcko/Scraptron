@@ -574,7 +574,15 @@
     "workerHint": "New chats, the Product Owner and the Scrum Master start here when it's online and has room; otherwise on another worker.",
     "anyWorker": "Any worker",
     "search": "Search projects",
-    "searchPlaceholder": "Search by name, description or repository"
+    "searchPlaceholder": "Search by name, description or repository",
+    "tabs": {
+      "label": "Project sections",
+      "board": "Board",
+      "plan": "Planning",
+      "people": "People",
+      "knowledge": "Notes and files",
+      "activity": "Activity"
+    }
   },
   "Teams": {
     "title": "Teams",
@@ -748,7 +756,10 @@
     "deleted": "Task deleted",
     "count": "{n, plural, one {# task} other {# tasks}}",
     "projectPeople": "On this project",
-    "otherPeople": "Other agents"
+    "otherPeople": "Other agents",
+    "details": "Details",
+    "noDescription": "Add a description…",
+    "noAcceptance": "Add what \"done\" means…"
   },
   "Soon": {
     "ceoTitle": "CEO Manager",
@@ -1882,7 +1893,10 @@
     "others": "Also busy ({count})",
     "switchTo": "Show {name}",
     "hide": "Hide the floating agent",
-    "show": "Show {name}"
+    "show": "Show {name}",
+    "working": "{count, plural, one {# agent working} other {# agents working}}",
+    "dock": "Agents working now",
+    "dockOpen": "{name}, working on {title}. Open the chat"
   },
   "Accounts": {
     "heading": "Accounts",
@@ -2001,10 +2015,11 @@
       },
       "project": {
         "title": "Project",
-        "tip": "Everything about one project: its agents, board, chats and settings.",
+        "tip": "Everything about one project, in tabs: board, planning, people, notes and files, and activity.",
         "steps": [
-          "Add agents or whole teams to the project. Only those can work on it.",
+          "Under People, add agents or whole teams to the project. Only those can work on it.",
           "The board holds its tasks. Assign one to an agent, or ask the CEO Manager to plan the work.",
+          "Planning holds the Product Owner, the Scrum Master's sprints, and work that repeats.",
           "Accounts picks which sign-in each tool uses here, such as a work account on one machine.",
           "Edit sets its repository, branch and the machine it runs on."
         ]
@@ -2043,6 +2058,7 @@
         "tip": "Every task on one board, from backlog to done.",
         "steps": [
           "Add a card in a column, or ask the CEO Manager or the Product Owner to fill the backlog.",
+          "Open a card to read it. Click its description or \"Done when\" to edit it in place, with formatting.",
           "Drag a card to move it. Start a task to give it to its agent on a free worker.",
           "Finished work goes to Review. Accept it, or ask for changes and the agent goes again.",
           "A merge that conflicts leaves main merged into the agent's branch with the conflicts marked: send it back to resolve them, then accept again.",
@@ -2142,5 +2158,41 @@
         ]
       }
     }
+  },
+  "RichText": {
+    "toolbar": "Formatting",
+    "bold": "Bold",
+    "italic": "Italic",
+    "heading": "Heading",
+    "bullets": "Bullet list",
+    "numbers": "Numbered list",
+    "checklist": "Checklist",
+    "quote": "Quote",
+    "code": "Code block",
+    "link": "Link",
+    "address": "Link address",
+    "addLink": "Add link",
+    "removeLink": "Remove link",
+    "edit": "Edit {label}",
+    "save": "Save {label}",
+    "saveShort": "Save",
+    "cancel": "Cancel editing {label}",
+    "cancelShort": "Cancel",
+    "more": "Show more",
+    "less": "Show less"
+  },
+  "Picker": {
+    "none": "Not set",
+    "clear": "Clear {label}",
+    "today": "Today",
+    "anyTime": "Any time that day",
+    "noTime": "No time",
+    "done": "Done",
+    "hour": "Hour",
+    "minutes": "Minutes",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "prevYear": "Previous year",
+    "nextYear": "Next year"
   }
 }

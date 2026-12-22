@@ -3,7 +3,10 @@ import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Project, Task } from '@/domain/models'
 import { workWarning } from '@/domain/services'
-import { Button, Textarea } from '@/ui/atoms'
+import { Button } from '@/ui/atoms'
+import { Markdown } from '@/ui/markdown'
+import { RichTextEditor } from '@/ui/rich-text/editor'
+import { RichTextView } from '@/ui/rich-text/field'
 import type { useTaskActions } from '../use-tasks-view-model'
 
 /** What was last said about a task's work: a reviewer's approval, or the changes asked for. */
@@ -49,13 +52,16 @@ export function ReviewPanel({ task, project, actions, onDone }: { task: Task; pr
     <section aria-label={t('label')} className="flex flex-col gap-3 rounded-xl border border-line bg-surface-2/60 p-3">
       <h3 className="text-[13px] font-semibold">{t('title')}</h3>
       {task.review_verdict === 'accepted' && (
-        <p className="flex items-start gap-1.5 text-[13px] text-ok"><ShieldCheck size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{t('approvedBy', { name: task.review_by })}{task.review_note && `: ${task.review_note}`}</span></p>
+        <div className="flex flex-col gap-1.5 text-[13px]">
+          <p className="flex items-start gap-1.5 font-medium text-ok"><ShieldCheck size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{t('approvedBy', { name: task.review_by })}</span></p>
+          {task.review_note && <RichTextView text={task.review_note} className="rounded-lg bg-surface px-2.5 py-1.5" />}
+        </div>
       )}
       {task.review_waiting && <p className="text-[13px] text-muted">{t('waiting')}</p>}
       {task.review_verdict === 'failed' && (
         <div className="flex flex-col gap-1.5 text-[13px]">
           <p className="flex items-start gap-1.5 font-medium text-warn"><ShieldAlert size={14} aria-hidden className="mt-0.5 shrink-0" /> <span>{t('failedBy', { name: task.review_by })}</span></p>
-          {task.review_note && <p className="whitespace-pre-wrap rounded-lg bg-surface px-2.5 py-1.5 text-muted">{task.review_note}</p>}
+          {task.review_note && <div className="rounded-lg bg-surface px-2.5 py-1.5 text-muted"><Markdown text={task.review_note} /></div>}
           <div>
             <Button size="sm" onClick={() => actions.reviewAgain.execute(task.id)} loading={actions.reviewAgain.isRunning} disabled={busy}>
               <RotateCcw size={13} /> {t('askAgain', { name: task.review_by })}
@@ -85,14 +91,14 @@ export function ReviewPanel({ task, project, actions, onDone }: { task: Task; pr
         )}
       </div>
       <div className="flex flex-col gap-1.5">
-        <Textarea
-          aria-label={t('comment')}
-          aria-invalid={missing}
-          rows={3}
+        <RichTextEditor
+          label={t('comment')}
+          invalid={missing}
           placeholder={t('commentPlaceholder')}
           value={comment}
-          onChange={(e) => {
-            setComment(e.target.value)
+          onSubmit={() => void sendBack()}
+          onChange={(v) => {
+            setComment(v)
             setMissing(false)
           }}
         />

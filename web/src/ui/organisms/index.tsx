@@ -6,13 +6,15 @@ import { cn } from '@/lib/utils'
 import { Button } from '../atoms'
 import { ConfirmCtx, type ConfirmOptions } from './confirm'
 
-export function Dialog({ open, onOpenChange, title, description, children, wide, closeLabel }: {
+export function Dialog({ open, onOpenChange, title, description, children, wide, full, closeLabel }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   title: string
   description?: string
   children: ReactNode
   wide?: boolean
+  /** Room for two columns. */
+  full?: boolean
   closeLabel: string
 }) {
   return (
@@ -21,16 +23,16 @@ export function Dialog({ open, onOpenChange, title, description, children, wide,
         <RDialog.Overlay className="fixed inset-0 z-40 bg-[rgb(10_11_22/0.45)] backdrop-blur-[2px]" />
         <RDialog.Content
           data-dialog-content
-          // Escape in an open dropdown closes the dropdown, not the dialog.
+          // Escape in an open dropdown closes the dropdown, and in a text being edited stops the edit, not the dialog.
           onEscapeKeyDown={(e) => {
-            if ((e.target as Element | null)?.closest?.('[data-popup-open]')) e.preventDefault()
+            if ((e.target as Element | null)?.closest?.('[data-popup-open],[data-editing]')) e.preventDefault()
           }}
           // Centred without a transform, so a dropdown inside (`position: fixed`) is placed against the window.
           className={cn(
             'fixed inset-0 z-50 m-auto flex h-fit max-h-[90vh] w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-line bg-surface-3 shadow-2xl',
             // A phone shows it as a sheet from the bottom, above the keyboard and the home bar.
             'max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:rounded-b-none',
-            wide ? 'max-w-2xl' : 'max-w-lg',
+            full ? 'max-w-5xl' : wide ? 'max-w-2xl' : 'max-w-lg',
           )}
         >
           {/* The title stays put; only the body scrolls, and a DialogFooter in it sticks to the bottom. */}

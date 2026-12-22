@@ -1,6 +1,6 @@
 # The board
 
-Every project has a Kanban board. Moving a card does what its column means.
+Every project has a Kanban board, on its page's **Board** tab. Moving a card does what its column means.
 
 ## Columns
 
@@ -25,6 +25,16 @@ Every project has a Kanban board. Moving a card does what its column means.
 ## Stories and subtasks
 
 A task has a **Kind**: Task, Epic, Story or Subtask. Stories have **Done when** criteria and **Points**; their subtasks are what agents start. A story is done when everything under it is.
+
+## A task's details
+
+Open a card to see its texts on the left and its facts on the right.
+
+- **Description** and **Done when** read as formatted text. Click one to edit it in place, with bold, italic, headings, lists, checklists, quotes, code and links. **Save** keeps that text by itself; **Cancel** puts the old one back.
+- **Due** opens a calendar. Add a time if the day alone isn't enough.
+- Change status, priority, assignee, kind, points or labels on the right, then **Save** at the bottom.
+
+> **Tip:** Texts are kept as Markdown, so pasted Markdown works, and agents read it as you wrote it.
 
 ## Limits, rows and filters
 

@@ -9,14 +9,18 @@ export { NoResults, SearchInput } from './search-input'
 export { LoadingSkeleton, Skeleton, type SkeletonVariant } from './skeleton'
 export { SpaceLoader } from './space-loader'
 export { QuickGuide } from './quick-guide'
+export { DatePicker, DateTimePicker, TimePicker } from './date-picker'
+export { Tabs, type TabItem } from './tabs'
 
-export function Field({ label, hint, error, children, className }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string }) {
+/** `group`: for a control that names itself (the editor, the date pickers), whose own buttons a `<label>` would click. */
+export function Field({ label, hint, error, children, className, group }: { label: string; hint?: ReactNode; error?: string | null; children: ReactNode; className?: string; group?: boolean }) {
+  const Wrap = group ? 'div' : 'label'
   return (
     <div className={cn('flex flex-col gap-1.5', className)}>
-      <label className="flex flex-col gap-1.5">
+      <Wrap className="flex flex-col gap-1.5">
         <span className="text-[12.5px] font-medium">{label}</span>
         {children}
-      </label>
+      </Wrap>
       {error ? <span role="alert" className="text-[12px] text-danger">{error}</span> : hint ? <span className="text-[12px] leading-snug text-muted">{hint}</span> : null}
     </div>
   )

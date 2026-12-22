@@ -1,5 +1,22 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-22): formatted task texts, date and time pickers, project tabs, everyone at work in view
+
+Branch `feat/rich-task-ui`. Web only, apart from where six notifications link to. No new dependency.
+
+- **Formatted texts** (`web/src/ui/rich-text/`): a task's **Description** and **Done when** read as formatted text and turn into an editor on a click, each with its own Save. The same editor writes the send-back comment, Assign work's details, a GitHub issue and a schedule's brief. Stored as Markdown, as before. The parser moved out of `ui/markdown.tsx` into `ui/markdown-blocks.ts`; the reader now also shows lists inside lists, and bold inside italic.
+- **Pickers** (`ui/molecules/date-picker.tsx`, `calendar.ts`): day, time, and day with an optional time. Used for a task's due date (which can now have a time) and a schedule's hour, the only two in the app. No migration: `due_at` at noon UTC still means the day alone (`domain/services/due.ts`).
+- **Task dialog**: two columns (texts, facts), so little is below the fold.
+- **Project page**: tabs (Board first, Planning, People, Notes and files, Activity) in place of one long page, in `?tab=`. Notifications about sprints, stories, retrospectives and stand-ups link to Planning, and "joined" to People.
+- **Everyone at work** (`office/components/agent-companion.tsx`): a row beside the floating agent, on every page but the office, each a link to its chat; minimised, the button shows how many.
+- README, the board, sprints, memory and people docs pages, the flows guide, and the Tasks and Project quick guides.
+
+Checked: `rich-text.test.tsx`, `date-picker.test.tsx`, the row in `app-wide-ui.test.tsx`, `backlog`, `task-review` and `people` tests. In headless Chrome on the demo data (light, dark, 390 px): typing, shortcuts, bold, lists, checklists and ticking, quotes, code, links, pasted Markdown, Escape, the pickers, the tabs.
+
+Not checked live: Firefox and Safari (the editor uses `execCommand`, which each does a little differently), a real server with agents at work.
+
+Known limits: tables and images show as Markdown while editing; ticking a checklist item needs the mouse; undo doesn't cover turning an item into a checklist item.
+
 ## Latest (2026-12-22): the app moved to Lightsail; EC2 removed
 
 - **Live**: app.scraptron.com runs on the Lightsail `micro_3_0` (`scraptron-app`, static IP 16.170.61.113) since 09:42 UTC; ~13 minutes down. Moved: Postgres (`pg_dump -Fc` → `pg_restore`, 2 users, 2 projects, 30 sessions), `secret.key`, `token`, worker binaries (5 platforms), Caddy's data (the certificate). Through a private S3 bucket with presigned URLs, deleted after. Checked: HTTPS 200 with the copied certificate, `/api/health` ok, a password reset email sent through SES with the hybrid role's keys. No workers were online before the move (last seen 2026-12-17).

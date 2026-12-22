@@ -99,11 +99,13 @@ published=$(git ls-remote "$repo_url" "refs/heads/$branch" | cut -f1)
 [ -n "$published" ] || { echo "Can't read $branch of $repo_url." >&2; exit 1; }
 say "Deploying $target: $branch of $repo_url at ${published:0:7}"
 
-# Runs a shell script on the EC2 instance through Session Manager and prints its output.
+# Runs a bash script on the app machine through Session Manager and prints its output. AWS-RunShellScript runs
+# its commands with sh, which is dash on Ubuntu (Lightsail), so the script goes over in base64 and runs in bash
+# (as an argument, not on stdin, which docker compose exec would read).
 on_instance() {
   local instance=$1 script=$2 id status
   id=$(aws ssm send-command --region "$region" --instance-ids "$instance" --document-name AWS-RunShellScript \
-    --timeout-seconds 600 --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands": [sys.stdin.read()], "executionTimeout": ["5400"]}))' <<<"$script")" \
+    --timeout-seconds 600 --parameters "$(python3 -c 'import base64,json,sys; print(json.dumps({"commands": ["bash -c \"$(echo " + base64.b64encode(sys.stdin.read().encode()).decode() + " | base64 -d)\""], "executionTimeout": ["5400"]}))' <<<"$script")" \
     --query Command.CommandId --output text)
   while :; do
     sleep 15

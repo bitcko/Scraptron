@@ -3,8 +3,9 @@
 #
 #   AWS_PROFILE=<profile> scripts/deploy.sh app|landing|workers|workers-all|all
 #
-#   app      build the server image of the public repository's main here (linux/arm64), push it to ECR, and have the
-#            EC2 instance pull it and restart the server (demo accounts live on it too)
+#   app      build the server image of the public repository's main here (linux/amd64 for Lightsail, linux/arm64
+#            for EC2: Terraform's server_platform), push it to ECR, and have the app machine pull it and restart the
+#            server (demo accounts live on it too)
 #   landing  build the landing site (a static Next.js export) from main and publish it to S3 behind CloudFront
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
 #            install line and self-update can hand it to workers like this one (the server is Linux)
@@ -16,13 +17,13 @@
 # Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
 #
 # The image is built here by default: it needs Docker (with buildx) and Docker Hub reachable from this machine.
-# BUILD=server builds it on the instance instead (10 to 40 minutes, and only on a t4g.small or larger: a t4g.micro
-# has too little memory to compile the server).
+# BUILD=server builds it on the instance instead (EC2 only: 10 to 40 minutes, and only on a t4g.small or larger;
+# a t4g.micro or a Lightsail micro_3_0 has too little memory to compile the server).
 set -euo pipefail
 
 target=${1:-}
 case "$target" in app | landing | workers | workers-all | all) ;; *)
-  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
 esac
@@ -114,6 +115,18 @@ on_instance() {
   [ "$status" = Success ] || { echo "Failed on the instance ($status)." >&2; return 1; }
 }
 
+# The app machine's id for Session Manager: i-… on EC2, mi-… on Lightsail (once it has joined).
+app_instance() {
+  local id
+  if id=$(out instance_id 2>/dev/null); then
+    printf '%s' "$id"
+    return
+  fi
+  echo "The app machine has no Session Manager id yet. On Lightsail it gets one a few minutes after it starts;" >&2
+  echo "then run: AWS_PROFILE=$AWS_PROFILE deploy/terraform/tf.sh apply -refresh-only" >&2
+  return 1
+}
+
 # BUILD=local: a clean copy of the published commit to build from (no build output, no local settings), so the
 # image is the code the instance checks out, whatever this checkout has.
 ctx=""
@@ -126,15 +139,16 @@ trap cleanup EXIT
 image=""
 build_here() {
   [ -n "$image" ] && return
-  local repo
+  local repo platform
   repo=$(out image_repository)
   image="$repo:${published:0:12}"
   ctx=$(mktemp -d)
   git fetch -q "$repo_url" "$branch"
   git archive "$published" | tar -x -C "$ctx"
-  say "Building $image here (linux/arm64)"
+  platform=$(out server_platform)
+  say "Building $image here ($platform)"
   aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
-  docker buildx build --platform linux/arm64 -t "$image" --push "$ctx"
+  docker buildx build --platform "$platform" -t "$image" --push "$ctx"
 }
 
 # app. The instance moves /opt/scraptron to the published commit (its .env stays: git ignores it), then
@@ -142,7 +156,11 @@ build_here() {
 deploy_server() {
   local which=$1 service var instance get
   case "$which" in app) service=scraptron var=SCRAPTRON_APP_IMAGE ;; esac
-  instance=$(out instance_id)
+  if [ "$build" = server ] && [ "$(out app_host)" = lightsail ]; then
+    echo "BUILD=server isn't possible on Lightsail: 1 GiB can't compile the server. Build here (the default)." >&2
+    exit 2
+  fi
+  instance=$(app_instance)
   if [ "$build" = local ]; then
     build_here
     get="aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${image%%/*}' >/dev/null
@@ -231,9 +249,9 @@ upload_workers() {
   cp "$src"/scraptron-* "$dir/w/"
   printf 'FROM scratch\nCOPY w /w\nCMD ["/w"]\n' >"$dir/Dockerfile"
   aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "${repo%%/*}" >/dev/null
-  docker buildx build --platform linux/arm64 -t "$tag" --push "$dir"
+  docker buildx build --platform "$(out server_platform)" -t "$tag" --push "$dir"
   rm -rf "$dir"
-  instance=$(out instance_id)
+  instance=$(app_instance)
   say "Putting $(ls "$src" | tr '\n' ' ')on $instance"
   on_instance "$instance" "set -euo pipefail
 aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${repo%%/*}' >/dev/null

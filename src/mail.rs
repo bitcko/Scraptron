@@ -2,8 +2,9 @@
 //!
 //! Off unless `SCRAPTRON_MAIL_FROM` is set on a hosted server (links need the public address). Mail goes
 //! out through the SES v2 API, signed here with SigV4 (no AWS SDK). Credentials come from the usual
-//! `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` variables, or else from the EC2
-//! instance's role (IMDSv2), so no long-lived key is kept on the server.
+//! `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` / `AWS_SESSION_TOKEN` variables, else from the shared
+//! credentials file `AWS_SHARED_CREDENTIALS_FILE` names (on Lightsail: the role keys Session Manager's agent
+//! keeps fresh there), or else from the EC2 instance's role (IMDSv2), so no long-lived key is kept on the server.
 //!
 //! Sending never blocks a request and never fails one: a failure is logged (without the link, which is a
 //! secret) and the person can ask again. `deliver` waits for SES, for who has to know whether it went out.
@@ -148,6 +149,11 @@ impl Mailer {
         if let (Ok(key), Ok(secret)) = (std::env::var("AWS_ACCESS_KEY_ID"), std::env::var("AWS_SECRET_ACCESS_KEY")) {
             return Ok(Creds { key, secret, token: std::env::var("AWS_SESSION_TOKEN").ok(), expires: None });
         }
+        // Read again for every message: the agent replaces these keys about every hour, and mail is rare.
+        if let Some(path) = std::env::var_os("AWS_SHARED_CREDENTIALS_FILE").filter(|p| !p.is_empty()) {
+            let text = std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("can't read the AWS credentials file: {e}"))?;
+            return shared_file_creds(&text).ok_or_else(|| anyhow::anyhow!("the AWS credentials file has no [default] keys"));
+        }
         if let Some(c) = cache.lock().ok().and_then(|g| g.clone()) {
             if c.expires.is_none_or(|e| e - chrono::Duration::minutes(5) > Utc::now()) {
                 return Ok(c);
@@ -159,6 +165,30 @@ impl Mailer {
         }
         Ok(c)
     }
+}
+
+/// The `[default]` keys of an AWS shared credentials file (INI), as SSM Agent writes them on a hybrid machine.
+fn shared_file_creds(text: &str) -> Option<Creds> {
+    let mut in_default = false;
+    let (mut key, mut secret, mut token) = (None, None, None);
+    for line in text.lines().map(str::trim) {
+        if line.starts_with('[') {
+            in_default = line == "[default]";
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        if !in_default {
+            continue;
+        }
+        let v = v.trim().to_string();
+        match k.trim() {
+            "aws_access_key_id" => key = Some(v),
+            "aws_secret_access_key" => secret = Some(v),
+            "aws_session_token" => token = Some(v),
+            _ => {}
+        }
+    }
+    Some(Creds { key: key.filter(|k| !k.is_empty())?, secret: secret.filter(|s| !s.is_empty())?, token, expires: None })
 }
 
 /// The EC2 instance role's temporary keys, through IMDSv2.
@@ -450,6 +480,16 @@ pub fn contact(to: &str, m: &ContactMessage) -> Email {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The file SSM Agent writes: other profiles are skipped, and a file without keys gives none.
+    #[test]
+    fn shared_credentials_file_default_profile() {
+        let text = "[other]\naws_access_key_id = NOPE\n\n[default]\naws_access_key_id = AKIDEXAMPLE\naws_secret_access_key = s3cr3t\naws_session_token = tok\n";
+        let c = shared_file_creds(text).unwrap();
+        assert_eq!((c.key.as_str(), c.secret.as_str(), c.token.as_deref()), ("AKIDEXAMPLE", "s3cr3t", Some("tok")));
+        assert!(shared_file_creds("[other]\naws_access_key_id = A\naws_secret_access_key = B\n").is_none());
+        assert!(shared_file_creds("").is_none());
+    }
 
     /// The example from AWS's SigV4 documentation shape: the signature is stable for fixed input.
     #[test]

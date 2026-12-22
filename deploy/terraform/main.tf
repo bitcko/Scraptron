@@ -12,6 +12,28 @@ locals {
   param_arn    = "arn:aws:ssm:${var.region}:${local.account_id}:parameter/${trimprefix(local.token_param, "/")}"
   mail         = var.mail_domain != ""
   mail_from    = var.mail_from != "" ? var.mail_from : (local.mail ? "Scraptron <no-reply@${var.mail_domain}>" : "")
+
+  # Sending email through SES from the mail domain only. Every identity, not only the domain: while SES is in the
+  # sandbox it also checks the recipient's (verified) address. The condition keeps the sender to the mail domain.
+  # Shared by the EC2 role and the Lightsail machine's role (lightsail.tf).
+  send_email_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = ["ses:SendEmail", "ses:SendRawEmail"]
+      Resource  = ["arn:aws:ses:${var.region}:${local.account_id}:identity/*", "arn:aws:ses:${var.region}:${local.account_id}:configuration-set/*"]
+      Condition = { StringLike = { "ses:FromAddress" = "*@${var.mail_domain}" } }
+    }]
+  })
+
+  # Pulling the server image that scripts/deploy.sh pushes (that repository only).
+  pull_image_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
+      { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = aws_ecr_repository.server.arn },
+    ]
+  })
 }
 
 data "aws_caller_identity" "this" {}
@@ -113,32 +135,16 @@ resource "aws_iam_role_policy" "github_token" {
 resource "aws_iam_role_policy" "send_email" {
   count = local.mail ? 1 : 0
 
-  name = "send-email"
-  role = aws_iam_role.instance.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect = "Allow"
-      Action = ["ses:SendEmail", "ses:SendRawEmail"]
-      # Every identity, not only the domain: while SES is in the sandbox it also checks the recipient's
-      # (verified) address. The condition keeps the sender to the mail domain.
-      Resource  = ["arn:aws:ses:${var.region}:${local.account_id}:identity/*", "arn:aws:ses:${var.region}:${local.account_id}:configuration-set/*"]
-      Condition = { StringLike = { "ses:FromAddress" = "*@${var.mail_domain}" } }
-    }]
-  })
+  name   = "send-email"
+  role   = aws_iam_role.instance.id
+  policy = local.send_email_policy
 }
 
 # Pulling the server image that scripts/deploy.sh pushes (that repository only).
 resource "aws_iam_role_policy" "pull_image" {
-  name = "pull-image"
-  role = aws_iam_role.instance.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      { Effect = "Allow", Action = "ecr:GetAuthorizationToken", Resource = "*" },
-      { Effect = "Allow", Action = ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:BatchCheckLayerAvailability"], Resource = aws_ecr_repository.server.arn },
-    ]
-  })
+  name   = "pull-image"
+  role   = aws_iam_role.instance.id
+  policy = local.pull_image_policy
 }
 
 resource "aws_iam_instance_profile" "this" {

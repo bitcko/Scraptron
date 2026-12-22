@@ -4,6 +4,32 @@ What [docs/HOSTING.md](../../docs/HOSTING.md) does by hand, in one `apply`: a `t
 
 Works with `terraform` or `tofu` (checked with OpenTofu: `validate` passes, AWS provider 5.100.0 locked). Defaults: the AWS CLI profile in `AWS_PROFILE` (or `default`), Region `eu-north-1`.
 
+## On Lightsail instead (cheaper)
+
+`lightsail.tf` runs the same containers on a Lightsail instance: `micro_3_0` (1 GiB, 2 vCPU burstable, 40 GB, 2 TB of traffic and the static IP included) is about **$7 a month**, against about $13 for a `t4g.micro` with its Elastic IP and disk. Measured load fits: 3% CPU on average, ~420 MB of memory; about 10–20 active people. Set in `terraform.tfvars`:
+
+```hcl
+lightsail_bundle = "micro_3_0"
+app_host         = "lightsail"   # the outputs, DNS and scripts/deploy.sh follow it
+```
+
+- **No instance role on Lightsail**, so the machine joins **Session Manager as a hybrid node** (`aws_ssm_activation`, one registration). Its agent keeps the short-lived keys of the `scraptron-lightsail` role (Session Manager, SES from the mail domain, ECR pull of the one repository) fresh in `/root/.aws/credentials`; a systemd path unit copies them read-only to `/srv/scraptron/aws/credentials` for the server's email. No long-lived key anywhere.
+- **Nothing is built on the machine** (1 GiB can't compile Rust): `lightsail-data.sh.tftpl` installs Docker, joins Session Manager and writes `.env`; then `scripts/deploy.sh app` builds `linux/amd64` on your Mac and starts it. `BUILD=server` is refused there.
+- The machine's Session Manager id (`mi-…`) is known only after it joins, a few minutes after `apply`: run `./tf.sh apply -refresh-only` once, then `./tf.sh output -raw instance_id` gives it.
+- 1 GiB: a 2 GiB swap file, Postgres with `shared_buffers=128MB` and `max_connections=50` (`deploy/ec2/compose.yml`), container logs capped at 30 MB each. Move up to `small_3_0` (~$12) when memory stays above 80%, swap above 500 MB, or the CPU burst balance keeps falling: Lightsail console → snapshot → *Create new instance* with the bigger bundle, then move the static IP to it (Terraform ignores bundle changes so it never replaces the machine).
+- Daily Lightsail snapshots (7 kept) replace DLM. Port 22 is open only to Lightsail's browser console.
+
+### Moving from EC2 (about 30 minutes down)
+
+1. A day before: lower the TTL of the app's DNS record to 60 s.
+2. `lightsail_bundle = "micro_3_0"`, `./tf.sh apply` (app_host still `ec2`: nothing changes for people). After a few minutes: `./tf.sh apply -refresh-only`, then set `app_host = "lightsail"` and `./tf.sh apply` (outputs only).
+3. On the new box: `sudo test -f /srv/scraptron/aws/credentials && echo ok` (the role's keys are there), then `scripts/deploy.sh app` and `scripts/deploy.sh workers-all`.
+4. On EC2: `docker compose stop scraptron`, then `docker compose exec db pg_dump -U scraptron -Fc scraptron > scraptron.dump`, and copy `/srv/scraptron/scraptron` (**`secret.key`** is required: it seals saved MCP secrets; also `token`, `worker-binaries/`) and `/srv/scraptron/caddy` (the certificate comes along). Take `SCRAPTRON_RECAPTCHA_SECRET` from the old `.env`.
+5. Move them through a private S3 bucket (deleted after), restore with `pg_restore --clean --if-exists` into the new Postgres, put the files back (owner 10001), add the reCAPTCHA secret to the new `.env`, and start: `docker compose up -d`.
+6. Point the A record at `./tf.sh output -raw public_ip` (DNS only, not proxied). Workers reconnect by themselves.
+7. Check: sign in, a worker shows Online, an agent turn runs, the contact form and a password reset email arrive.
+8. Keep EC2 stopped (not deleted) for 7 days; then remove its pieces.
+
 ## Cost
 
 Roughly **$15–20 a month** on demand: the instance (~$12), the Elastic IP (~$3.60), 30 GiB gp3 (~$2.50) and snapshots (cents). Check the AWS Pricing Calculator for your Region. If the project has a spend limit, this counts against it, and reaching the limit pauses the project.

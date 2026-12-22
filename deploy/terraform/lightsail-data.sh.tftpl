@@ -1,0 +1,114 @@
+#!/bin/bash
+# First start of Scraptron on a Lightsail instance (Ubuntu 24.04; runs once, as root). It installs Docker, joins
+# Session Manager and prepares /opt/scraptron. Nothing is built here (1 GiB can't compile the server): the first
+# `scripts/deploy.sh app` pulls the image built on the Mac and starts it.
+# Follow it with: sudo tail -f /var/log/scraptron-setup.log
+set -euo pipefail
+exec > >(tee -a /var/log/scraptron-setup.log) 2>&1
+echo "== scraptron setup $(date -u +%FT%TZ)"
+export DEBIAN_FRONTEND=noninteractive
+
+# --- Swap: room for spikes (a restore, an image pull) next to 1 GiB of memory -------------------------------------
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+echo 'vm.swappiness=10' > /etc/sysctl.d/90-scraptron.conf
+sysctl -q -p /etc/sysctl.d/90-scraptron.conf
+
+# --- Docker (Ubuntu's packages), with container logs capped for the 40 GB disk -------------------------------------
+mkdir -p /etc/docker
+cat > /etc/docker/daemon.json <<'EOF'
+{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
+EOF
+apt-get update -q
+apt-get install -y -q docker.io docker-compose-v2 git
+systemctl enable docker
+systemctl restart docker
+docker compose version
+
+# --- AWS CLI and Session Manager's agent (snaps published by AWS) -------------------------------------------------
+snap install aws-cli --classic
+ln -sf /snap/bin/aws /usr/local/bin/aws
+snap list amazon-ssm-agent >/dev/null 2>&1 || snap install amazon-ssm-agent --classic
+agent=snap.amazon-ssm-agent.amazon-ssm-agent.service
+systemctl stop "$agent" || true
+# The activation registers one machine only; the agent then keeps the role's short-lived keys in
+# /root/.aws/credentials, fresh.
+/snap/amazon-ssm-agent/current/amazon-ssm-agent -register -y -id '${activation_id}' -code '${activation_code}' -region '${region}'
+systemctl enable "$agent"
+systemctl start "$agent"
+
+# --- The role's keys for the server (uid 10001), copied whenever the agent replaces them --------------------------
+install -d -o 10001 -g 10001 -m 700 /srv/scraptron/aws
+cat > /usr/local/sbin/scraptron-aws-creds <<'EOF'
+#!/bin/sh
+# Copies the keys SSM Agent keeps in root's credentials file to where the server reads them (read-only).
+set -eu
+src=/root/.aws/credentials
+dst=/srv/scraptron/aws/credentials
+[ -f "$src" ] || exit 0
+install -o 10001 -g 10001 -m 400 "$src" "$dst.new"
+mv -f "$dst.new" "$dst"
+EOF
+chmod 755 /usr/local/sbin/scraptron-aws-creds
+cat > /etc/systemd/system/scraptron-aws-creds.service <<'EOF'
+[Unit]
+Description=Copy the AWS role keys for Scraptron
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/scraptron-aws-creds
+EOF
+cat > /etc/systemd/system/scraptron-aws-creds.path <<'EOF'
+[Unit]
+Description=Watch the AWS role keys for Scraptron
+[Path]
+PathChanged=/root/.aws/credentials
+[Install]
+WantedBy=multi-user.target
+EOF
+# A timer too, in case a change is missed (the agent replaces the keys well before they expire).
+cat > /etc/systemd/system/scraptron-aws-creds.timer <<'EOF'
+[Unit]
+Description=Copy the AWS role keys for Scraptron every 10 minutes
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=10min
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now scraptron-aws-creds.path scraptron-aws-creds.timer
+for _ in $(seq 1 30); do [ -f /root/.aws/credentials ] && break; sleep 2; done
+/usr/local/sbin/scraptron-aws-creds
+[ -f /srv/scraptron/aws/credentials ] && echo "== role keys are in place" || echo "== no role keys yet: check the agent (journalctl -u $agent)"
+
+# --- The code -----------------------------------------------------------------------------------------------------
+app=/opt/scraptron
+[ -d "$app/.git" ] || git clone --depth 1 --branch '${repo_ref}' '${repo_url}' "$app"
+
+# --- Settings: made here, so the database password never leaves the machine ---------------------------------------
+env_file="$app/deploy/ec2/.env"
+if [ ! -f "$env_file" ]; then
+  umask 077
+  cat > "$env_file" <<EOF
+SCRAPTRON_DOMAIN=${domain}
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+SCRAPTRON_DATA=/srv/scraptron
+SCRAPTRON_MAIL_FROM="${mail_from}"
+SCRAPTRON_CONTACT_TO=${contact_to}
+SCRAPTRON_SES_REGION=${region}
+SCRAPTRON_SITE_URL=${site_url}
+SCRAPTRON_AWS_CREDENTIALS_FILE=/aws/credentials
+EOF
+  if [ '${demo_days}' != '0' ]; then
+    echo 'SCRAPTRON_DEMO_DAYS=${demo_days}' >> "$env_file"
+  fi
+fi
+
+mkdir -p /srv/scraptron/scraptron/worker-binaries /srv/scraptron/postgres /srv/scraptron/caddy
+chown -R 10001 /srv/scraptron/scraptron
+echo "== ready: run scripts/deploy.sh app on the Mac to start Scraptron at https://${domain}"

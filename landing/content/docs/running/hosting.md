@@ -18,6 +18,8 @@ Set `SCRAPTRON_PUBLIC_URL=https://scraptron.example.com` and the server runs in 
 
 `deploy/terraform` makes, in one `apply`: a small arm64 instance (`t4g.small`), an Elastic IP, a security group with only 80 and 443 open, Session Manager instead of SSH, a daily disk snapshot, and starts Postgres, Scraptron and Caddy (automatic HTTPS) on it.
 
+Cheaper: set `lightsail_bundle = "micro_3_0"` and `app_host = "lightsail"` for a Lightsail machine (1 GiB, about $7 a month with its address and disk). It joins Session Manager as a hybrid node, so it gets short-lived keys and stores none, and `scripts/deploy.sh app` builds the image on your machine (1 GiB can't compile it). See `deploy/terraform/README.md`.
+
 ```bash
 cd deploy/terraform && cp terraform.tfvars.example terraform.tfvars
 ```

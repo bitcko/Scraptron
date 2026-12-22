@@ -1,37 +1,27 @@
 output "url" {
-  description = "Where Scraptron answers (on Lightsail, once scripts/deploy.sh app has started it)."
-  value       = "https://${local.app_domain}"
+  description = "Where Scraptron answers (once scripts/deploy.sh app has started it)."
+  value       = "https://${local.lightsail_domain}"
 }
 
 output "public_ip" {
-  description = "The app machine's address (Elastic IP on EC2, static IP on Lightsail). Point your domain's A record here."
-  value       = local.app_ip
-}
-
-output "app_host" {
-  description = "Which machine serves the app: ec2 or lightsail."
-  value       = var.app_host
+  description = "The Lightsail machine's static IP. Point your domain's A record here (DNS only)."
+  value       = local.lightsail ? local.lightsail_ip : null
 }
 
 output "server_platform" {
   description = "What scripts/deploy.sh builds the server image (and the worker-binaries carrier image) for."
-  value       = local.on_lightsail ? "linux/amd64" : "linux/arm64"
+  value       = "linux/amd64"
 }
 
-# On Lightsail: the managed-instance id (mi-…) the machine got when it joined Session Manager. Empty until it has
-# joined; then run ./tf.sh apply (or apply -refresh-only) once more.
+# The managed-instance id (mi-…) the machine got when it joined Session Manager. Empty until it has joined; then
+# run ./tf.sh apply -refresh-only once more.
 output "instance_id" {
-  value = local.on_lightsail ? local.lightsail_instance_id : aws_instance.this.id
-}
-
-output "lightsail_ip" {
-  description = "The Lightsail machine's static IP, while both machines exist."
-  value       = local.lightsail ? local.lightsail_ip : null
+  value = local.lightsail_instance_id
 }
 
 output "connect" {
   description = "Open a shell on the app machine without SSH."
-  value       = "aws ssm start-session ${local.profile_flag}--region ${var.region} --target ${local.on_lightsail ? (local.lightsail_instance_id != "" ? local.lightsail_instance_id : "<not joined yet>") : aws_instance.this.id}"
+  value       = "aws ssm start-session ${local.profile_flag}--region ${var.region} --target ${local.lightsail_instance_id != "" ? local.lightsail_instance_id : "<not joined yet>"}"
 }
 
 output "setup_code" {
@@ -39,9 +29,9 @@ output "setup_code" {
   value       = "Open a shell (the connect output), then: sudo cat /srv/scraptron/scraptron/setup-code"
 }
 
-output "build_log" {
-  description = "Follow the first start."
-  value       = "sudo tail -f /var/log/scraptron-setup.log"
+output "setup_log" {
+  description = "The machine's first start."
+  value       = "sudo cat /var/log/scraptron-setup.log"
 }
 
 output "landing_cloudfront_domain" {
@@ -82,7 +72,7 @@ output "landing_build_env" {
 output "dns_records" {
   description = "Every DNS record to add at your DNS host (DNS only, not proxied: Caddy and CloudFront need the traffic)."
   value = concat(
-    [{ type = "A", name = var.domain, value = local.app_ip }],
+    local.lightsail ? [{ type = "A", name = local.domain, value = local.lightsail_ip }] : [],
     # The landing site: Cloudflare flattens a CNAME at the bare domain. Only once landing_attach_domain is on.
     local.landing && var.landing_attach_domain ? [
       { type = "CNAME", name = var.landing_domain, value = aws_cloudfront_distribution.landing[0].domain_name },

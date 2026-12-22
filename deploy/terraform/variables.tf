@@ -16,20 +16,8 @@ variable "name" {
   default     = "scraptron"
 }
 
-variable "instance_type" {
-  description = "A small arm64 instance. t4g.micro (1 GiB) runs Scraptron when images are built elsewhere (scripts/deploy.sh does by default); building on the instance (BUILD=server) needs t4g.small (2 GiB, with the swap file this sets up) or larger."
-  type        = string
-  default     = "t4g.small"
-}
-
-variable "disk_gb" {
-  description = "Size of the root disk (gp3, encrypted). It holds Docker images, the build cache and the data."
-  type        = number
-  default     = 30
-}
-
 variable "domain" {
-  description = "The DNS name people and workers use. Empty: <elastic-ip>.sslip.io, which needs no DNS setup."
+  description = "The DNS name people and workers use. Empty: <static-ip>.sslip.io, which needs no DNS setup."
   type        = string
   default     = ""
 }
@@ -44,29 +32,6 @@ variable "repo_ref" {
   description = "The branch or tag to deploy."
   type        = string
   default     = "main"
-}
-
-variable "github_token_parameter" {
-  description = "Name of an SSM SecureString holding a read-only GitHub token, only for a private repository (a fork you keep private). Empty for a public one."
-  type        = string
-  default     = ""
-}
-
-variable "ssh_key_name" {
-  description = "An existing EC2 key pair for SSH. Empty: no SSH, use Session Manager."
-  type        = string
-  default     = ""
-}
-
-variable "ssh_cidr" {
-  description = "Who may reach port 22 when ssh_key_name is set, e.g. your own address with /32."
-  type        = string
-  default     = ""
-
-  validation {
-    condition     = var.ssh_cidr == "" || can(cidrhost(var.ssh_cidr, 0))
-    error_message = "ssh_cidr must be a CIDR block such as 203.0.113.7/32, or empty."
-  }
 }
 
 variable "snapshots" {
@@ -159,13 +124,3 @@ variable "lightsail_bundle" {
   default     = ""
 }
 
-variable "app_host" {
-  description = "Which machine serves the app: ec2 or lightsail. The outputs (instance_id, public_ip, url, dns_records) and scripts/deploy.sh follow it."
-  type        = string
-  default     = "ec2"
-
-  validation {
-    condition     = contains(["ec2", "lightsail"], var.app_host)
-    error_message = "app_host is ec2 or lightsail."
-  }
-}

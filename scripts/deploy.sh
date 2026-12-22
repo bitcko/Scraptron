@@ -3,9 +3,8 @@
 #
 #   AWS_PROFILE=<profile> scripts/deploy.sh app|landing|workers|workers-all|all
 #
-#   app      build the server image of the public repository's main here (linux/amd64 for Lightsail, linux/arm64
-#            for EC2: Terraform's server_platform), push it to ECR, and have the app machine pull it and restart the
-#            server (demo accounts live on it too)
+#   app      build the server image of the public repository's main here (linux/amd64), push it to ECR, and have
+#            the Lightsail machine pull it and restart the server (demo accounts live on it too)
 #   landing  build the landing site (a static Next.js export) from main and publish it to S3 behind CloudFront
 #   workers  build scraptron for this machine's platform (e.g. Darwin-arm64) and put it on the server, so the
 #            install line and self-update can hand it to workers like this one (the server is Linux)
@@ -16,14 +15,13 @@
 # Push to the public repository's main first: that is what gets deployed.
 # Everything goes over HTTPS (AWS APIs, Session Manager): no SSH, so it works on networks that block port 22.
 #
-# The image is built here by default: it needs Docker (with buildx) and Docker Hub reachable from this machine.
-# BUILD=server builds it on the instance instead (EC2 only: 10 to 40 minutes, and only on a t4g.small or larger;
-# a t4g.micro or a Lightsail micro_3_0 has too little memory to compile the server).
+# The image is always built here: it needs Docker (with buildx) and Docker Hub reachable from this machine. The
+# app machine (1 GiB) has too little memory to compile the server.
 set -euo pipefail
 
 target=${1:-}
 case "$target" in app | landing | workers | workers-all | all) ;; *)
-  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
   ;;
 esac
@@ -70,12 +68,6 @@ repo_url=$(tfvar repo_url)
 repo_url=${repo_url:-https://github.com/bitcko/Scraptron.git}
 branch=$(tfvar repo_ref)
 branch=${branch:-main}
-build=${BUILD:-local}
-case "$build" in local | server) ;; *)
-  echo "BUILD is local (the default: build here) or server (build on the instance), not $build." >&2
-  exit 2
-  ;;
-esac
 
 # Every step needs a live AWS session, and an `aws login` session runs out after a while. Check first, so an
 # expired one says so instead of failing halfway through a deploy.
@@ -115,7 +107,7 @@ on_instance() {
   [ "$status" = Success ] || { echo "Failed on the instance ($status)." >&2; return 1; }
 }
 
-# The app machine's id for Session Manager: i-… on EC2, mi-… on Lightsail (once it has joined).
+# The app machine's id for Session Manager (mi-…, once it has joined).
 app_instance() {
   local id
   if id=$(out instance_id 2>/dev/null); then
@@ -127,7 +119,7 @@ app_instance() {
   return 1
 }
 
-# BUILD=local: a clean copy of the published commit to build from (no build output, no local settings), so the
+# A clean copy of the published commit to build from (no build output, no local settings), so the
 # image is the code the instance checks out, whatever this checkout has.
 ctx=""
 cleanup() {
@@ -151,29 +143,17 @@ build_here() {
   docker buildx build --platform "$platform" -t "$image" --push "$ctx"
 }
 
-# app. The instance moves /opt/scraptron to the published commit (its .env stays: git ignores it), then
-# builds the image there (or pulls the one built here), and restarts only that server and Caddy.
+# app. The machine moves /opt/scraptron to the published commit (its .env stays: git ignores it), pulls the
+# image built here, and restarts only that server and Caddy.
 deploy_server() {
   local which=$1 service var instance get
   case "$which" in app) service=scraptron var=SCRAPTRON_APP_IMAGE ;; esac
-  if [ "$build" = server ] && [ "$(out app_host)" = lightsail ]; then
-    echo "BUILD=server isn't possible on Lightsail: 1 GiB can't compile the server. Build here (the default)." >&2
-    exit 2
-  fi
   instance=$(app_instance)
-  if [ "$build" = local ]; then
-    build_here
-    get="aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${image%%/*}' >/dev/null
+  build_here
+  get="aws ecr get-login-password --region '$region' | docker login --username AWS --password-stdin '${image%%/*}' >/dev/null
 sed -i '/^$var=/d' .env && echo '$var=$image' >> .env
 \$dc pull $service"
-  else
-    get="sed -i '/^$var=/d' .env && echo '$var=scraptron-server:${published:0:12}' >> .env
-if ! docker image inspect 'scraptron-server:${published:0:12}' >/dev/null 2>&1; then
-  echo \"building scraptron-server:${published:0:12} (10 to 40 minutes on this instance)\"
-  docker build -q -t 'scraptron-server:${published:0:12}' /opt/scraptron
-fi"
-  fi
-  say "Updating $which on $instance (build: $build)"
+  say "Updating $which on $instance"
   # The instance fetches the very commit this deploy built, not the branch: a local build can take half an
   # hour, and a branch that moved meanwhile would no longer have that commit at depth 1.
   on_instance "$instance" "set -euo pipefail

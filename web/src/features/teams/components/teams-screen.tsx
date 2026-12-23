@@ -141,23 +141,23 @@ function TeamDialog({ open, onOpenChange, team, vm }: { open: boolean; onOpenCha
         <Field label={t('Teams.description')}>
           <Textarea rows={2} {...register('description')} />
         </Field>
-        <Field label={t('Teams.color')} error={errors.color?.message}>
+        <Field group label={t('Teams.color')} error={errors.color?.message}>
           <div className="flex flex-wrap items-center gap-2">
             {COLORS.map((c) => (
               <button key={c} type="button" aria-label={c} aria-pressed={color === c} onClick={() => setValue('color', c)}
-                className="h-7 w-7 rounded-full ring-offset-2 ring-offset-surface aria-pressed:ring-2 aria-pressed:ring-fg" style={{ background: c }} />
+                className="h-8 w-8 cursor-pointer rounded-full ring-offset-2 ring-offset-surface aria-pressed:ring-2 aria-pressed:ring-fg" style={{ background: c }} />
             ))}
-            <Input className="w-28 font-mono" {...register('color', { validate: (v) => (checkColor(v) ? t('Errors.color') : true) })} />
+            <Input aria-label={t('Teams.color')} aria-invalid={!!errors.color} className="w-28 font-mono" {...register('color', { validate: (v) => (checkColor(v) ? t('Errors.color') : true) })} />
           </div>
         </Field>
-        <Field label={t('Teams.members')}>
+        <Field group label={t('Teams.members')}>
           <CheckList label={t('Teams.members')} items={vm.agents} selected={members} empty={t('Teams.noAgents')}
             onToggle={(id, on) => setMembers((m) => (on ? [...m, id] : m.filter((x) => x !== id)))}
             render={(a) => (<><AgentAvatar agent={a} size={24} /><span className="flex-1 text-[13px]">{a.name}</span><span className="text-[12px] text-muted">{a.role}</span></>)} />
         </Field>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)}>{t('Common.cancel')}</Button>
-          <Button type="submit" variant="primary" disabled={busy}>{busy ? t('Common.saving') : team ? t('Common.save') : t('Common.create')}</Button>
+          <Button type="submit" variant="primary" loading={busy}>{team ? t('Common.save') : t('Common.create')}</Button>
         </DialogFooter>
       </form>
     </Dialog>

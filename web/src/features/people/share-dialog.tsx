@@ -156,7 +156,7 @@ function ShareForm({ initial, projects, busy, onCancel, onSubmit }: {
       {access === 'run' && (
         <>
           <fieldset className="flex flex-col gap-1.5" aria-invalid={!!errors.providers || undefined}>
-            <legend className="mb-1 text-[13px] font-medium">{t('Share.tools')}</legend>
+            <legend className="mb-1 text-[12.5px] font-medium">{t('Share.tools')}</legend>
             {PROVIDERS.map((p) => (
               <label key={p} className="flex items-center gap-2 text-[13px]">
                 <input type="checkbox" value={p} className="h-4 w-4 accent-[var(--accent)]"
@@ -197,7 +197,7 @@ function ShareForm({ initial, projects, busy, onCancel, onSubmit }: {
             <span>{t('Share.allowMcp')}<span className="block text-[12px] text-muted">{t('Share.allowMcpHint')}</span></span>
           </label>
           <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1 text-[13px] font-medium">{t('Share.projects')}</legend>
+            <legend className="mb-1 text-[12.5px] font-medium">{t('Share.projects')}</legend>
             <label className="flex items-center gap-2 text-[13px]">
               <input type="radio" value="any" {...register('scope')} /> {t('Share.anyProject')}
             </label>

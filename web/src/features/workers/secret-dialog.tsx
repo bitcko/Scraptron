@@ -22,7 +22,7 @@ export function SecretDialog({ secret, networkOn, onClose }: { secret: NewWorker
       <div className="flex flex-col gap-4">
         {secret.install.length > 0 ? (
           <div className="flex flex-col gap-2">
-            <div role="tablist" aria-label={t('Workers.osLabel')} className="flex w-fit gap-1 rounded-lg border border-line bg-surface-2 p-1">
+            <div role="tablist" aria-label={t('Workers.osLabel')} className="flex h-8 w-fit gap-1 rounded-lg border border-line bg-surface-2 p-0.5">
               {systems.map((s) => (
                 <button
                   key={s.id}
@@ -30,7 +30,7 @@ export function SecretDialog({ secret, networkOn, onClose }: { secret: NewWorker
                   role="tab"
                   aria-selected={os === s.id}
                   onClick={() => setOs(s.id)}
-                  className="cursor-pointer rounded-md px-3 py-1 text-[13px] text-muted hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-sm"
+                  className="cursor-pointer rounded-md px-3 text-[13px] text-muted hover:text-fg aria-selected:bg-surface aria-selected:text-fg aria-selected:shadow-sm"
                 >
                   {s.label}
                 </button>

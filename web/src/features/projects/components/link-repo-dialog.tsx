@@ -2,7 +2,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { useTranslations } from 'use-intl'
 import type { Project, RepoCheck } from '@/domain/models'
 import { Button, Input, Switch } from '@/ui/atoms'
-import { Combobox, Field } from '@/ui/molecules'
+import { BesideField, Combobox, Field } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useLinkRepo } from './use-link-repo'
 
@@ -44,11 +44,11 @@ export function LinkRepoDialog({ project, check, onClose, onLinked }: { project:
         </>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] items-end gap-2">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1.4fr)] items-start gap-2">
             <Field label={t('Link.owner')}>
               <Controller control={control} name="owner" render={({ field }) => <Combobox {...field} options={owners.map((o) => ({ value: o, label: o }))} />} />
             </Field>
-            <span className="pb-2 text-muted">/</span>
+            <BesideField><span className="text-muted">/</span></BesideField>
             <Field label={t('Link.name')} error={errors.name?.message}>
               <Input aria-invalid={!!errors.name} {...register('name', { validate: (v) => NAME.test(v.trim()) || t('Link.nameError') })} />
             </Field>

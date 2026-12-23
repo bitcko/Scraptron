@@ -4,6 +4,7 @@ import { CircleCheck, ExternalLink } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import { ACCOUNT_PROVIDERS, type Provider, type Worker, type WorkerAccount } from '@/domain/models'
 import { Button, Input, Spinner } from '@/ui/atoms'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useAccountSignIn } from './use-accounts'
@@ -20,6 +21,7 @@ export function AccountSignInDialog({ worker, again, open, onOpenChange }: { wor
   const tc = useTranslations('Common')
   const [id, setId] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  const [codeMissing, setCodeMissing] = useState(false)
   const flow = useAccountSignIn(worker.id, id)
   const { register, control, handleSubmit, reset, getValues, formState: { errors } } = useForm<Values>({ mode: 'onTouched', defaultValues: { tool: 'claude', label: '', apiKey: '' } })
   const tool = useWatch({ control, name: 'tool' })
@@ -31,6 +33,7 @@ export function AccountSignInDialog({ worker, again, open, onOpenChange }: { wor
     if (!o) {
       setId(null)
       setCode('')
+      setCodeMissing(false)
     }
     onOpenChange(o)
   }
@@ -88,7 +91,7 @@ export function AccountSignInDialog({ worker, again, open, onOpenChange }: { wor
             <p className="flex items-center gap-2 text-[13px] text-muted"><Spinner label={t('waiting', { name: worker.name })} /> {t('waiting', { name: worker.name })}</p>
           ) : (
             <>
-              <a href={prompt.url} target="_blank" rel="noreferrer noopener" className="inline-flex w-fit items-center gap-1.5 rounded-lg bg-accent px-3 py-2 text-[13.5px] font-medium text-accent-fg hover:opacity-90">
+              <a href={prompt.url} target="_blank" rel="noreferrer noopener" className={buttonLook({ variant: 'primary', className: 'w-fit' })}>
                 <ExternalLink size={15} /> {t('open')}
               </a>
               <p className="text-[12px] text-muted">{t('privateHint')}</p>
@@ -103,11 +106,12 @@ export function AccountSignInDialog({ worker, again, open, onOpenChange }: { wor
                   className="flex flex-col gap-3"
                   onSubmit={async (e) => {
                     e.preventDefault()
+                    setCodeMissing(!code.trim())
                     if (code.trim()) await flow.sendCode.execute(a.id, code.trim())
                   }}
                 >
-                  <Field label={t('code')} hint={t('codeHint')}>
-                    <Input value={code} autoComplete="off" onChange={(e) => setCode(e.target.value)} className="font-mono" />
+                  <Field label={t('code')} hint={t('codeHint')} error={codeMissing && !code.trim() ? t('codeRequired') : undefined}>
+                    <Input value={code} autoComplete="off" aria-invalid={codeMissing && !code.trim()} onChange={(e) => setCode(e.target.value)} className="font-mono" />
                   </Field>
                   <Button type="submit" variant="primary" className="w-fit" loading={flow.sendCode.isRunning}>{t('sendCode')}</Button>
                 </form>

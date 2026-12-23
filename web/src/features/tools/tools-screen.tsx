@@ -6,6 +6,7 @@ import { Badge, Button, Input, PasswordInput, Textarea } from '@/ui/atoms'
 import { Card, CardHeader, Empty, Field, PageHeader, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { checkSlug } from './check-slug'
 import { LibraryDialog } from './library-dialog'
 import { SkillsCard } from './skills-card'
 import type { McpPreset } from './starter-library'
@@ -77,10 +78,13 @@ function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => 
   const [notes, setNotes] = useState('')
   const [secrets, setSecrets] = useState<Secret[]>([])
   const [uses, setUses] = useState({ agent_ids: [] as string[], team_ids: [] as string[], project_ids: [] as string[] })
+  // Shown from the first try to save on, and gone as soon as the field is right.
+  const [tried, setTried] = useState(false)
   // Fill the fields each time the dialog opens on a server (or on a new one).
   const [loaded, setLoaded] = useState<typeof server>(null)
   if (loaded !== server) {
     setLoaded(server)
+    setTried(false)
     if (server) {
       setName(old?.name ?? preset?.name ?? '')
       setTransport(old?.transport ?? preset?.transport ?? 'stdio')
@@ -93,6 +97,12 @@ function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => 
     }
   }
   const save = useSaveMcpServer()
+  const missing = {
+    name: checkSlug(name, 40) ? null : t('nameError'),
+    command: transport !== 'stdio' || command.trim() ? null : t('commandError'),
+    url: transport === 'stdio' || /^https?:\/\/\S+$/.test(url.trim()) ? null : t('urlError'),
+  }
+  const errors = tried ? missing : { name: null, command: null, url: null }
   const submit = () => {
     const changes: Record<string, string | null> = {}
     for (const n of old?.secret_names ?? []) if (!secrets.some((s) => s.name === n)) changes[n] = null
@@ -101,9 +111,9 @@ function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => 
   }
   return (
     <Dialog open={!!server} onOpenChange={(o) => !o && onClose()} title={old ? t('editTitle', { name: old.name }) : t('newTitle')} closeLabel={tc('close')} wide>
-      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await submit()) !== undefined) onClose() }}>
+      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); setTried(true); if (Object.values(missing).some(Boolean)) return; if ((await submit()) !== undefined) onClose() }}>
         <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
-          <Field label={t('name')} hint={t('nameHint')}><Input value={name} placeholder="github" onChange={(e) => setName(e.target.value)} /></Field>
+          <Field label={t('name')} hint={t('nameHint')} error={errors.name}><Input autoFocus aria-invalid={!!errors.name} value={name} placeholder="github" onChange={(e) => setName(e.target.value)} /></Field>
           <Field label={t('kind')}>
             <Select value={transport} onChange={(e) => setTransport(e.target.value as McpServer['transport'])}>
               {MCP_TRANSPORTS.map((x) => <option key={x} value={x}>{t(`transport.${x}`)}</option>)}
@@ -112,14 +122,14 @@ function McpServerDialog({ server, onClose }: { server: Editing; onClose: () => 
         </div>
         {transport === 'stdio' ? (
           <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={t('command')} hint={t('commandHint')}><Input value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} /></Field>
+            <Field label={t('command')} hint={t('commandHint')} error={errors.command}><Input aria-invalid={!!errors.command} value={command} placeholder="npx" onChange={(e) => setCommand(e.target.value)} /></Field>
             <Field label={t('args')} hint={t('argsHint')}><Textarea rows={3} className="font-mono text-[12.5px]" value={args} placeholder={'-y\n@modelcontextprotocol/server-github'} onChange={(e) => setArgs(e.target.value)} /></Field>
           </div>
         ) : (
-          <Field label={t('url')}><Input value={url} placeholder="https://mcp.example.com/mcp" onChange={(e) => setUrl(e.target.value)} /></Field>
+          <Field label={t('url')} error={errors.url}><Input aria-invalid={!!errors.url} value={url} placeholder="https://mcp.example.com/mcp" onChange={(e) => setUrl(e.target.value)} /></Field>
         )}
         <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-[13px] font-medium">{transport === 'http' ? t('headers') : t('env')}</legend>
+          <legend className="mb-1 text-[12.5px] font-medium">{transport === 'http' ? t('headers') : t('env')}</legend>
           <p className="text-[12px] text-muted">{t('secretsHint')}</p>
           {secrets.map((s, i) => (
             <div key={i} className="flex gap-2">

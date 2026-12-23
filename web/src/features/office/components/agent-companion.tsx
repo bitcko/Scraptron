@@ -7,6 +7,7 @@ import { AgentAvatar, AgentStateBadge, AgentStateDot } from '@/features/shared/s
 import { cn } from '@/lib/utils'
 import { robotHeadOf } from '@/ui/robot-avatars'
 import { Button } from '@/ui/atoms'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { timeAgo } from '@/ui/format'
 import { agentShape } from '../scene/robot-shape'
 import type { CompanionScene } from '../scene/companion'
@@ -162,7 +163,7 @@ export function AgentCompanion() {
               </Button>
             )}
             {vm.pageLink && !vm.isBoss && (
-              <Link to={vm.pageLink} onClick={() => setOpen(false)} className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium text-muted hover:bg-surface-2 hover:text-fg">
+              <Link to={vm.pageLink} onClick={() => setOpen(false)} className={buttonLook({ variant: 'ghost', size: 'sm' })}>
                 <ExternalLink size={13} /> {t('agentPage')}
               </Link>
             )}

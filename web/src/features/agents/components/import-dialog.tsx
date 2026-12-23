@@ -4,6 +4,7 @@ import { useTranslations } from 'use-intl'
 import { PROVIDERS, TOOL_INFO, type AgentTool, type Provider } from '@/domain/models'
 import { routes } from '@/lib/routes'
 import { Button } from '@/ui/atoms'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { Field, LoadingSkeleton, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useImportAgents } from '../use-agents-view-model'
@@ -30,7 +31,7 @@ export function ImportAgentsDialog({ open, onOpenChange }: { open: boolean; onOp
       ) : vm.machines.length === 0 ? (
         <div className="flex flex-col gap-3 text-[13px]">
           <p>{t('importNoMachine')}</p>
-          <Link to={routes.workers} className="inline-flex h-9 items-center self-start rounded-lg border border-line px-3.5 font-medium hover:bg-surface-2" onClick={() => onOpenChange(false)}>{t('importOpenWorkers')}</Link>
+          <Link to={routes.workers} className={buttonLook({ className: 'self-start' })} onClick={() => onOpenChange(false)}>{t('importOpenWorkers')}</Link>
         </div>
       ) : (
         <form

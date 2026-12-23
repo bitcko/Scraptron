@@ -106,7 +106,7 @@ export function TaskFormDialog({ open, onOpenChange, task, projects, teams, agen
           <div className="grid gap-x-6 gap-y-5 md:grid-cols-[minmax(0,1fr)_17rem]">
             <div className="flex min-w-0 flex-col gap-5">
               <Field label={t('Tasks.titleField')} error={errors.title?.message}>
-                <Input autoFocus={!task} placeholder={t('Tasks.titlePlaceholder')} aria-invalid={!!errors.title} className="h-10 text-[16px] font-semibold tracking-[-0.01em]"
+                <Input autoFocus={!task} placeholder={t('Tasks.titlePlaceholder')} aria-invalid={!!errors.title} className="text-[15px] font-semibold tracking-[-0.01em]"
                   {...register('title', { validate: (v) => { const k = checkName(v); return k ? t(`Errors.${k}`) : true } })} />
               </Field>
               {task && <WorkWarning task={task} className="text-[13px]" />}

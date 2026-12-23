@@ -1,7 +1,7 @@
 import { AlertTriangle, CheckCircle2, GitBranch, GitPullRequest, XCircle } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import type { RepoCheck } from '@/domain/models'
-import { Spinner } from '@/ui/atoms'
+import { Button, Spinner } from '@/ui/atoms'
 import { errorMessage } from '@/ui/error-message'
 
 /** What the worker found: found and linked, found but local only, or not found (with why). */
@@ -39,9 +39,9 @@ export function RepoStatus({ loading, check, error, branch, compact = false, onL
         <div className="flex flex-wrap items-start gap-2">
           <p className={`${line} min-w-0 flex-1 text-warn`}><AlertTriangle size={15} className="mt-0.5 shrink-0" /> {t('localOnly')}</p>
           {onLink && (
-            <button type="button" onClick={onLink} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-accent px-3 text-[13px] font-medium text-accent-fg hover:brightness-110">
+            <Button variant="primary" className="shrink-0" onClick={onLink}>
               <GitPullRequest size={14} /> {t('linkButton')}
-            </button>
+            </Button>
           )}
         </div>
       )}

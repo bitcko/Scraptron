@@ -6,6 +6,7 @@ import { Badge, Button, Input, Textarea } from '@/ui/atoms'
 import { Card, CardHeader, Empty, Field } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { checkSlug } from './check-slug'
 import { useSaveSkill, useSkills } from './use-tools'
 import { UsesPicker } from './uses-picker'
 
@@ -68,10 +69,13 @@ function SkillDialog({ skill, onClose }: { skill: Skill | 'new' | null; onClose:
   const [description, setDescription] = useState('')
   const [body, setBody] = useState('')
   const [uses, setUses] = useState<McpUses>({ agent_ids: [], team_ids: [], project_ids: [] })
+  // Shown from the first try to save on, and gone as soon as the field is right.
+  const [tried, setTried] = useState(false)
   // Fill the fields each time the dialog opens on a skill (or on a new one).
   const [loaded, setLoaded] = useState<typeof skill>(null)
   if (loaded !== skill) {
     setLoaded(skill)
+    setTried(false)
     if (skill) {
       setName(old?.name ?? '')
       setDescription(old?.description ?? '')
@@ -80,12 +84,14 @@ function SkillDialog({ skill, onClose }: { skill: Skill | 'new' | null; onClose:
     }
   }
   const save = useSaveSkill()
+  const missing = { name: checkSlug(name, 64) ? null : t('nameError'), description: description.trim() ? null : t('descriptionError') }
+  const errors = tried ? missing : { name: null, description: null }
   const files = Object.keys(old?.files ?? {})
   return (
     <Dialog open={!!skill} onOpenChange={(o) => !o && onClose()} title={old ? t('editTitle', { name: old.name }) : t('newTitle')} closeLabel={tc('close')} wide>
-      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); if ((await save.execute(old?.id ?? null, { name: name.trim(), description: description.trim(), body }, uses)) !== undefined) onClose() }}>
-        <Field label={t('name')} hint={t('nameHint')}><Input value={name} placeholder="release-steps" onChange={(e) => setName(e.target.value)} /></Field>
-        <Field label={t('description')} hint={t('descriptionHint')}><Input value={description} placeholder={t('descriptionPlaceholder')} onChange={(e) => setDescription(e.target.value)} /></Field>
+      <form className="flex flex-col gap-3" noValidate onSubmit={async (e) => { e.preventDefault(); setTried(true); if (Object.values(missing).some(Boolean)) return; if ((await save.execute(old?.id ?? null, { name: name.trim(), description: description.trim(), body }, uses)) !== undefined) onClose() }}>
+        <Field label={t('name')} hint={t('nameHint')} error={errors.name}><Input autoFocus aria-invalid={!!errors.name} value={name} placeholder="release-steps" onChange={(e) => setName(e.target.value)} /></Field>
+        <Field label={t('description')} hint={t('descriptionHint')} error={errors.description}><Input aria-invalid={!!errors.description} value={description} placeholder={t('descriptionPlaceholder')} onChange={(e) => setDescription(e.target.value)} /></Field>
         <Field label={t('body')} hint={t('bodyHint')}><Textarea rows={10} className="font-mono text-[12.5px]" value={body} onChange={(e) => setBody(e.target.value)} /></Field>
         {files.length > 0 && <p className="text-[12px] text-muted">{t('files', { files: files.join(', ') })}</p>}
         <UsesPicker value={uses} onChange={setUses} />

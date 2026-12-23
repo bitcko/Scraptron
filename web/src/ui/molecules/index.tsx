@@ -26,6 +26,19 @@ export function Field({ label, hint, error, children, className, group }: { labe
   )
 }
 
+/**
+ * A button (or a sign) in a row with Fields, level with their inputs. The row is `items-start`: a hint or an error under
+ * one field then leaves the rest of the row where it is, which `items-end` doesn't.
+ */
+export function BesideField({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={cn('flex flex-col gap-1.5', className)}>
+      <span aria-hidden className="text-[12.5px]">&nbsp;</span>
+      <div className="flex h-8 items-center">{children}</div>
+    </div>
+  )
+}
+
 export function Card({ className, children }: { className?: string; children: ReactNode }) {
   return <section className={cn('rounded-xl border border-line bg-surface', className)}>{children}</section>
 }

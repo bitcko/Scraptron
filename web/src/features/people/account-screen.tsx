@@ -6,6 +6,7 @@ import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { personInitials } from '@/domain/services'
 import { Badge, Button, Input } from '@/ui/atoms'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { useAccountViewModel } from './use-people'
 import { WorkspaceCard } from './workspace-card'
@@ -50,7 +51,7 @@ export function AccountScreen() {
         <Card className="flex flex-col gap-3 p-4">
           <h2 className="flex items-center gap-2 font-semibold"><ShieldCheck size={16} className="text-muted" /> {t('Account.security')}</h2>
           <p className="text-[13px] text-muted">{me.two_factor ? t('Account.securityOn') : t('Account.securityOff')}</p>
-          <Link to={routes.security} className="inline-flex h-9 items-center self-start rounded-lg border border-line px-3.5 font-medium hover:bg-surface-2">{t('Account.openSecurity')}</Link>
+          <Link to={routes.security} className={buttonLook({ className: 'self-start' })}>{t('Account.openSecurity')}</Link>
         </Card>
         <div className="lg:col-span-2">
           <DevicesCard />

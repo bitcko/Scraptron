@@ -167,7 +167,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
         onBlur={onBlur}
         className={cn(
           'flex w-full cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface pr-2 pl-2.5 text-left shadow-sm transition-[border-color,box-shadow] duration-150 hover:border-muted/40 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted aria-[invalid=true]:border-danger',
-          size === 'sm' ? 'h-7 text-[12.5px]' : 'h-8 text-[13.5px]',
+          size === 'sm' ? 'h-8 text-[12.5px]' : 'h-8 text-[13.5px]',
           open && 'border-accent ring-3 ring-accent/15',
         )}
       >

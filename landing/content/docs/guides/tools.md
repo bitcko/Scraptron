@@ -27,7 +27,7 @@ Adding a server opens its form already filled in. If it needs a key (GitHub, Sen
 
 ## Your own MCP servers
 
-**Add MCP server:** a program it runs (`npx` and its arguments) or a remote `https://` address.
+**Add MCP server:** a program it runs (`npx` and its arguments) or a remote `https://` address. Name it with lowercase letters, digits and dashes, like `github`; the form says next to each field what is missing.
 
 - **Keys** go in environment variables (or headers for a remote server). They are kept encrypted and never shown again; the list shows only their names.
 - Agents use a server's tools without asking in **Accept edits** and **Auto**. In **Ask** and **Plan only** they can't, because nobody is there to approve each call.

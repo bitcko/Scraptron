@@ -5,7 +5,7 @@ import { useTranslations } from 'use-intl'
 import { ACCESS_SCOPES, type AccessToken, type NewAccessToken } from '@/domain/models'
 import { timeAgo } from '@/ui/format'
 import { Badge, Button, Input } from '@/ui/atoms'
-import { Card, CardHeader, Field, Select } from '@/ui/molecules'
+import { BesideField, Card, CardHeader, Field, Select } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useAccessTokens } from './use-access-tokens'
 
@@ -38,7 +38,7 @@ export function AccessTokensCard() {
       <div className="flex flex-col gap-4 p-4">
         <form
           noValidate
-          className="grid gap-3 sm:grid-cols-[1fr_12rem_auto] sm:items-end"
+          className="grid gap-3 sm:grid-cols-[1fr_12rem_auto]"
           onSubmit={handleSubmit(async (v) => {
             const r = await make.execute(v)
             if (r !== undefined) {
@@ -56,7 +56,7 @@ export function AccessTokensCard() {
               {ACCESS_SCOPES.map((s) => <option key={s} value={s}>{t(`scopes.${s}`)}</option>)}
             </Select>
           </Field>
-          <Button type="submit" variant="primary" loading={make.isRunning}>{t('make')}</Button>
+          <BesideField className="max-sm:[&>span]:hidden"><Button type="submit" variant="primary" loading={make.isRunning}>{t('make')}</Button></BesideField>
         </form>
 
         {made && (

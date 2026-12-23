@@ -25,10 +25,10 @@ export function LibraryDialog({ open, onOpenChange, onPickServer }: { open: bool
     <Dialog open={open} onOpenChange={onOpenChange} title={t('title')} description={t('sub')} closeLabel={tc('close')} wide>
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label={t('title')} className="flex gap-1 rounded-lg bg-surface-2 p-1">
+          <div role="tablist" aria-label={t('title')} className="flex h-8 gap-1 rounded-lg bg-surface-2 p-0.5">
             {(['mcp', 'skills'] as const).map((k) => (
               <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-                className={cn('flex cursor-pointer items-center gap-1.5 rounded-md px-3 py-1 text-[13px] font-medium', tab === k ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg')}>
+                className={cn('flex cursor-pointer items-center gap-1.5 rounded-md px-3 text-[13px] font-medium', tab === k ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg')}>
                 {k === 'mcp' ? <Plug size={13} aria-hidden /> : <BookOpen size={13} aria-hidden />}
                 {k === 'mcp' ? t('mcpTab', { n: MCP_PRESETS.length }) : t('skillsTab', { n: SKILL_PRESETS.length })}
               </button>

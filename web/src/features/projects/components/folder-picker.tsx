@@ -118,7 +118,7 @@ export function FolderPicker({ workers, workerId, start, onPick, onClose, git = 
                   </span>
                 )}
                 {e.git && (
-                  <Button size="sm" variant="primary" className="mr-1.5 h-7 shrink-0 px-2 text-[12px]" aria-label={t('Folders.chooseNamed', { name: e.name })} onClick={() => onPick(join(e.name), wid)}>
+                  <Button size="sm" variant="primary" className="mr-1.5 shrink-0" aria-label={t('Folders.chooseNamed', { name: e.name })} onClick={() => onPick(join(e.name), wid)}>
                     {t('Folders.choose')}
                   </Button>
                 )}

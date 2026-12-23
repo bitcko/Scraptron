@@ -9,7 +9,7 @@ import type { NewInvite, ResetLink, User } from '@/domain/models'
 import { QueryState } from '@/features/shared/page'
 import { Badge, Button, Input } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
-import { Card, CardHeader, Field, LoadMore, NoResults, PageHeader, SearchInput, Select } from '@/ui/molecules'
+import { BesideField, Card, CardHeader, Field, LoadMore, NoResults, PageHeader, SearchInput, Select } from '@/ui/molecules'
 import { useSearchList } from '@/features/shared/use-paged'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
@@ -210,13 +210,15 @@ function AppNetworkCard({ network, busy, onSet }: { network: { enabled: boolean;
         </div>
         <Badge tone={network.enabled ? 'green' : 'slate'}>{network.enabled ? t('open') : t('closed')}</Badge>
       </div>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
+      <div className="mt-3 flex flex-wrap items-start gap-3">
         <Field label={t('address')} hint={t('addressHint')} className="w-64">
           <Input value={address} disabled={network.enabled} onChange={(e) => setAddress(e.target.value)} className="font-mono" />
         </Field>
-        <Button variant={network.enabled ? 'secondary' : 'primary'} disabled={busy} onClick={() => onSet(!network.enabled, network.enabled ? undefined : address.trim())}>
-          {network.enabled ? t('close') : t('openButton')}
-        </Button>
+        <BesideField>
+          <Button variant={network.enabled ? 'secondary' : 'primary'} disabled={busy} onClick={() => onSet(!network.enabled, network.enabled ? undefined : address.trim())}>
+            {network.enabled ? t('close') : t('openButton')}
+          </Button>
+        </BesideField>
       </div>
       {network.enabled && network.urls.length > 0 && (
         <p className="mt-3 text-[13px]">

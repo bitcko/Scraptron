@@ -5,6 +5,7 @@ import { useTranslations } from 'use-intl'
 import type { TwoFactorSetup } from '@/domain/models'
 import { useMe } from '@/features/auth/use-auth'
 import { Badge, Button, CodeInput, PasswordInput } from '@/ui/atoms'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { AccessTokensCard } from './access-tokens-card'
@@ -222,7 +223,7 @@ function RecoveryCodesDialog({ codes, onClose }: { codes: string[]; onClose: () 
       <div className="mt-3 flex gap-2">
         <Button onClick={async () => { await navigator.clipboard?.writeText(text); setCopied(true) }}><Copy size={14} /> {copied ? t('Invite.copied') : t('Invite.copyShort')}</Button>
         <a
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line bg-surface px-3.5 font-medium hover:bg-surface-2"
+          className={buttonLook()}
           download="scraptron-recovery-codes.txt"
           href={`data:text/plain;charset=utf-8,${encodeURIComponent(text + '\n')}`}
         >

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { WorkerNetwork } from '@/domain/models'
 import { Badge, Button, Input } from '@/ui/atoms'
-import { Card, Field } from '@/ui/molecules'
+import { BesideField, Card, Field } from '@/ui/molecules'
 
 /** Whether other machines can reach this server to join as workers, and the address it listens on. */
 export function NetworkCard({ network, busy, onSet }: { network: WorkerNetwork | null; busy: boolean; onSet: (on: boolean, address?: string) => void }) {
@@ -36,13 +36,15 @@ export function NetworkCard({ network, busy, onSet }: { network: WorkerNetwork |
         </div>
         <Badge tone={network.enabled ? 'green' : 'slate'}>{network.enabled ? t('listening') : t('off')}</Badge>
       </div>
-      <div className="mt-3 flex flex-wrap items-end gap-3">
+      <div className="mt-3 flex flex-wrap items-start gap-3">
         <Field label={t('address')} hint={t('addressHint')} className="w-64">
           <Input value={address} disabled={network.enabled} onChange={(e) => setAddress(e.target.value)} className="font-mono" />
         </Field>
-        <Button variant={network.enabled ? 'secondary' : 'primary'} disabled={busy} onClick={() => onSet(!network.enabled, network.enabled ? undefined : address.trim())}>
-          {network.enabled ? t('turnOff') : t('turnOn')}
-        </Button>
+        <BesideField>
+          <Button variant={network.enabled ? 'secondary' : 'primary'} disabled={busy} onClick={() => onSet(!network.enabled, network.enabled ? undefined : address.trim())}>
+            {network.enabled ? t('turnOff') : t('turnOn')}
+          </Button>
+        </BesideField>
       </div>
       {network.enabled && network.urls.length > 0 && (
         <p className="mt-3 text-[13px]">

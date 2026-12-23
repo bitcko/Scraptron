@@ -12,7 +12,7 @@ export function ChatQueue({ vm, name, focusBox }: { vm: ChatViewModel; name: str
         <Clock size={13} aria-hidden />
         <span className="flex-1">{vm.working ? t('Chat.queuedWhile', { name, n: vm.queued.length }) : t('Chat.queuedStopped', { n: vm.queued.length })}</span>
         {!vm.working && (
-          <Button size="sm" variant="primary" className="h-7 px-2.5 text-[12px]" onClick={async () => { await vm.sendQueued.execute(); focusBox() }} loading={vm.sendQueued.isRunning}>
+          <Button size="sm" variant="primary" onClick={async () => { await vm.sendQueued.execute(); focusBox() }} loading={vm.sendQueued.isRunning}>
             <Send size={12} /> {t('Chat.sendQueued')}
           </Button>
         )}

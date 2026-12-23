@@ -1,6 +1,17 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-23): the worker finds `gh` when it starts at login
+## Latest (2026-12-23): one height for every control, and dialog forms that say what is wrong
+
+Branch `fix/control-heights`. Web only.
+
+- **One height:** buttons, inputs, dropdowns and pickers are all 32 px. Small buttons and compact dropdowns were 28, some link-buttons and the colour box 36, the task title 40, sign-in codes 44. `ui/atoms/button-look.ts` holds the button's look for `Button` and for links that act as buttons; `BesideField` keeps a button level with the input beside it, whatever hint or error shows under that input (People, Workers, team roles, access tokens, linking a repository).
+- **Dialog forms:** a click on the words "Colour", "Members" or "Teams" no longer presses the first item of the list (`Field group`). The MCP server and skill forms show what is missing next to the field (`features/tools/check-slug.ts` has the server's name rule), the project form marks a missing machine and a wrong limit in red, and sending an empty sign-in code says so. The team and agent forms show the spinner of every other form while they save.
+
+Checked: `controls-and-dialog-forms.test.tsx`, all web tests, typecheck, lint, build; landing typecheck, tests, build. Live on a throwaway server in headless Chrome: every control measured on 16 pages and in 14 dialogs, screenshots in light, dark and at 390 px (no sideways scrolling). The landing page "Skills and MCP servers" says how names are written; no quick guide changed (no button or step did).
+
+Left at their own sizes on purpose: tabs, switches, the editor's toolbar, the chat's status line, small icon buttons inside a control. Not checked live: the sign-in code form of a worker's account (needs a real sign-in), the share and link-repository dialogs.
+
+## Previous (2026-12-23): the worker finds `gh` when it starts at login
 
 Branch `fix/find-gh-homebrew`. Opening an issue failed with "the GitHub CLI (gh) is not installed on this machine" although it was: launchd starts the worker with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, without Homebrew's folder. `find_gh` (`src/worker/git.rs`) now looks in `/usr/local/bin` and `/opt/homebrew/bin` before PATH, as for the agents' own tools. It covers everything that runs `gh`: issues, comments, linking a folder, pull requests.
 

@@ -7,7 +7,7 @@ import { PROJECT_ROLES, type Agent, type ProjectRole, type Team } from '@/domain
 import { useMe } from '@/features/auth/use-auth'
 import { AgentAvatar } from '@/features/shared/status'
 import { Badge, Button, Input } from '@/ui/atoms'
-import { Field, Select } from '@/ui/molecules'
+import { BesideField, Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useTeamRoles } from './use-team-roles'
 
@@ -65,10 +65,9 @@ export function TeamRolesDialog({ team, agents, onClose }: { team: Team; agents:
                 {PROJECT_ROLES.map((r) => <option key={r} value={r}>{t(`Roles.${r}`)}</option>)}
               </Select>
             </Field>
-            <div className="flex flex-col gap-1.5">
-              <span aria-hidden className="text-[13px]">&nbsp;</span>
+            <BesideField>
               <Button type="submit" variant="primary" loading={add.isRunning}><UserPlus size={15} /> {t('TeamRoles.add')}</Button>
-            </div>
+            </BesideField>
           </form>
         )}
         <p className="mt-2 text-[12px] text-muted">{t(`Roles.${role}Hint`)} {t('TeamRoles.appliesTo', { n: team.project_ids.length })}</p>

@@ -117,7 +117,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         {!project && (
           <fieldset>
-            <legend className="mb-1.5 text-[13px] font-medium">{t('Templates.startFrom')}</legend>
+            <legend className="mb-1.5 text-[12.5px] font-medium">{t('Templates.startFrom')}</legend>
             <div role="radiogroup" aria-label={t('Templates.startFrom')} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {TEMPLATES.map((tpl) => (
                 <label key={tpl.id} className={`flex cursor-pointer flex-col gap-0.5 rounded-lg border p-2.5 text-[13px] ${template === tpl.id ? 'border-accent bg-accent-soft/40' : 'border-line'}`}>
@@ -198,7 +198,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
         </div>
         <Field label={git ? t('Projects.worker') : t('Projects.runsOn')} hint={git ? t('Projects.workerHint') : t('Projects.runsOnHint')} error={errors.preferred_worker_id?.message}>
           <Controller control={control} name="preferred_worker_id" rules={{ validate: (v) => getValues('workspace_kind') === 'git' || !!v || t('Projects.runsOnRequired') }} render={({ field }) => (
-            <Combobox {...field} aria-invalid={!!errors.preferred_worker_id} options={[
+            <Combobox {...field} invalid={!!errors.preferred_worker_id} options={[
               ...(git ? [{ value: '', label: t('Projects.anyWorker') }] : [{ value: '', label: t('Projects.pickWorker') }]),
               ...runnable.map((w) => ({ value: w.id, label: w.name, hint: w.online ? undefined : t('Workers.offline'), icon: <span aria-hidden className={w.online ? 'h-2 w-2 shrink-0 rounded-full bg-ok' : 'h-2 w-2 shrink-0 rounded-full bg-line-strong'} /> })),
             ]} />
@@ -212,7 +212,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
         <div className="grid grid-cols-2 gap-3">
           {(['running', 'review'] as const).map((k) => (
             <Field key={k} label={t('Projects.wipLabel', { column: t(`Status.${k}`) })} hint={k === 'running' ? t('Projects.wipHint') : undefined} error={errors[k === 'running' ? 'wip_running' : 'wip_review']?.message}>
-              <Input type="number" min={1} max={50} placeholder={t('Projects.wipNone')} className="w-28"
+              <Input type="number" min={1} max={50} placeholder={t('Projects.wipNone')} aria-invalid={!!errors[k === 'running' ? 'wip_running' : 'wip_review']} className="w-28"
                 {...register(k === 'running' ? 'wip_running' : 'wip_review', { validate: (x) => x.trim() === '' || (Number.isInteger(Number(x)) && Number(x) >= 1 && Number(x) <= 50) || t('Projects.wipError') })} />
             </Field>
           ))}
@@ -231,7 +231,7 @@ export function ProjectFormDialog({ open, onOpenChange, project, onSubmit, busy 
         )}
         {!project && (templateOf(template)?.agents.length ?? 0) > 0 && (
           <fieldset aria-label={t('Templates.agents')}>
-            <legend className="mb-1 text-[13px] font-medium">{t('Templates.agents')}</legend>
+            <legend className="mb-1 text-[12.5px] font-medium">{t('Templates.agents')}</legend>
             <p className="mb-1.5 text-[12px] text-muted">{t('Templates.agentsHint')}</p>
             {templateOf(template)!.agents.map((a) => (
               <label key={a.name} className="flex cursor-pointer items-start gap-2 py-0.5 text-[13px]">

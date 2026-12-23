@@ -93,13 +93,14 @@ export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, bu
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={agent ? t('Agents.editTitle') : t('Agents.new')} closeLabel={t('Common.close')} wide>
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <div className="flex items-end gap-3">
-          <AvatarPicker value={v.avatar} onChange={(a) => setValue('avatar', a, { shouldDirty: true })} color={checkColor(v.color) ? '#6366f1' : v.color} initials={initials(v.display_name || v.name || '?')} />
+        <div className="flex items-start gap-3">
+          {/* Its middle on the inputs' middle. */}
+          <div className="mt-[18px]"><AvatarPicker value={v.avatar} onChange={(a) => setValue('avatar', a, { shouldDirty: true })} color={checkColor(v.color) ? '#6366f1' : v.color} initials={initials(v.display_name || v.name || '?')} /></div>
           <Field label={t('Agents.name')} error={errors.name?.message} className="flex-1">
             <Input autoFocus placeholder={t('Agents.namePlaceholder')} aria-invalid={!!errors.name} {...register('name', { validate: rule(checkAgentName) })} />
           </Field>
           <Field label={t('Agents.color')} error={errors.color?.message} className="w-20">
-            <input type="color" className="h-9 w-full cursor-pointer rounded-lg border border-line bg-surface" value={v.color} onChange={(e) => setValue('color', e.target.value)} />
+            <input type="color" className="h-8 w-full cursor-pointer rounded-lg border border-line bg-surface px-1 shadow-sm" value={v.color} onChange={(e) => setValue('color', e.target.value)} />
           </Field>
         </div>
         <Field label={t('Agents.displayName')} hint={t('Agents.displayNameHint')}>
@@ -151,14 +152,14 @@ export function AgentFormDialog({ open, onOpenChange, agent, teams, onSubmit, bu
             <p className="text-[12px] text-muted">{t(`Agents.${GIT_HINT[v.provider]}`)}</p>
           </div>
         </div>
-        <Field label={t('Agents.teams')}>
+        <Field group label={t('Agents.teams')}>
           <CheckList label={t('Agents.teams')} items={teams} selected={v.team_ids} empty={t('Teams.emptyBody')}
             onToggle={(id, on) => setValue('team_ids', on ? [...v.team_ids, id] : v.team_ids.filter((x) => x !== id))}
             render={(tm) => (<><span className="h-2.5 w-2.5 rounded-full" style={{ background: tm.color }} /><span className="flex-1 text-[13px]">{tm.name}</span></>)} />
         </Field>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)}>{t('Common.cancel')}</Button>
-          <Button type="submit" variant="primary" disabled={busy}>{busy ? t('Common.saving') : agent ? t('Common.save') : t('Common.create')}</Button>
+          <Button type="submit" variant="primary" loading={busy}>{agent ? t('Common.save') : t('Common.create')}</Button>
         </DialogFooter>
       </form>
     </Dialog>

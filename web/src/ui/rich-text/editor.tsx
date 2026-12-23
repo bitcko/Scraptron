@@ -263,7 +263,6 @@ export function RichTextEditor({ value, onChange, label, placeholder, autoFocus,
             type="url"
             aria-label={t('address')}
             placeholder="https://"
-            className="h-7"
             value={link.url}
             onChange={(e) => setLink({ ...link, url: e.target.value })}
             onKeyDown={(e) => {

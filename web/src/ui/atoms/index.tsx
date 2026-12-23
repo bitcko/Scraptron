@@ -3,31 +3,17 @@ import { Eye, EyeOff } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { robotIndex } from '@/ui/robot-avatars'
 import { RobotFace } from '@/ui/robots'
-
-type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger'
-const BUTTON: Record<ButtonVariant, string> = {
-  primary: 'bg-accent text-accent-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.14)] hover:brightness-110',
-  secondary: 'bg-surface border border-line text-fg shadow-sm hover:bg-surface-2 hover:border-muted/30',
-  ghost: 'text-muted hover:bg-fg/[0.06] hover:text-fg',
-  danger: 'bg-danger text-danger-fg shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(0_0_0/0.14)] hover:brightness-110',
-}
+import { buttonLook, type ButtonSize, type ButtonVariant } from './button-look'
 
 /** `loading`: shows a spinner and blocks clicks while an action runs (the label stays, so the width doesn't jump). */
-export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: 'sm' | 'md' | 'icon'; loading?: boolean }>(
+export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant; size?: ButtonSize; loading?: boolean }>(
   ({ className, variant = 'secondary', size = 'md', type = 'button', loading = false, disabled, children, ...props }, ref) => (
     <button
       ref={ref}
       type={type}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={cn(
-        'inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg font-medium tracking-[-0.005em] whitespace-nowrap transition-[background-color,border-color,color,filter,box-shadow] duration-150 select-none active:brightness-95 disabled:pointer-events-none disabled:opacity-50',
-        size === 'sm' && 'h-7 px-2.5 text-[12.5px]',
-        size === 'md' && 'h-8 px-3 text-[13px]',
-        size === 'icon' && 'h-8 w-8',
-        BUTTON[variant],
-        className,
-      )}
+      className={buttonLook({ variant, size, className })}
       {...props}
     >
       {loading && <span aria-hidden className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />}
@@ -75,7 +61,7 @@ export const CodeInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
     autoComplete="one-time-code"
     maxLength={allowText ? 12 : 6}
     spellCheck={false}
-    className={cn(field, 'h-11 text-center font-mono text-[20px] tracking-[0.35em]', allowText && 'text-[16px] tracking-[0.15em]', className)}
+    className={cn(field, 'h-8 text-center font-mono text-[16px] tracking-[0.35em]', allowText && 'text-[14px] tracking-[0.15em]', className)}
     {...p}
   />
 ))

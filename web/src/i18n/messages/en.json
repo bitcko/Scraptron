@@ -1383,7 +1383,7 @@
   },
   "Tools": {
     "title": "Tools",
-    "sub": "MCP servers and skills you keep once and give to agents, teams or projects. They go with your own chats there, on Claude Code, Codex or Gemini CLI (on Antigravity CLI, skills only).",
+    "sub": "MCP servers and skills you keep once and give to agents, teams or projects. They go with your own chats there, on Claude Code, Codex or Gemini CLI (on Antigravity CLI, skills and the servers that need no key).",
     "add": "Add MCP server",
     "mcpTitle": "MCP servers",
     "mcpSub": "Tools for agents beyond files and the shell: a browser, a database, GitHub, Figma, Sentry…",
@@ -1992,7 +1992,34 @@
       "notion": "Read and write Notion pages and databases (specs, notes, roadmaps).",
       "brave-search": "Search the web with Brave Search.",
       "firecrawl": "Crawl and scrape websites into clean Markdown.",
-      "aws-docs": "Search and read the AWS documentation."
+      "aws-docs": "Search and read the AWS documentation.",
+      "deepwiki": "Ask questions about any public GitHub repository and read its generated docs.",
+      "grep-app": "Search real code in over a million public GitHub repositories, to see how others use a library.",
+      "microsoft-learn": "Search and read Microsoft’s official docs: Azure, .NET, Windows, Microsoft 365.",
+      "cloudflare-docs": "Search Cloudflare’s documentation.",
+      "openai-docs": "Search and read OpenAI’s developer docs.",
+      "svelte": "Svelte and SvelteKit docs, and a check of the Svelte code an agent writes.",
+      "hugging-face": "Find models, datasets, papers and Spaces on Hugging Face.",
+      "exa": "Search the web and read pages with Exa. Works without a key, within its free limits.",
+      "tavily": "Search the web, and extract or crawl pages, with Tavily.",
+      "shadcn": "Browse and add shadcn/ui components, from its registry or your own.",
+      "next-devtools": "See errors, routes and logs of a running Next.js app, and get help upgrading.",
+      "eslint": "Check JavaScript and TypeScript files with the project’s ESLint rules.",
+      "mobile": "Drive iOS and Android apps on simulators, emulators and phones: tap, type, take screenshots.",
+      "mobilebuild": "Build, run and test iOS and macOS apps with Xcode (was XcodeBuildMCP).",
+      "figma": "Read layouts and styles from Figma files, so agents build what was designed.",
+      "linear": "Read and update Linear issues, projects and comments.",
+      "atlassian": "Read and update Jira issues and Confluence pages.",
+      "supabase": "Look at Supabase projects: tables, queries, logs and settings, read-only by default.",
+      "neon": "Manage Neon Postgres: projects, branches, queries and migrations.",
+      "mongodb": "Look at a MongoDB database: collections, queries and indexes, read-only by default.",
+      "redis": "Read and change data in Redis, and search its docs.",
+      "grafana": "Look at Grafana dashboards, metrics, logs and alerts.",
+      "cloudflare": "Work with your Cloudflare account: Workers, DNS, storage and more.",
+      "netlify": "Create, deploy and manage Netlify sites.",
+      "stripe": "Look up and manage Stripe customers, products and payments, and search its docs.",
+      "memory": "A knowledge graph kept on the worker. Agents already have Scraptron’s notes; use this for linked facts.",
+      "time": "The current time, and conversion between time zones."
     }
   },
   "Guides": {
@@ -2109,7 +2136,8 @@
         "steps": [
           "Add MCP server, or write a skill. Secrets stay sealed and only their names show.",
           "Give each one to agents, teams or projects. It goes with your own chats there.",
-          "Library has ready-made ones to start from."
+          "Add from library has ready-made ones to start from: browsers, docs, databases, design and more.",
+          "On Antigravity CLI only servers that need no key go along."
         ]
       },
       "usage": {

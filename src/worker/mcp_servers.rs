@@ -12,6 +12,44 @@ pub fn trusted(permission_mode: &str) -> bool {
     matches!(permission_mode, "acceptEdits" | "auto")
 }
 
+/// The browser servers: the package in their arguments, and the argument that turns off the browser's own sandbox.
+const BROWSERS: [(&str, &str); 2] = [("@playwright/mcp", "--no-sandbox"), ("chrome-devtools-mcp", "--chromeArg=--no-sandbox")];
+
+/// `package`, with or without a version (`@playwright/mcp@latest`), is what `s` runs.
+fn runs(s: &McpServerSpec, package: &str) -> bool {
+    s.transport != "http" && s.args.iter().any(|a| a.strip_prefix(package).is_some_and(|rest| rest.is_empty() || rest.starts_with('@')))
+}
+
+/// Playwright's server keeps its page snapshots in the chat's folder.
+pub fn uses_playwright(servers: &[McpServerSpec]) -> bool {
+    servers.iter().any(|s| runs(s, BROWSERS[0].0))
+}
+
+/// The servers as they can run inside the worker's guard (`super::guard`): Chrome can't start its own sandbox
+/// within another one, and crashes at the first page. The guard is still around it. Only for tools that run
+/// inside the guard, so everywhere else the browser keeps its sandbox.
+pub fn inside_guard(servers: &mut [McpServerSpec]) {
+    for s in servers {
+        for (package, arg) in BROWSERS {
+            if runs(s, package) && !s.args.iter().any(|a| a == arg) {
+                s.args.push(arg.into());
+            }
+        }
+    }
+}
+
+/// Antigravity's `mcpServers` entries, and the names of the servers left out. Its config file sits in the chat's
+/// folder and takes no variables, so a server with keys never goes in it. In Ask and Plan only none do: nobody
+/// could approve their calls, and a refused call ends an Antigravity turn with nothing done.
+pub fn antigravity(servers: &[McpServerSpec], permission_mode: &str) -> (Map<String, Value>, Vec<String>) {
+    let (go, left): (Vec<_>, Vec<_>) = servers.iter().partition(|s| trusted(permission_mode) && s.env.is_empty());
+    let entries = go
+        .into_iter()
+        .map(|s| (s.name.clone(), if s.transport == "http" { json!({ "serverUrl": s.url }) } else { json!({ "command": s.command, "args": s.args }) }))
+        .collect();
+    (entries, left.into_iter().map(|s| s.name.clone()).collect())
+}
+
 /// Claude Code's `mcpServers` entries (in the session's owner-only `--mcp-config` file).
 pub fn claude(servers: &[McpServerSpec]) -> Map<String, Value> {
     servers
@@ -101,5 +139,40 @@ mod tests {
         assert_eq!(g["docs"]["httpUrl"], "https://mcp.example.com/mcp");
         assert_eq!(g["github"]["trust"], false);
         assert!(env.contains(&("SCRAPTRON_MCP_0_0".into(), "ghp_secret".into())));
+    }
+
+    fn runs_npx(name: &str, args: &[&str]) -> McpServerSpec {
+        McpServerSpec { name: name.into(), transport: "stdio".into(), command: "npx".into(), args: args.iter().map(|a| a.to_string()).collect(), ..Default::default() }
+    }
+
+    #[test]
+    fn antigravity_gets_servers_without_keys_and_only_when_trusted() {
+        let mut all = servers();
+        all.push(runs_npx("playwright", &["-y", "@playwright/mcp@latest"]));
+        all.push(McpServerSpec { name: "context7".into(), transport: "http".into(), url: "https://mcp.context7.com/mcp".into(), ..Default::default() });
+        let (go, left) = antigravity(&all, "acceptEdits");
+        assert_eq!(go.keys().collect::<Vec<_>>(), ["context7", "playwright"]);
+        assert_eq!(go["context7"], json!({ "serverUrl": "https://mcp.context7.com/mcp" }));
+        assert_eq!(go["playwright"], json!({ "command": "npx", "args": ["-y", "@playwright/mcp@latest"] }));
+        assert_eq!(left, ["github", "docs"], "keys never reach the chat's folder");
+        assert!(!json!(go).to_string().contains("ghp_secret"));
+        for m in ["manual", "plan"] {
+            assert!(antigravity(&all, m).0.is_empty(), "{m}: nobody could approve a call");
+        }
+    }
+
+    #[test]
+    fn browsers_start_inside_the_guard() {
+        let mut s = vec![
+            runs_npx("playwright", &["-y", "@playwright/mcp@latest", "--headless"]),
+            runs_npx("devtools", &["-y", "chrome-devtools-mcp"]),
+            runs_npx("other", &["-y", "@playwright/mcp-like"]),
+        ];
+        inside_guard(&mut s);
+        inside_guard(&mut s);
+        assert_eq!(s[0].args, ["-y", "@playwright/mcp@latest", "--headless", "--no-sandbox"], "once");
+        assert_eq!(s[1].args, ["-y", "chrome-devtools-mcp", "--chromeArg=--no-sandbox"]);
+        assert_eq!(s[2].args, ["-y", "@playwright/mcp-like"], "only the browsers");
+        assert!(uses_playwright(&s) && !uses_playwright(&s[1..]));
     }
 }

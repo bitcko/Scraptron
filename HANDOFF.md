@@ -1,6 +1,20 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-23): one height for every control, and dialog forms that say what is wrong
+## Latest (2026-12-23): a fuller starter library, browsers that start on a Mac, MCP servers on Antigravity
+
+Branch `feat/fuller-library`. No migration, no new dependency.
+
+- **Library** (`web/src/features/tools/starter-library.ts`, words in `Library.mcp`): 27 more MCP servers (39) and 17 more skills (31). Left out: Vercel (browser sign-in only), Semgrep's, CircleCI's and Browserbase's packages (deprecated).
+- **Browsers in the guard** (`mcp_servers::inside_guard`): on a Mac, Chrome crashed at the first page inside `sandbox-exec` ("sandbox initialization failed: Operation not permitted"). The worker adds `--no-sandbox` (`--chromeArg=--no-sandbox` for Chrome DevTools) where the guard is on, not for Codex. Playwright's `.playwright-mcp/` folder is hidden from git.
+- **Antigravity CLI** (`mcp_servers::antigravity`): the person's servers without keys go in `.agents/mcp_config.json` in Accept edits and Auto, allowed for the run with `mcp(<name>/*)`. Servers with keys stay out, and the agent is told their names in the first message.
+
+Checked: unit tests `antigravity_gets_servers_without_keys_and_only_when_trusted`, `browsers_start_inside_the_guard`, `a_persons_servers_are_allowed_when_they_go_along`; worker test `antigravity_gets_a_persons_keyless_mcp_servers`; `tools.test.tsx`; all of `cargo test` (lib 192, api 157, worker 47), clippy, web and landing checks and builds. Live, outside Scraptron: Playwright and Chrome DevTools opened a page inside a `sandbox-exec` with the argument and crashed without it; every new server that runs on the worker started and listed its tools (made-up keys); the keyless remote ones answered; a real `agy` turn called an MCP tool with the allow rule and was refused without it.
+
+Not checked live: a whole Scraptron chat using a browser, servers with real keys (Linear, Stripe, Supabase, Neon and Cloudflare were only seen to exist or ask for a key), Windows and Linux workers, how the longer library looks on screen.
+
+Known limit: `uvx` servers with many packages (Atlassian) can take over a minute the first time they start on a machine.
+
+## Previous (2026-12-23): one height for every control, and dialog forms that say what is wrong
 
 Branch `fix/control-heights`. Web only.
 

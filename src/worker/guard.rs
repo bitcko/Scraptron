@@ -75,6 +75,11 @@ pub fn git() -> Command {
     cmd
 }
 
+/// Whether agents run inside the system's sandbox on this machine.
+pub fn on() -> bool {
+    wanted().is_ok()
+}
+
 fn wanted() -> Result<(), &'static str> {
     static ANSWER: std::sync::OnceLock<Result<(), &'static str>> = std::sync::OnceLock::new();
     *ANSWER.get_or_init(look)

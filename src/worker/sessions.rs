@@ -675,6 +675,13 @@ impl Sessions {
         if self.cancelled(id) {
             return Err(String::new());
         }
+        if super::mcp_servers::uses_playwright(&agent.mcp) {
+            gemini::hide_from_git(&cwd, "/.playwright-mcp/");
+        }
+        // Codex runs outside the guard (its commands have a sandbox of their own), and its servers with it.
+        if tool != Tool::Codex && guard::on() {
+            super::mcp_servers::inside_guard(&mut agent.mcp);
+        }
         match tool {
             Tool::Claude => self.run_claude(id, turn, &bin, &agent, &workspace, &cwd, new, prompt, launch).await,
             Tool::Codex => self.run_codex(id, turn, &bin, &agent, &cwd, new, prompt, launch).await,
@@ -1000,7 +1007,7 @@ impl Sessions {
 
     /// Antigravity CLI: one `agy` per turn, its prompt on stdin, resumed by the conversation id its first turn gave.
     /// Scraptron's tools come from the chat folder's `.agents/mcp_config.json`, set up for the turn and put back
-    /// after it. Agents only (`Tool::runs_assistants`); the person's own MCP servers don't go with it yet.
+    /// after it, and the person's own servers that need no key. Agents only (`Tool::runs_assistants`).
     #[allow(clippy::too_many_arguments)]
     async fn run_antigravity(&self, id: Uuid, turn: i64, bin: &Path, agent: &AgentSpec, spec: &WorkspaceSpec, cwd: &Path, new: bool, prompt: &str, launch: Launch) -> Result<(), String> {
         if agent.kind != "agent" {
@@ -1012,7 +1019,7 @@ impl Sessions {
         let own_home = account.clone().unwrap_or_else(|| crate::os::home().unwrap_or_default());
         antigravity::allow_scraptron(&antigravity::settings_file(&own_home))?;
         let exe = std::env::current_exe().map_err(|e| format!("Could not find Scraptron's own program for the chat tools: {e}"))?;
-        let mut servers = serde_json::Map::new();
+        let (mut servers, _) = super::mcp_servers::antigravity(&agent.mcp, &agent.permission_mode);
         servers.insert("scraptron".into(), antigravity::mcp_entry(&exe, &self.server, &agent.pm_token, &id.to_string()));
         let workspace = gemini::Workspace::place(cwd, ".agents", "mcp_config.json", servers, Tool::Antigravity.name())?;
         let placed = match super::skills::place_in(cwd, &agent.skills) {

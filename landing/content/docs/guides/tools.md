@@ -2,7 +2,7 @@
 
 Give your agents more to work with: skills teach them how you want a kind of work done, and MCP servers give them new tools.
 
-Both live on the **Tools** page. You keep each one once and give it to agents, teams or projects. It goes with **your own** chats there, whichever tool the agent runs on (Claude Code, Codex or Gemini CLI). On Antigravity CLI, skills go with it but MCP servers don't yet. A change reaches an agent at its next message.
+Both live on the **Tools** page. You keep each one once and give it to agents, teams or projects. It goes with **your own** chats there, whichever tool the agent runs on (Claude Code, Codex or Gemini CLI). On Antigravity CLI, skills go with it, and so do MCP servers that need no key. A change reaches an agent at its next message.
 
 ## Start from the library
 
@@ -17,9 +17,36 @@ Both live on the **Tools** page. You keep each one once and give it to agents, t
 - **git-commits-and-prs**, **write-docs**, **release-checklist:** commits, pull requests, docs and releases.
 - **api-design**, **database-migrations**, **performance-check:** backend habits that save trouble later.
 
-**MCP servers:** GitHub, Context7 (current library docs), Playwright and Chrome DevTools (a real browser), Sequential thinking, Fetch, Postgres (read-only by default), Sentry, Notion, Brave Search, Firecrawl and the AWS docs.
+- **user-stories**, **architecture-decision**, **learn-a-codebase**, **web-research:** think before building.
+- **frontend-design**, **seo-check**, **translate-the-app:** screens and public pages.
+- **test-in-the-browser**, **write-end-to-end-tests:** check an app the way a person uses it.
+- **docker-setup**, **ci-pipeline**, **dependency-updates**, **logging-and-monitoring**, **incident-response:** run it well.
+- **sql-queries**, **data-analysis**, **privacy-check:** work with data carefully.
 
-Adding a server opens its form already filled in. If it needs a key (GitHub, Sentry, Notion, Brave Search, Firecrawl, Postgres), type it there, then pick who gets the server and **Save**. Servers that run on the worker start with `npx` or `uvx`, so that machine needs Node.js or [uv](https://docs.astral.sh/uv/).
+**MCP servers:**
+
+- **Browsers and phones:** Playwright, Chrome DevTools, Mobile (iOS and Android), MobileBuild (Xcode).
+- **Docs and code:** Context7, DeepWiki, Grep (public code), AWS, Microsoft Learn, Cloudflare, OpenAI, Svelte, Hugging Face.
+- **Web search:** Exa, Tavily, Brave Search, Firecrawl, Fetch.
+- **Web development:** shadcn/ui, Next.js, ESLint, Figma.
+- **Planning and teamwork:** GitHub, Linear, Atlassian (Jira and Confluence), Notion.
+- **Databases:** Postgres, Supabase and MongoDB (read-only by default), Neon, Redis.
+- **Running things:** Sentry, Grafana, Cloudflare, Netlify, Stripe.
+- **Helpers:** Sequential thinking, Memory, Time.
+
+Adding a server opens its form already filled in. If it shows **Needs a key**, type the key there (the notes say where to get it), then pick who gets the server and **Save**. Servers that run on the worker start with `npx` or `uvx`, so that machine needs Node.js or [uv](https://docs.astral.sh/uv/).
+
+## Give an agent a real browser
+
+1. **Tools → Add from library → Playwright** (open pages, click, type) or **Chrome DevTools** (console, network, speed).
+2. Pick the agent, and **Save**.
+3. Set the agent to **Accept edits** or **Auto**.
+
+Its machine needs Node.js and Chrome. A browser window opens while the agent works; to work without one, add `--headless` as a line in the server's arguments. A Linux server with no screen needs that.
+
+The browser starts signed out: it isn't your own Chrome.
+
+> **Take care:** a web page can hold text meant to mislead an agent. Send agents only to sites you trust, and don't sign the browser in to important accounts. On a Mac, Chrome's own sandbox is off for agents on Claude Code, Gemini CLI and Antigravity CLI, because they already run inside Scraptron's guard and the two don't work together.
 
 ## Your own skills
 
@@ -32,6 +59,7 @@ Adding a server opens its form already filled in. If it needs a key (GitHub, Sen
 - **Keys** go in environment variables (or headers for a remote server). They are kept encrypted and never shown again; the list shows only their names.
 - Agents use a server's tools without asking in **Accept edits** and **Auto**. In **Ask** and **Plan only** they can't, because nobody is there to approve each call.
 - On a machine someone shared with you, your servers run only if its owner allowed it.
+- On Antigravity CLI, a server that needs a key stays behind, because the key would have to be written into the chat's folder. The agent is told which ones are missing.
 - An agent can read its own server settings, so give it only keys you would give it anyway.
 
 The CEO Manager can write skills and give skills or servers to agents for you. A new MCP server it asks for waits for your approval.

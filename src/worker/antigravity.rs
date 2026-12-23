@@ -15,7 +15,7 @@ use std::process::Stdio;
 use serde_json::{json, Value};
 use tokio::process::{Child, Command};
 
-use crate::protocol::{AgentSpec, SessionEvent};
+use crate::protocol::{AgentSpec, McpServerSpec, SessionEvent};
 
 pub fn find_antigravity() -> Option<PathBuf> {
     let home = crate::os::home().unwrap_or_default();
@@ -44,9 +44,12 @@ pub fn mode(permission: &str) -> &'static str {
 /// Settings for this run only (`--settings`, never saved): in Auto, every command is allowed, as Claude Code's and
 /// Codex's Auto run commands. Without it a headless run refuses its first command and ends the turn with no reply.
 /// With the agent's **Git and GitHub** on (and the machine's share allowing it), `git` and `gh` run in every
-/// mode, as Claude Code's `Bash(git:*)` / `Bash(gh:*)` do. Scraptron's own tools are allowed in every mode.
-pub fn settings(permission: &str, git: bool) -> String {
+/// mode, as Claude Code's `Bash(git:*)` / `Bash(gh:*)` do. Scraptron's own tools are allowed in every mode, and
+/// so are those of the person's own servers that go with the chat (`super::mcp_servers::antigravity`).
+pub fn settings(permission: &str, git: bool, servers: &[McpServerSpec]) -> String {
+    let theirs: Vec<String> = super::mcp_servers::antigravity(servers, permission).0.keys().map(|name| format!("mcp({name}/*)")).collect();
     let mut allow = vec![ALLOW_SCRAPTRON];
+    allow.extend(theirs.iter().map(String::as_str));
     if permission == "auto" {
         allow.push(ALLOW_COMMANDS);
     } else if git {
@@ -71,10 +74,20 @@ pub fn commands_note(permission: &str, git: bool) -> &'static str {
     }
 }
 
+/// What the agent is told about the person's servers that didn't come with it, so it can say so instead of
+/// looking for them.
+fn servers_note(agent: &AgentSpec) -> String {
+    let left = super::mcp_servers::antigravity(&agent.mcp, &agent.permission_mode).1;
+    if left.is_empty() {
+        return String::new();
+    }
+    format!("These MCP servers are not available in this chat: {}. On Antigravity CLI a server comes along only when it needs no key and you work in Accept edits or Auto. If the work needs one, say so.", left.join(", "))
+}
+
 /// The command line. The prompt goes to stdin, so nothing a person typed reaches the command line. The mode is
 /// always given: unset, a headless run would pick `auto`.
 pub fn args(agent: &AgentSpec, conversation: Option<&str>) -> Vec<String> {
-    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode)), format!("--settings={}", settings(&agent.permission_mode, agent.git_access))];
+    let mut a: Vec<String> = vec!["--input-format".into(), "stream-json".into(), "--output-format".into(), "stream-json".into(), format!("--mode={}", mode(&agent.permission_mode)), format!("--settings={}", settings(&agent.permission_mode, agent.git_access, &agent.mcp))];
     if let Some(c) = conversation.filter(|c| valid_id(c)) {
         a.push(format!("--conversation={c}"));
     }
@@ -95,7 +108,7 @@ pub fn valid_id(id: &str) -> bool {
 pub fn stdin_line(agent: &AgentSpec, prompt: &str, first: bool) -> String {
     let text = if first {
         let note = commands_note(&agent.permission_mode, agent.git_access);
-        let note = if note.is_empty() { String::new() } else { format!("\n\n{note}") };
+        let note: String = [note.to_string(), servers_note(agent)].iter().filter(|n| !n.is_empty()).map(|n| format!("\n\n{n}")).collect();
         format!("<instructions>\n{}{note}\n</instructions>\n\n{prompt}", super::claude::system_prompt(agent))
     } else {
         prompt.to_string()
@@ -371,13 +384,13 @@ mod tests {
         let a = args(&agent("acceptEdits"), None);
         let only_tools = format!("--settings={}", json!({ "permissions": { "allow": [ALLOW_SCRAPTRON] } }));
         assert_eq!(a, ["--input-format", "stream-json", "--output-format", "stream-json", "--mode=accept-edits", &only_tools, "--model=gemini-4-neon-high"]);
-        let auto: Value = serde_json::from_str(&settings("auto", false)).unwrap();
+        let auto: Value = serde_json::from_str(&settings("auto", false, &[])).unwrap();
         assert_eq!(auto["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "command(*)"]), "Auto runs commands");
-        let auto_git: Value = serde_json::from_str(&settings("auto", true)).unwrap();
+        let auto_git: Value = serde_json::from_str(&settings("auto", true, &[])).unwrap();
         assert_eq!(auto_git, auto, "Auto already runs git");
         for m in ["acceptEdits", "plan", "manual", "bypassPermissions"] {
-            assert!(!settings(m, false).contains("command("), "{m}: no commands");
-            let git: Value = serde_json::from_str(&settings(m, true)).unwrap();
+            assert!(!settings(m, false, &[]).contains("command("), "{m}: no commands");
+            let git: Value = serde_json::from_str(&settings(m, true, &[])).unwrap();
             assert_eq!(git["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "command(git)", "command(gh)"]), "{m} with git access: git and gh only");
         }
         // Outside Auto the agent is told not to run commands, which would end its turn with nothing done.
@@ -510,6 +523,21 @@ mod tests {
         assert!(allow_scraptron(&file).unwrap_err().contains("isn't plain JSON"));
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "// mine\n{}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_persons_servers_are_allowed_when_they_go_along() {
+        let mut a = agent("acceptEdits");
+        a.mcp = vec![
+            McpServerSpec { name: "context7".into(), transport: "http".into(), url: "https://mcp.context7.com/mcp".into(), ..Default::default() },
+            McpServerSpec { name: "github".into(), transport: "http".into(), url: "https://example.com".into(), env: [("Authorization".to_string(), "Bearer k".to_string())].into(), ..Default::default() },
+        ];
+        let v: Value = serde_json::from_str(&settings("acceptEdits", false, &a.mcp)).unwrap();
+        assert_eq!(v["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "mcp(context7/*)"]));
+        assert!(!settings("plan", false, &a.mcp).contains("context7"));
+        let first = stdin_line(&a, "Hi", true);
+        assert!(first.contains("not available in this chat: github.") && !first.contains("Bearer k"), "{first}");
+        assert!(!stdin_line(&a, "Hi", false).contains("github"), "said once");
     }
 
     #[test]

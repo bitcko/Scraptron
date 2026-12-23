@@ -3,10 +3,11 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import { createContainer } from '@/composition/container'
-import { SKILL_PRESETS } from '@/features/tools/starter-library'
+import { MCP_PRESETS, SKILL_PRESETS } from '@/features/tools/starter-library'
 import { ToolsScreen } from '@/features/tools/tools-screen'
 import { renderApp } from '@/test/render-app'
 import { choose } from '@/test/choose'
+import messages from '@/i18n/messages/en.json'
 
 async function world() {
   const db = new LocalDb()
@@ -67,6 +68,19 @@ describe('Tools', () => {
       expect(k.description).toMatch(/^Use (when|before)/)
     }
     expect(new Set(SKILL_PRESETS.map((k) => k.name)).size).toBe(SKILL_PRESETS.length)
+  })
+
+  it('lists every library server with its own words, a safe address or program, and no key inside', () => {
+    const words: Record<string, string> = messages.Library.mcp
+    expect(Object.keys(words).sort()).toEqual(MCP_PRESETS.map((m) => m.id).sort())
+    expect(new Set(MCP_PRESETS.map((m) => m.name)).size).toBe(MCP_PRESETS.length)
+    for (const m of MCP_PRESETS) {
+      expect(m.name).toMatch(/^[a-z0-9][a-z0-9-]{0,39}$/)
+      if (m.transport === 'http') expect(m.url).toMatch(/^https:\/\//)
+      else expect(['npx', 'uvx']).toContain(m.command)
+      // A server that needs a key says where to get it.
+      if (m.secrets?.length) expect(m.notes, m.name).toBeTruthy()
+    }
   })
 
   it('adds an MCP server with a key kept secret, and gives it to an agent', async () => {

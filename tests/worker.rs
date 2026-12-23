@@ -151,6 +151,7 @@ if [ -n "$conv" ] && [ ! -f "$SCRAPTRON_FAKE_DIR/agy-known-$conv" ]; then echo "
 tools=no; grep -q '"SCRAPTRON_PM_SESSION"' .agents/mcp_config.json 2>/dev/null && tools=yes
 private=no; [ "$(stat -f %Lp .agents/mcp_config.json 2>/dev/null || stat -c %a .agents/mcp_config.json 2>/dev/null)" = "600" ] && private=yes
 hidden=yes; git status --porcelain | grep -q agents && hidden=no
+echo "$PWD|$(tr -d ' \n' < .agents/mcp_config.json)" >> "$SCRAPTRON_FAKE_DIR/agy-servers"
 allowed=no; grep -q 'mcp(scraptron/\*)' "$SCRAPTRON_ANTIGRAVITY_SETTINGS" 2>/dev/null && allowed=yes
 inst=no; case "$line" in *"<instructions>"*) inst=yes ;; esac
 printf '{"event":"init","conversation_id":"%s","init":{"cwd":"%s"}}\n' "$conv" "$PWD"
@@ -1301,6 +1302,29 @@ async fn a_persons_mcp_servers_reach_the_agent(db: PgPool) {
     let md = std::fs::read_to_string(format!("{plugin}/skills/release-steps/SKILL.md")).unwrap();
     assert!(md.starts_with("---\nname: release-steps\ndescription: Use when releasing.\n---") && md.contains("Tag, then push."), "{md}");
     assert_eq!(std::fs::read_to_string(format!("{plugin}/skills/release-steps/scripts/tag.sh")).unwrap(), "git tag");
+}
+
+/// On Antigravity a server without keys goes along, allowed; one with keys stays out of the chat's folder.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn antigravity_gets_a_persons_keyless_mcp_servers(db: PgPool) {
+    let o = Office::new(db).await;
+    o.until("the worker has Antigravity CLI", 20, || async { sqlx::query_scalar::<_, Option<String>>("SELECT tools ->> 'antigravity' FROM workers WHERE id = $1").bind(o.worker).fetch_one(&o.db).await.unwrap().is_some() }).await;
+    sqlx::query("UPDATE agents SET provider = 'antigravity', permission_mode = 'acceptEdits' WHERE id = $1").bind(o.agent).execute(&o.db).await.unwrap();
+    let sealed = o.state.security.secrets.seal(b"ghp_secret");
+    for (name, args, secrets) in [("playwright", "{-y,@playwright/mcp@latest}", serde_json::json!({})), ("github", "{-y,server-github}", serde_json::json!({ "GITHUB_TOKEN": sealed }))] {
+        let server: Uuid = sqlx::query_scalar("INSERT INTO mcp_servers (owner_id, name, transport, command, args, secrets) VALUES ($1, $2, 'stdio', 'npx', $3::text[], $4) RETURNING id").bind(o.owner).bind(name).bind(args).bind(secrets).fetch_one(&o.db).await.unwrap();
+        sqlx::query("INSERT INTO agent_mcp_servers (agent_id, server_id) VALUES ($1, $2)").bind(o.agent).bind(server).execute(&o.db).await.unwrap();
+    }
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    let dir: String = sqlx::query_scalar("SELECT worktree FROM sessions WHERE id = $1").bind(chat).fetch_one(&o.db).await.unwrap();
+    let line = |file: &str| std::fs::read_to_string(fake_dir().join(file)).unwrap().lines().find_map(|l| l.strip_prefix(&format!("{dir}|")).map(String::from)).unwrap();
+    let servers = line("agy-servers");
+    assert!(servers.contains("@playwright/mcp@latest") && servers.contains("SCRAPTRON_PM_SESSION"), "{servers}");
+    assert!(!servers.contains("github") && !servers.contains("ghp_secret"), "{servers}");
+    assert_eq!(servers.contains("--no-sandbox"), cfg!(target_os = "macos"), "Chrome can't start its sandbox inside the guard: {servers}");
+    let args = line("agy-starts");
+    assert!(args.contains("mcp(playwright/*)") && !args.contains("github"), "{args}");
 }
 
 /// A file of the owner's, not sent yet, as `POST /api/uploads` keeps it.

@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-23): the worker finds `gh` when it starts at login
+
+Branch `fix/find-gh-homebrew`. Opening an issue failed with "the GitHub CLI (gh) is not installed on this machine" although it was: launchd starts the worker with `PATH=/usr/bin:/bin:/usr/sbin:/sbin`, without Homebrew's folder. `find_gh` (`src/worker/git.rs`) now looks in `/usr/local/bin` and `/opt/homebrew/bin` before PATH, as for the agents' own tools. It covers everything that runs `gh`: issues, comments, linking a folder, pull requests.
+
+Checked: unit test `finds_gh_outside_path`, also run with launchd's PATH; clippy, cargo build, `cargo test` (lib 189, api 157, worker 46), web typecheck, lint, tests and build, landing typecheck, tests and build. README and the landing page "Add a second machine" say where `gh` is looked for; no quick guide changed (no button or step did).
+
+Not checked live: an issue opened through an installed worker. Installed workers need the new build.
+
 ## Latest (2026-12-22): formatted task texts, date and time pickers, project tabs, everyone at work in view
 
 Branch `feat/rich-task-ui`. Web only, apart from where six notifications link to. No new dependency.

@@ -50,3 +50,4 @@ When the server gets a newer `scraptron` for a machine's system, the machine's c
 - **Offline right after install:** the other machine can't reach `http://<this-mac>:4781`. Check the address, the firewall, or use a VPN.
 - **"Unknown worker token."** (the worker logs a 401): **New token** replaced the token, or the machine was removed. Copy the new line from **Workers** and run it again.
 - **Agents stop when a laptop sleeps:** a worker that is away for 2 minutes ends its running agents, so nothing runs that nobody can see.
+- **"The GitHub CLI (gh) is not installed on this machine":** the worker looks in `/usr/local/bin`, `/opt/homebrew/bin` and its PATH. Install `gh` there and sign in with `gh auth login`. If it is already installed with Homebrew, the worker is an older build: let it update.

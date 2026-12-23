@@ -41,9 +41,18 @@ fn is_url(r: &str) -> bool {
     r.starts_with("https://") || r.starts_with("http://") || r.starts_with("ssh://") || r.starts_with("git@")
 }
 
-/// The GitHub CLI (`SCRAPTRON_GH` overrides it, e.g. for tests).
+/// The GitHub CLI (`SCRAPTRON_GH` overrides it, e.g. for tests). A worker started at login gets a short PATH
+/// without Homebrew's folder, so the usual places are looked in too.
+fn find_gh() -> PathBuf {
+    if let Some(p) = std::env::var_os("SCRAPTRON_GH") {
+        return p.into();
+    }
+    let fixed = if cfg!(unix) { ["/usr/local/bin/gh", "/opt/homebrew/bin/gh"].map(PathBuf::from).to_vec() } else { vec![] };
+    crate::os::find_program("gh", fixed).unwrap_or_else(|| "gh".into())
+}
+
 fn gh_cmd() -> Command {
-    let mut c = Command::new(std::env::var_os("SCRAPTRON_GH").unwrap_or_else(|| "gh".into()));
+    let mut c = Command::new(find_gh());
     super::guard::scrub(&mut c);
     c.env("GH_PROMPT_DISABLED", "1").env("GIT_TERMINAL_PROMPT", "0").kill_on_drop(true);
     c
@@ -1379,6 +1388,18 @@ mod repo_tests {
         let ws = WorkspaceSpec { slug: "../x".into(), repo_url: dir.join("gone").to_string_lossy().into(), ..Default::default() };
         assert_eq!(readable(&root, &ws), (vec![], vec![]));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A worker started at login has a PATH without Homebrew's folder.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn finds_gh_outside_path() {
+        let _env = GH_ENV.lock().await;
+        let program = PathBuf::from(gh_cmd().as_std().get_program());
+        match ["/usr/local/bin/gh", "/opt/homebrew/bin/gh"].iter().map(Path::new).find(|p| p.is_file()) {
+            Some(p) => assert_eq!(program, p),
+            None => assert!(program.ends_with("gh")),
+        }
     }
 
     /// A fake `gh` that notes the comment it was asked to make.

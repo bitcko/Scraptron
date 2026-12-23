@@ -367,7 +367,7 @@ Such a project lives on one machine (**Runs on**), so its chats run there and on
 - whether the repository is there (a folder must be a git repository; a URL must answer `git ls-remote` with that machine's credentials);
 - whether the branch exists;
 - for a local folder, where its `origin` points ("linked to GitHub owner/repo", or "local only");
-- whether the GitHub CLI is signed in there.
+- whether the GitHub CLI is signed in there. The worker looks for `gh` in `/usr/local/bin` and `/opt/homebrew/bin` as well as on its PATH, so one from Homebrew is found also when the worker started at login.
 
 If the repository isn't found, Scraptron warns you before saving. The project page shows the same check.
 

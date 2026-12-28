@@ -1072,14 +1072,12 @@
   },
   "Manager": {
     "title": "CEO Manager",
-    "sub": "Tell your AI project manager what you want. It plans the work and picks agents; your plan approval setting decides what starts before you approve.",
-    "role": "AI Project Manager · proposes plans, you approve",
     "helloBody": "Describe the work, e.g. \"Start working on the authentication system for MyApp\". I will propose a plan for you to approve.",
     "plans": "Plans",
     "waiting": "Waiting for you",
     "history": "Earlier plans",
     "noPlans": "No plans waiting",
-    "noPlansBody": "Ask the manager for work; its proposals show up here.",
+    "noPlansBody": "Ask the manager for work; its proposals show up here and in the chat.",
     "needsApproval": "Needs approval",
     "optional": "Optional",
     "assignee": "Agent for {task}",
@@ -1122,9 +1120,11 @@
     "searchPlans": "Search plans",
     "searchPlaceholder": "Search by plan, project, task or agent",
     "noMatches": "Nothing waiting matches “{query}”.",
-    "showMore": "Show {n} more",
     "chosen": "{chosen} of {n, plural, one {# task} other {# tasks}} picked. Open it to check who does what.",
-    "progress": "{done} of {n} done"
+    "progress": "{done} of {n} done",
+    "plansWaiting": "{n, plural, one {Plans, # waiting for you} other {Plans, # waiting for you}}",
+    "allText": "Read all of it",
+    "lessText": "Show less"
   },
   "Roles": {
     "viewer": "Viewer",
@@ -2137,8 +2137,9 @@
         "tip": "Tell your AI project manager what you want; it plans and you approve.",
         "steps": [
           "Describe the goal in plain words, as you would to a person.",
-          "It proposes a plan by feature: each task builds one thing a person can do, end to end. Optional tasks come unticked.",
+          "It proposes a plan in the chat, by feature: each task builds one thing a person can do, end to end. Optional tasks come unticked.",
           "Approve all of it or only some tasks, and pick another agent for any task.",
+          "Plans, at the top, lists all that waits for you from every chat, and the past plans.",
           "Settings → Plan approval can let it start the recommended tasks, or whole plans, without you.",
           "When a result isn't right, it sends it back to the agent or adds a fix to the same plan.",
           "Settings also choose its machine, tool, model, account and your own instructions."

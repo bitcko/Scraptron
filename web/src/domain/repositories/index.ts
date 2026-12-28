@@ -48,6 +48,7 @@ import type {
   ManagerSettings,
   ManagerInfo,
   Plan,
+  PlanFilter,
   ManagerChange,
   PlanDecision,
   ImportResult,
@@ -263,10 +264,10 @@ export interface ManagerRepository {
   info(): Promise<Result<ManagerInfo>>
   /** A new conversation, or the next message in one; `uploads`: files the person attached (`uploadFile`); `picks`: for a new one. */
   chat(prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks): Promise<Result<Session>>
-  plans(status?: Plan['status']): Promise<Result<Plan[]>>
+  plans(filter?: PlanFilter): Promise<Result<Plan[]>>
   decide(planId: string, decisions: PlanDecision[]): Promise<Result<Plan>>
   /** Your manager's changes to the company (newest first); pending ones wait for you. */
-  changes(status?: ManagerChange['status']): Promise<Result<ManagerChange[]>>
+  changes(filter?: PlanFilter): Promise<Result<ManagerChange[]>>
   /** Approves (it is applied now) or rejects a change. */
   decideChange(id: string, approve: boolean): Promise<Result<ManagerChange>>
   /** Your Scrum Master (made on first use): it plans sprints on a project. */

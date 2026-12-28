@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it } from 'vitest'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import { ManagerChangeSchema } from '@/domain/models'
-import { ManagerScreen } from '@/features/manager/components/manager-screen'
+import { PlansPanel } from '@/features/manager/components/plans-panel'
 import { renderApp } from '@/test/render-app'
 
 function hire(db: LocalDb, id: string, name: string) {
@@ -20,7 +20,7 @@ describe('Changes the manager asks for', () => {
   it('waits for approval and hires the agent when approved', async () => {
     const db = new LocalDb()
     hire(db, 'c1', 'mobile-dev')
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     expect(await screen.findByText('Hire mobile-dev, Mobile developer', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.getByText('Flutter apps for iOS and Android: screens, state and store builds.')).toBeInTheDocument()
@@ -35,7 +35,7 @@ describe('Changes the manager asks for', () => {
   it('changes nothing when rejected', async () => {
     const db = new LocalDb()
     hire(db, 'c2', 'mobile-dev')
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     await screen.findByText('Hire mobile-dev, Mobile developer', {}, { timeout: 3000 })
     await user.click(screen.getByRole('button', { name: 'Reject' }))
@@ -50,7 +50,7 @@ describe('Changes the manager asks for', () => {
       id: 'c3', kind: 'create_mcp_server', summary: 'Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)',
       payload: { server: { name: 'github', transport: 'stdio', command: 'npx' } }, created_at: new Date().toISOString(),
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     expect(await screen.findByText('Add the MCP server github (runs npx -y @modelcontextprotocol/server-github)', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.getByText(/lets this program run on your machines/)).toBeInTheDocument()
   })
@@ -62,7 +62,7 @@ describe('Changes the manager asks for', () => {
     db.managerChanges.push(ManagerChangeSchema.parse({
       id: 'c4', kind: 'archive_project', summary: `Archive the project ${project.name}`, payload: { project_id: project.id }, created_at: new Date().toISOString(),
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     expect(await screen.findByText(`Archive the project ${project.name}`, {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.getByText(/Its chats, tasks and history stay/)).toBeInTheDocument()
@@ -77,13 +77,13 @@ describe('Changes the manager asks for', () => {
     db.managerChanges.push(ManagerChangeSchema.parse({
       id: 'c5', kind: 'update_project', summary: 'Change the repository of Shop to git@github.com:me/shop.git (branch main)', payload: {}, created_at: new Date().toISOString(),
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     expect(await screen.findByText('Change the repository of Shop to git@github.com:me/shop.git (branch main)', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.getByText(/checked that the repository is there/)).toBeInTheDocument()
   })
 
   it('says when nothing waits', async () => {
-    renderApp(<ManagerScreen />, { db: new LocalDb() })
+    renderApp(<PlansPanel onClose={() => {}} />, { db: new LocalDb() })
     expect(await screen.findByText('No plans waiting', {}, { timeout: 3000 })).toBeInTheDocument()
   })
 })

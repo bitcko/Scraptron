@@ -1,6 +1,20 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-28): chat home, history and pickers (step 2 of 5)
+## Latest (2026-12-28): the CEO's plans inside the chat (step 3 of 5)
+
+Branch `feat/ceo-in-chat`, on top of `feat/chat-home`. No migration, no new dependency, no worker change.
+
+- **In the conversation:** a plan or company change shows where it was asked (`ChatMessageList`'s `cards`, placed by time; `features/manager/components/chat-plans.tsx`) and folds once decided.
+- **Plans panel** (`plans-panel.tsx`, `?plans=1`): everything waiting from every chat, past ones 50 at a time (`before`).
+- **`/ceo`** goes to your newest CEO chat with something waiting, else the newest, else a new one; the panel opens when something waits outside that chat.
+- A task's brief on a plan card is cut at three lines with **Read all of it** (the cut didn't work before). A chat stays at its newest message when something above it grows.
+- **Server:** notifications about plans, company changes and the manager's notes link to the chat they came from; the manager's tools say "in this chat". Old `/ceo` links work.
+
+Checked: `ceo-page.test.tsx` and the changed tests; web and server tests, lint, typecheck, build. Live: a real CEO chat proposed a plan, seen in the chat, in the panel and at 390 px, and approved inside the chat; its task started.
+
+Next: step 4, Settings.
+
+## Previous (2026-12-28): chat home, history and pickers (step 2 of 5)
 
 Branch `feat/chat-home`. No migration, no new dependency, no worker change. Design: `docs/superpowers/specs/2026-12-28-chat-first-shell-design.md`.
 
@@ -10,8 +24,6 @@ Branch `feat/chat-home`. No migration, no new dependency, no worker change. Desi
 - **Server:** a reply's or question's notification links to `/chat/<id>`.
 
 Checked: `chat-home.test.tsx` and the changed tests; all web and server tests, lint, typechecks and builds. Live on a throwaway server with real Claude Code: a chat with two agents on haiku and one with the CEO Manager, looked at in light, dark and at 390 px.
-
-Next: step 3, the CEO's plans inside the chat.
 
 ## Previous (2026-12-28): documentation checked against the app, new screenshots
 

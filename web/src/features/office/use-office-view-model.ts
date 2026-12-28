@@ -13,7 +13,7 @@ export function useOfficeViewModel(projectId: string | undefined, withOthers = f
   const boss = useQuery({ queryKey: ['manager'], queryFn: async () => unwrap(await manager.info()) })
   // The manager's own agent, to chat with it from the deck (it isn't in any team).
   const bossAgent = useQuery({ queryKey: ['agents', boss.data?.agent_id], queryFn: async () => unwrap(await agents.get(boss.data!.agent_id)), enabled: !!boss.data })
-  const plansWaiting = useQuery({ queryKey: ['plans', 'pending'], queryFn: async () => unwrap(await manager.plans('pending')), refetchInterval: 30_000 })
+  const plansWaiting = useQuery({ queryKey: ['plans', 'pending'], queryFn: async () => unwrap(await manager.plans({ status: 'pending' })), refetchInterval: 30_000 })
   const catalog = useCatalog()
   const active = useQuery({ queryKey: ['sessions', { active: true }], queryFn: async () => unwrap(await sessions.list({ active: true })), refetchInterval: 20_000 })
   const project = catalog.projects.find((p) => p.id === projectId)

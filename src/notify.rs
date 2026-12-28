@@ -166,7 +166,7 @@ fn who(i: &SessionInfo) -> String {
 }
 
 /// The chat itself.
-fn link_for(session: Uuid) -> String {
+pub fn link_for(session: Uuid) -> String {
     format!("/chat/{session}")
 }
 

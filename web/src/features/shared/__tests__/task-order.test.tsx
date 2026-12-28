@@ -5,7 +5,7 @@ import { createContainer } from '@/composition/container'
 import { LocalDb, type LocalSessionRepository } from '@/data/repositories/scraptron-repositories.local'
 import { PlanSchema, type Agent, type Project } from '@/domain/models'
 import { ChatPanel } from '@/features/chat/components/chat-panel'
-import { ManagerScreen } from '@/features/manager/components/manager-screen'
+import { PlansPanel } from '@/features/manager/components/plans-panel'
 import { TasksScreen } from '@/features/tasks/components/tasks-screen'
 import { renderApp } from '@/test/render-app'
 
@@ -63,7 +63,7 @@ describe('Tasks that wait for others', () => {
         { id: 't2', title: 'Review the login API', status: 'proposed', assignee_id: 'a1', depends_on: ['t1'] },
       ],
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     expect(await screen.findByText('After “Build the login API”', {}, { timeout: 3000 })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Approve and start 2 tasks' }))
@@ -82,7 +82,7 @@ describe('Tasks that wait for others', () => {
         { id: 't2', title: 'Polish the login page', status: 'proposed', assignee_id: 'a1', optional: true },
       ],
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     expect(await screen.findByText('Optional', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: /Build the login API/ })).not.toBeInTheDocument()

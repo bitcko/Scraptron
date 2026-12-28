@@ -54,7 +54,7 @@ const COLLAPSE_KEY = 'scraptron.sidebar.collapsed'
 function useCounts() {
   const { sessions, manager } = useRepositories()
   const running = useQuery({ queryKey: ['sessions', { active: true }], queryFn: async () => unwrap(await sessions.list({ active: true })) })
-  const plans = useQuery({ queryKey: ['plans', 'pending'], queryFn: async () => unwrap(await manager.plans('pending')) })
+  const plans = useQuery({ queryKey: ['plans', 'pending'], queryFn: async () => unwrap(await manager.plans({ status: 'pending' })) })
   return { running: running.data?.length ?? 0, plans: plans.data?.filter((p) => p.can_decide !== false).length ?? 0 }
 }
 
@@ -64,7 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(COLLAPSE_KEY) === '1')
   const location = useLocation()
-  const chatting = location.pathname === routes.home || location.pathname.startsWith('/chat/')
+  const chatting = location.pathname === routes.home || location.pathname === routes.ceo || location.pathname.startsWith('/chat/')
   const fullBleed = chatting || location.pathname.startsWith(routes.office)
   // Pages with a Kanban board use the whole width, so its columns fit side by side.
   const wide = location.pathname === routes.tasks || /^\/projects\/[^/]+$/.test(location.pathname)

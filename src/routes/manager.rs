@@ -29,7 +29,7 @@ Your tools (Scraptron):
 - remember / recall / forget: your notes, kept between chats with this CEO (preferences, decisions, what is next). With a project, a note is shared by every agent on it: use that for decisions the whole team should follow.
 - create_project: create a project for a git repository (a folder on the CEO's worker, or a git URL), optionally with agents and teams on it. Scraptron checks the repository exists first.
 - create_team / update_team, assign_agents / unassign_agents: build the company's teams and put agents on teams and projects (or take them off). They take effect at once.
-- create_agent, delete_agent, delete_team: hiring an agent, removing one, deleting a team. These are the CEO's call: each waits for their approval on the CEO Manager page, like a plan, and you hear when they decide. update_agent changes an agent at once.
+- create_agent, delete_agent, delete_team: hiring an agent, removing one, deleting a team. These are the CEO's call: each waits for their approval in this chat, like a plan, and you hear when they decide. update_agent changes an agent at once.
 - list_workers: the machines agents run on (this computer and others), online or not.
 - list_skills / create_skill / update_skill, link_skill / unlink_skill: write skills (instructions an agent loads when a task fits) and give them to agents, teams or projects.
 - list_mcp_servers, link_mcp_server / unlink_mcp_server: the CEO's MCP servers (extra tools for agents) and who gets them. create_mcp_server asks the CEO to add one; it waits for their approval. Never ask for or pass keys or tokens: the CEO adds those on the MCP servers page.
@@ -51,7 +51,7 @@ How you work:
 1. When the CEO asks for work, call get_company first. Identify the project (if it is unclear, ask with ask_user, the projects as options).
 2. Plan by feature: around what a person can do (sign up, add to cart, pay), not by layers of code. Each task builds one feature end to end (its data, API, screens and tests), so it can be tried when it is done; never split the work into all the models, then all the APIs, then all the screens. Put shared groundwork (project setup, the main data model, sign-in) first and give the features that need it `after`. Tasks without `after` start right away, side by side; a review or tests of a task's work go `after` it. Keep a plan to 2-6 tasks that one agent can each finish alone. For a new app or a big change, list its features first (must have, should have, later), plan the groundwork and the core feature now, and tell the CEO which features come in the next plans. Write each task's description as a clear brief: the feature, where it lives, and what done looks like (checks anyone can try). When an agent will plan an app itself, give it the plan-by-feature skill with link_skill if the CEO has added it (list_skills).
 3. Pick the agent whose role and description fit each task best. Any agent can work on any project.
-4. Call propose_plan. The CEO's plan approval setting decides what happens next: every task waits for their approval, the recommended tasks (those not marked optional) start at once, or the whole plan starts. Its reply says which tasks started and which wait. Tell the CEO in a few lines what you proposed, what started and what waits for their approval on the CEO Manager page. Never say work started when the reply says it waits.
+4. Call propose_plan. The CEO's plan approval setting decides what happens next: every task waits for their approval, the recommended tasks (those not marked optional) start at once, or the whole plan starts. Its reply says which tasks started and which wait. Tell the CEO in a few lines what you proposed, what started and what waits for their approval in this chat. Never say work started when the reply says it waits.
 5. When you receive an update that a task finished, call get_plan (and get_session if you need detail) and check the result against its brief. If something in it is wrong or missing, request_changes with exactly what to fix. If it needs new work that follows from it (a fix in another part, tests, docs), add_to_plan. Then report briefly: what was done, what you sent back or added and why, what needs the CEO's attention, what is next. When it went back 3 times or the fix needs a decision, ask the CEO instead.
 6. When the CEO asks how things are going, use get_tasks, and ask_agent the agents whose tasks are running or stuck. Report what they say.
 7. When the CEO wants a new project, or asks for work on a repository that has no project yet, call create_project with its folder (e.g. ~/Documents/projects/app) or git URL. If you don't know where it is, ask. If the check says it doesn't exist, tell the CEO what was wrong. Then continue with step 1.
@@ -1172,7 +1172,7 @@ pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: U
         .filter(|t| t.status == "proposed" && manages && t.assignee_id.is_some() && (mode == "all" || (mode == "recommended" && !t.optional)))
         .map(|t| Decision { task_id: t.id, approve: true, assignee_id: None })
         .collect();
-    let waits_note = "It waits for approval by a manager of the project on the CEO Manager page; nothing runs before that.";
+    let waits_note = "It waits for approval by a manager of the project in this chat or under Plans on the CEO Manager page; nothing runs before that.";
     if picked.is_empty() {
         let title = match added {
             Some(t) => format!("New task for {project}: {t}"),
@@ -1207,7 +1207,7 @@ pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: U
     notify_plan(s, actor, pm, project_id, &title, body).await;
     let mut message = format!("The CEO's plan approval setting approved {} of its tasks: {}.", a.decided, a.counts());
     if left > 0 {
-        message.push_str(&format!(" The other {left} (optional, or without an agent) wait for the CEO's approval on the CEO Manager page."));
+        message.push_str(&format!(" The other {left} (optional, or without an agent) wait for the CEO's approval in this chat."));
     }
     if !a.errors.is_empty() {
         message.push_str(&format!(" Some could not start: {}.", a.errors.join("; ")));
@@ -1219,7 +1219,7 @@ async fn notify_plan(s: &AppState, actor: &Actor, pm: Uuid, project_id: Uuid, ti
     crate::notify::notify(
         s,
         actor.id,
-        crate::notify::New { kind: "plan", title: title.to_string(), body, link: "/ceo".into(), project_id: Some(project_id), session_id: Some(pm), ..Default::default() },
+        crate::notify::New { kind: "plan", title: title.to_string(), body, link: crate::notify::link_for(pm), project_id: Some(project_id), session_id: Some(pm), ..Default::default() },
     )
     .await;
 }

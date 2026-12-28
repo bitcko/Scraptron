@@ -45,7 +45,7 @@ const startable = (p: Project) => hasWorkspace(p) && p.status !== 'archived' && 
  * The home page: the first message of a new chat, and who gets it. The agent and project are the link's
  * (`/?agent=…&project=…`), else the ones you used last on this browser, else the CEO Manager.
  */
-export function useChatHome() {
+export function useChatHome(agentId?: string) {
   const catalog = useCatalog()
   const boss = useBoss()
   const start = useStartChat()
@@ -54,7 +54,7 @@ export function useChatHome() {
   const [picked, setPicked] = useState<{ agent?: string; project?: string }>({})
 
   const people = boss.agent ? [boss.agent, ...catalog.agents] : catalog.agents
-  const wanted = [picked.agent, link.get('agent'), read(AGENT_KEY)]
+  const wanted = [picked.agent, agentId, link.get('agent'), read(AGENT_KEY)]
   const agent = wanted.map((id) => people.find((a) => a.id === id)).find(Boolean) ?? people[0]
   const isBoss = !!agent && agent.id === boss.id
   const own = catalog.projects.filter(startable)

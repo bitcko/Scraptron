@@ -1,5 +1,6 @@
 // In-memory repositories with the same rules as the API, for tests and `VITE_DATA_MODE=local`.
 import { AppError } from '@/domain/errors/app-error'
+import { PLAN_PAGE } from '@/domain/models'
 import type {
   ChatMarks,
   ChatOptions,
@@ -36,6 +37,7 @@ import type {
   ManagerInfo,
   ManagerChange,
   Plan,
+  PlanFilter,
   PlanDecision,
   ImportResult,
   BranchDone,
@@ -1079,6 +1081,15 @@ export class LocalWorkerRepository implements WorkerRepository {
   }
 }
 
+/** Like the server's lists: every waiting one (on the first page), then a page of decided ones. */
+function planPage<T extends { id: string; status: string; pm_session_id: string | null }>(all: readonly T[], f: PlanFilter): T[] {
+  const found = all.filter((x) => (!f.status || x.status === f.status) && (!f.session_id || x.pm_session_id === f.session_id))
+  const decided = found.filter((x) => x.status !== 'pending')
+  const from = f.before ? decided.findIndex((x) => x.id === f.before) + 1 : 0
+  const page = decided.slice(from, from + PLAN_PAGE)
+  return found.filter((x) => (x.status === 'pending' ? !f.before : page.includes(x)))
+}
+
 /** The manager in memory: no plans until a test adds them. */
 export class LocalManagerRepository implements ManagerRepository {
   private readonly sessions: LocalSessionRepository
@@ -1103,7 +1114,7 @@ export class LocalManagerRepository implements ManagerRepository {
   }
   chat = async (prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks): Promise<Result<Session>> =>
     sessionId ? this.sessions.send(sessionId, prompt, uploads ? [...uploads] : undefined) : this.sessions.startManager(this.managerId, prompt, uploads, picks)
-  plans = async (status?: Plan['status']): Promise<Result<Plan[]>> => ok(this.plans_.filter((p) => !status || p.status === status))
+  plans = async (f: PlanFilter = {}): Promise<Result<Plan[]>> => ok(planPage(this.plans_, f))
   decide = async (id: string, d: PlanDecision[]): Promise<Result<Plan>> => {
     const p = this.plans_.find((x) => x.id === id)
     if (!p) return notFound('Plan')
@@ -1129,7 +1140,7 @@ export class LocalManagerRepository implements ManagerRepository {
     p.status = p.tasks.some((t) => t.status === 'proposed') ? 'pending' : p.tasks.some((t) => t.status !== 'rejected') ? 'approved' : 'rejected'
     return ok(p)
   }
-  changes = async (status?: ManagerChange['status']): Promise<Result<ManagerChange[]>> => ok(this.db.managerChanges.filter((c) => !status || c.status === status))
+  changes = async (f: PlanFilter = {}): Promise<Result<ManagerChange[]>> => ok(planPage(this.db.managerChanges, f))
   decideChange = async (id: string, approve: boolean): Promise<Result<ManagerChange>> => {
     const c = this.db.managerChanges.find((x) => x.id === id)
     if (!c) return notFound('Change')

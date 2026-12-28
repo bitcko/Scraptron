@@ -344,7 +344,7 @@ async fn notify_ceo(State(s): State<AppState>, Extension(pm): Extension<PmSessio
         "low" => "For when you have a moment, from your manager".to_string(),
         _ => "From your manager".to_string(),
     };
-    crate::notify::notify(&s, actor.id, crate::notify::New { kind: "manager_note", title, body: message.clone(), link: "/ceo".into(), session_id: Some(pm.0), ..Default::default() }).await;
+    crate::notify::notify(&s, actor.id, crate::notify::New { kind: "manager_note", title, body: message.clone(), link: crate::notify::link_for(pm.0), session_id: Some(pm.0), ..Default::default() }).await;
     Ok(Json(json!({ "sent": true, "urgency": urgency, "message": format!("{} has it in their notifications.", actor.name) })))
 }
 

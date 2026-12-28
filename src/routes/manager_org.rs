@@ -787,14 +787,14 @@ pub(super) async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind:
     crate::notify::notify(
         s,
         actor.id,
-        crate::notify::New { kind: "plan", title: format!("The manager asks: {summary}"), body: "It waits for your approval.".into(), link: "/ceo".into(), session_id: Some(pm_session), ..Default::default() },
+        crate::notify::New { kind: "plan", title: format!("The manager asks: {summary}"), body: "It waits for your approval.".into(), link: crate::notify::link_for(pm_session), session_id: Some(pm_session), ..Default::default() },
     )
     .await;
     Ok(Json(json!({
         "change_id": id,
         "status": "pending",
         "summary": summary,
-        "message": format!("Saved as change {id}. It waits for {}'s approval on the CEO Manager page; nothing changes before that. You hear when it is decided.", actor.name),
+        "message": format!("Saved as change {id}. It waits for {}'s approval in this chat; nothing changes before that. You hear when it is decided.", actor.name),
     })))
 }
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createContainer } from '@/composition/container'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import { ManagerChangeSchema, type Project } from '@/domain/models'
-import { ManagerScreen } from '@/features/manager/components/manager-screen'
+import { PlansPanel } from '@/features/manager/components/plans-panel'
 import { NewIssueDialog } from '@/features/projects/components/new-issue'
 import { renderApp } from '@/test/render-app'
 
@@ -50,7 +50,7 @@ describe('Writing a GitHub issue', () => {
       id: 'c9', kind: 'create_issue', summary: 'Open the GitHub issue "Dark mode" on MyApp',
       payload: { project_id: project.id, issue: { title: 'Dark mode', body: 'Follow the system setting.', labels: ['enhancement'] } }, created_at: new Date().toISOString(),
     }))
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     const user = userEvent.setup()
     expect(await screen.findByText('Open the GitHub issue "Dark mode" on MyApp', {}, { timeout: 3000 })).toBeInTheDocument()
     expect(screen.getByLabelText("The issue's text")).toHaveTextContent('Follow the system setting.')

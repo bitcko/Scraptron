@@ -1,5 +1,9 @@
 # Handoff: Scraptron
 
+## Fix (2026-12-28): the worker installer tries a cut download again
+
+Branch `fix/worker-installer-retry`. `src/install.sh` said "wrong token, or the server has no build" for every failed download, also when the connection was cut partway through the 29 MB file (seen on the live server: the token was accepted, the client's side reset the connection twice). Now a cut download is tried 3 times, the terminal shows its progress, and each reason has its own words: a cut connection, a token the server doesn't know (401), no build for this system (404). Checked with `tests/installer.rs` (a server that cuts, refuses or answers). `src/install.ps1` (Windows) is unchanged: there was no Windows machine to try it on.
+
 ## Latest (2026-12-28): a project's Chats tab, and the phone (step 5 of 5)
 
 Branch `feat/project-chats-phone`, on top of `feat/settings-area`. No migration, no new dependency, no worker change.

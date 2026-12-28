@@ -490,15 +490,17 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             run: _,
             busy: _,
             turns: _,
+            can,
         } => {
             let (before, is_local): (serde_json::Value, bool) = sqlx::query_as("SELECT tools, is_local FROM workers WHERE id = $1").bind(worker_id).fetch_one(&s.db).await?;
             let missing = newly_missing(&before, &tools);
-            sqlx::query("UPDATE workers SET hostname = $2, os = $3, version = $4, tools = $5, last_seen = now() WHERE id = $1")
+            sqlx::query("UPDATE workers SET hostname = $2, os = $3, version = $4, tools = $5, can = $6, last_seen = now() WHERE id = $1")
                 .bind(worker_id)
                 .bind(hostname)
                 .bind(os)
                 .bind(version)
                 .bind(serde_json::to_value(tools).unwrap_or_default())
+                .bind(can)
                 .execute(&s.db)
                 .await?;
             s.hub.emit(UiEvent::Worker {

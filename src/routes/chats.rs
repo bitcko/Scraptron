@@ -12,7 +12,9 @@ use super::sessions::{self, Session, SESSION_SELECT};
 use crate::access::{self, Actor, Role};
 use crate::error::{ApiResult, AppError};
 use crate::hub::UiEvent;
+use crate::protocol::CHANGE_MODEL;
 use crate::state::AppState;
+use crate::tools::Tool;
 use crate::validate;
 
 /// Who can begin a chat (`sessions.origin`).
@@ -192,9 +194,13 @@ pub async fn mark(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>,
 #[serde(deny_unknown_fields)]
 pub struct UpdateBody {
     title: Option<String>,
+    /// `null`: back to the agent's own.
+    #[serde(default, deserialize_with = "crate::models::present")]
+    model: Option<Option<String>>,
 }
 
-/// `PATCH /api/sessions/{id}`: a chat's name, for everyone who sees it. For those who may write in it.
+/// `PATCH /api/sessions/{id}`: a chat's name, for everyone who sees it, and the model it
+/// goes on with from the next message. For those who may write in it.
 pub async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(b): Json<UpdateBody>) -> ApiResult<Json<Session>> {
     let session = sessions::require_session(&s, &actor, id, Role::Editor).await?;
     sessions::require_driver(&s, &actor, &session).await?;
@@ -202,12 +208,166 @@ pub async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid
     if title.as_deref() == Some("") {
         return Err(AppError::bad("Give the chat a name."));
     }
-    if title.is_some() {
+    let model = match &b.model {
+        Some(m) => Some(own_model(&s, &session, m.as_deref()).await?),
+        None => None,
+    };
+    if title.is_some() || model.is_some() {
+        let (set, model) = (model.is_some(), model.flatten());
         // `updated_at` stays: a new name isn't news, and shouldn't move the chat up the list.
-        sqlx::query("UPDATE sessions SET title = COALESCE($2, title) WHERE id = $1").bind(id).bind(title).execute(&s.db).await?;
+        sqlx::query("UPDATE sessions SET title = COALESCE($2, title), model = CASE WHEN $3 THEN $4 ELSE model END, local_server = CASE WHEN $3 THEN $5 ELSE local_server END WHERE id = $1")
+            .bind(id)
+            .bind(title)
+            .bind(set)
+            .bind(model.as_ref().map(|m| &m.0))
+            .bind(model.as_ref().map(|m| &m.1))
+            .execute(&s.db)
+            .await?;
         sessions::emit_session(&s, id).await;
     }
     Ok(Json(sessions::fetch(&s.db, id).await?))
+}
+
+/// Why this chat's model can't be changed, or `None`.
+pub async fn model_lock(db: &sqlx::PgPool, session: &Session) -> Result<Option<String>, sqlx::Error> {
+    let (kind, can): (String, Option<Vec<String>>) =
+        sqlx::query_as("SELECT a.kind, w.can FROM agents a LEFT JOIN workers w ON w.id = $2 WHERE a.id = $1").bind(session.agent_id).bind(session.worker_id).fetch_one(db).await?;
+    Ok(match (kind.as_str(), Tool::of(&session.provider)) {
+        ("product_owner" | "scrum_master", _) => Some("It runs on the model in its settings.".into()),
+        // An older worker resumes a Codex chat on the model it had.
+        (_, Tool::Codex) if !can.unwrap_or_default().iter().any(|c| c == CHANGE_MODEL) => Some("Update this worker to change the model.".into()),
+        (_, Tool::Claude | Tool::Codex | Tool::Gemini | Tool::Antigravity) => None,
+    })
+}
+
+/// The model and model server a chat goes on with after a change to `model` (`None`: the agent's own). It stays
+/// on its tool, and on its model server or its tool's account.
+async fn own_model(s: &AppState, session: &Session, model: Option<&str>) -> ApiResult<Option<(String, String)>> {
+    if let Some(why) = model_lock(&s.db, session).await? {
+        return Err(AppError::Conflict(why));
+    }
+    let mut agent = sessions::agent_spec(s, session.agent_id).await?;
+    // Moved to another tool, the agent's model server isn't this chat's.
+    let agents = if agent.provider.is_empty() || agent.provider == session.provider { agent.local.clone() } else { String::new() };
+    let now = session.local_server.clone().unwrap_or_else(|| agents.clone());
+    let Some(m) = model else {
+        if now != agents {
+            return Err(AppError::Conflict("This agent has moved between local and cloud models since. Pick a model for this chat. Start a new chat to use the agent's own.".into()));
+        }
+        return Ok(None);
+    };
+    agent.local = now.clone();
+    sessions::use_model(&mut agent, m)?;
+    if let (false, Some(w)) = (now.is_empty(), session.worker_id) {
+        if !sessions::models_on(s, w, Tool::of(&session.provider), &now).await?.contains(&agent.model) {
+            return Err(AppError::Conflict(format!("{} has no model called {} there. Pick one of its models.", if now == "lmstudio" { "LM Studio" } else { "Ollama" }, agent.model)));
+        }
+    }
+    Ok(Some((agent.model, now)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OptionsFilter {
+    agent_id: Uuid,
+    project_id: Option<Uuid>,
+    /// The model picked so far: only some machines have a local one.
+    model: Option<String>,
+}
+
+/// Can it start there now, and if not, why.
+#[derive(Clone, Serialize)]
+struct Can {
+    ok: bool,
+    why: String,
+}
+
+#[derive(Serialize)]
+struct WorkerOption {
+    id: Uuid,
+    name: String,
+    online: bool,
+    #[serde(flatten)]
+    can: Can,
+    /// The tool it would run on there; empty when there is none.
+    tool: String,
+    models: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct FixedWorker {
+    worker_id: Uuid,
+    worker_name: String,
+    why: String,
+}
+
+#[derive(Serialize)]
+pub struct Options {
+    /// The agent's own model; empty for its tool's default.
+    default_model: String,
+    /// The agent's local model server, or empty.
+    local: String,
+    /// Scraptron picks the worker.
+    any: Can,
+    /// The project or the manager's account decides the machine.
+    fixed: Option<FixedWorker>,
+    workers: Vec<WorkerOption>,
+}
+
+/// A refusal a person can act on becomes what the picker says; anything else is an error.
+fn answer<T>(r: ApiResult<T>) -> ApiResult<(Can, Option<T>)> {
+    match r {
+        Ok(v) => Ok((Can { ok: true, why: String::new() }, Some(v))),
+        Err(AppError::BadRequest(why) | AppError::Conflict(why) | AppError::Forbidden(why) | AppError::NotFound(why)) => Ok((Can { ok: false, why }, None)),
+        Err(e) => Err(e),
+    }
+}
+
+/// `GET /api/sessions/options`: where a new chat with this agent can run, and on which models. It asks the same
+/// function the start does, so the pickers never offer what the start refuses.
+pub async fn options(State(s): State<AppState>, actor: Actor, Query(f): Query<OptionsFilter>) -> ApiResult<Json<Options>> {
+    if let Some(p) = f.project_id {
+        access::require_project(&s.db, &actor, p, Role::Editor).await?;
+    }
+    if !access::visible_agents(&s.db, &actor).await?.contains(&f.agent_id) {
+        return Err(AppError::not_found("Agent"));
+    }
+    let mut agent = sessions::agent_spec(&s, f.agent_id).await?;
+    let manager = match (agent.kind.as_str(), f.project_id) {
+        ("manager", None) => true,
+        ("manager", Some(_)) => return Err(AppError::not_found("Agent")),
+        ("agent", Some(_)) => false,
+        ("agent", None) => return Err(AppError::bad("Pick a project.")),
+        _ => return Err(AppError::bad("It runs where its project does, on the model in its settings.")),
+    };
+    let default_model = agent.model.clone();
+    if let Some(m) = f.model.as_deref().filter(|m| !m.trim().is_empty()) {
+        sessions::use_model(&mut agent, m)?;
+    }
+    // A project with nowhere to work can start nothing.
+    let place = match f.project_id {
+        Some(p) => answer(sessions::project_workspace(&s, p).await)?.0,
+        None => Can { ok: true, why: String::new() },
+    };
+    let rows: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+        "SELECT w.id, w.name, w.tools FROM workers w LEFT JOIN worker_shares sh ON sh.worker_id = w.id AND sh.user_id = $1
+         WHERE COALESCE(w.owner_id = $1, $2) OR (NOT $3 AND sh.access = 'run') ORDER BY w.name, w.id",
+    )
+    .bind(actor.id)
+    .bind(actor.admin)
+    .bind(manager)
+    .fetch_all(&s.db)
+    .await?;
+    let mut workers = Vec::with_capacity(rows.len());
+    for (id, name, tools) in rows {
+        let can = if place.ok { answer(sessions::could_start(&s, &actor, f.agent_id, &agent, f.project_id, Some(id)).await)?.0 } else { place.clone() };
+        let tool = if agent.provider.is_empty() { sessions::first_tool(&tools) } else { Some(Tool::of(&agent.provider)) };
+        let models = tool.map(|t| sessions::models_in(&tools, t, &agent.local)).unwrap_or_default();
+        workers.push(WorkerOption { id, name, online: s.hub.is_online(id), can, tool: tool.map(|t| t.id().to_string()).unwrap_or_default(), models });
+    }
+    let any = if place.ok { answer(sessions::could_start(&s, &actor, f.agent_id, &agent, f.project_id, None).await)?.0 } else { place };
+    let fixed = sessions::fixed_worker(&s, f.agent_id, &agent, f.project_id).await?.map(|(worker_id, worker_name, why)| FixedWorker { worker_id, worker_name, why });
+    Ok(Json(Options { default_model, local: agent.local, any, fixed, workers }))
 }
 
 #[cfg(test)]

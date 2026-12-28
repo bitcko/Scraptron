@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", get(one).patch(super::chats::update))
         .route("/{id}/mark", axum::routing::put(super::chats::mark))
         .route("/history", get(super::chats::history))
+        .route("/options", get(super::chats::options))
         .route("/{id}/messages", post(send))
         .route("/{id}/stop", post(stop))
         .route("/{id}/queue/send", post(queue_send))
@@ -365,6 +366,8 @@ struct SessionDetail {
     /// The caller's own marks on it.
     pinned: bool,
     archived: bool,
+    /// Why its model can't be changed (`None`: it can).
+    model_lock: Option<String>,
 }
 
 /// A message sent while the agent was working.
@@ -479,7 +482,9 @@ async fn one(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> A
     .fetch_all(&s.db)
     .await?;
     let (pinned, archived) = super::chats::marks(&s.db, id, actor.id).await?;
+    let model_lock = super::chats::model_lock(&s.db, &session).await?;
     Ok(Json(SessionDetail {
+        model_lock,
         pinned,
         archived,
         session,
@@ -500,6 +505,9 @@ struct NewSession {
     /// Run on this worker (left out: Scraptron picks).
     #[serde(default)]
     worker_id: Option<Uuid>,
+    /// The model for this chat (left out: the agent's own).
+    #[serde(default)]
+    model: Option<String>,
     /// Files the person attached (`POST /api/uploads`).
     #[serde(default)]
     uploads: Vec<Uuid>,
@@ -673,9 +681,19 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentS
     // The worker the person picked for their manager (Automatic: none).
     let mut prefer: Option<Uuid> = None;
     if agent.kind == "manager" {
+        // Its tools act as its person, so only on a machine of their own.
+        if let Some(w) = wanted {
+            let owner: Option<Option<Uuid>> = sqlx::query_scalar("SELECT owner_id FROM workers WHERE id = $1").bind(w).fetch_optional(&s.db).await?;
+            if !owner.is_some_and(|o| access::own_worker(actor, o)) {
+                return Err(AppError::not_found("Worker"));
+            }
+        }
         prefer = sqlx::query_scalar("SELECT worker_id FROM agents WHERE id = $1").bind(agent_id).fetch_optional(&s.db).await?.flatten();
         // Its own account decides where and on what it runs: that account's machine and tool.
         if let Some(a) = super::accounts::for_manager(s, agent_id).await? {
+            if wanted.is_some_and(|w| w != a.worker_id) {
+                return Err(AppError::Conflict(format!("Your manager runs on {} on {}. Pick another account in its settings to use another worker.", a.label, a.worker_name)));
+            }
             let tool = crate::tools::Tool::parse(&a.tool).filter(|t| t.runs_assistants());
             let tool = tool.ok_or_else(|| AppError::bad(format!("{} is a {} account, which can't run the manager. Pick another in its settings.", a.label, a.tool)))?;
             return Ok(Picked { worker_id: a.worker_id, limits: None, tool: Some(tool), account: Some(a.id) });
@@ -694,6 +712,28 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentS
         }
     }
     Ok(picked)
+}
+
+/// Where a chat would start now, or why it can't: what the pickers show, by the start's own rules.
+pub async fn could_start(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentSpec, project_id: Option<Uuid>, wanted: Option<Uuid>) -> ApiResult<Picked> {
+    let picked = pick_worker(s, actor, agent_id, agent, &agent.provider, project_id, wanted).await?;
+    if let (Some(l), "agent") = (&picked.limits, agent.kind.as_str()) {
+        within_caps(&mut *s.db.acquire().await?, picked.worker_id, Some(actor.id), l).await?;
+    }
+    Ok(picked)
+}
+
+/// The one machine this chat can run on, when its project or the manager's account decides it, and why.
+pub async fn fixed_worker(s: &AppState, agent_id: Uuid, agent: &AgentSpec, project_id: Option<Uuid>) -> ApiResult<Option<(Uuid, String, String)>> {
+    let Some(p) = project_id else {
+        let a: Option<(Uuid, String, String)> = sqlx::query_as("SELECT w.id, w.name, a.label FROM agents ag JOIN worker_accounts a ON a.id = ag.account_id JOIN workers w ON w.id = a.worker_id WHERE ag.id = $1").bind(agent_id).fetch_optional(&s.db).await?;
+        return Ok(a.map(|(id, name, label)| (id, name, format!("Your manager runs on its {label} account there."))));
+    };
+    if let Some(a) = super::accounts::project_account(&s.db, p, crate::tools::Tool::of(&agent.provider).id()).await? {
+        return Ok(Some((a.worker_id, a.worker_name, format!("This project's chats run on its {} account there.", a.label))));
+    }
+    let home: Option<(Uuid, String)> = sqlx::query_as("SELECT w.id, w.name FROM projects p JOIN workers w ON w.id = p.preferred_worker_id WHERE p.id = $1 AND p.workspace_kind <> 'git'").bind(p).fetch_optional(&s.db).await?;
+    Ok(home.map(|(id, name)| (id, name, "This project's files are there.".into())))
 }
 
 /// `prefer` is the worker the person picked for their manager; for everyone else the project's worker is preferred.
@@ -738,7 +778,7 @@ async fn choose_worker(
         }
     }
     if let Some(w) = wanted {
-        if !manager && !s.hub.is_online(w) {
+        if (!manager || agent.kind == "manager") && !s.hub.is_online(w) {
             return Err(AppError::Conflict("The chosen worker is offline. Start it, or let Scraptron pick one.".into()));
         }
     }
@@ -789,6 +829,15 @@ async fn choose_worker(
             Some(t) => format!("{} isn't installed {place}, so the {who} can't start. Install it, or pick another tool in the {who}'s settings.", t.name()),
             None => format!("The {who} needs Claude Code, Codex or Gemini CLI {place}. Install one of them (Claude Code is used first)."),
         };
+        // Picked for this chat: there, or not at all.
+        if let (Some(w), "manager") = (wanted, agent.kind.as_str()) {
+            let c = cands.iter().find(|c| c.id == w && c.owned).ok_or_else(|| AppError::not_found("Worker"))?;
+            let tool = fits(c).ok_or_else(|| AppError::Conflict(none(&format!("on {}", c.name))))?;
+            if !c.has_model {
+                return Err(AppError::Conflict(format!("{} has no {}. {}", c.name, local_label(agent), local_hint(agent))));
+            }
+            return Ok(Picked { worker_id: c.id, limits: None, tool: Some(tool), account: None });
+        }
         // The worker picked for it (the manager's own choice; the Product Owner's and the Scrum Master's is their
         // project's), when it is one of the person's own, online, and has the tool and model: preferred, not
         // required, so otherwise it starts where it would anyway.
@@ -875,6 +924,21 @@ async fn choose_worker(
                 .expect("free is not empty")
         });
     Ok(best.picked())
+}
+
+/// The models people can pick for `tool` on a worker: what it listed, or those of its local model server.
+pub fn models_in(tools: &serde_json::Value, tool: crate::tools::Tool, local: &str) -> Vec<String> {
+    let names = |v: &serde_json::Value| v.as_str().map(str::to_string);
+    if !local.is_empty() {
+        return tools["local"].as_array().map(|a| a.iter().filter(|m| m["provider"] == local).filter_map(|m| names(&m["name"])).collect()).unwrap_or_default();
+    }
+    let listed: Vec<String> = tools["models"][tool.id()].as_array().map(|a| a.iter().filter_map(names).collect()).unwrap_or_default();
+    if listed.is_empty() { tool.fixed_models().unwrap_or_default().iter().map(|m| m.to_string()).collect() } else { listed }
+}
+
+pub async fn models_on(s: &AppState, worker: Uuid, tool: crate::tools::Tool, local: &str) -> Result<Vec<String>, sqlx::Error> {
+    let tools: serde_json::Value = sqlx::query_scalar("SELECT tools FROM workers WHERE id = $1").bind(worker).fetch_one(&s.db).await?;
+    Ok(models_in(&tools, tool, local))
 }
 
 /// The local model an agent runs on, as people know it: "qwen3:8b on Ollama".
@@ -1076,12 +1140,9 @@ pub(crate) async fn project_workspace(s: &AppState, project_id: Uuid) -> ApiResu
     Ok(WorkspaceSpec { slug, repo_url: p.repo_url, branch: p.default_branch, kind: "git".into(), folder: String::new(), worktrees_in_folder, builds_on: Vec::new() })
 }
 
-/// What the worker needs to run a session: the agent and its workspace (the project, or the manager's folder).
-async fn specs(
-    s: &AppState,
-    agent_id: Uuid,
-    project_id: Option<Uuid>,
-) -> ApiResult<(AgentSpec, WorkspaceSpec, String)> {
+/// An agent as a worker runs it, before a chat's own choices. Its `provider` is empty when Scraptron picks the
+/// tool (an assistant's).
+pub async fn agent_spec(s: &AppState, agent_id: Uuid) -> ApiResult<AgentSpec> {
     let a: AgentKindRow = sqlx::query_as(
         "SELECT name, display_name, provider, instructions, model, permission_mode, kind, git_access, custom_instructions, local_server, auto_tool FROM agents WHERE id = $1",
     )
@@ -1095,9 +1156,7 @@ async fn specs(
         &a.permission_mode,
         validate::PERMISSION_MODES,
     )?;
-    if a.model.starts_with('-') || a.model.chars().any(char::is_whitespace) {
-        return Err(AppError::bad("The agent's model name is not valid."));
-    }
+    validate::model(&a.model).map_err(|_| AppError::bad("The agent's model name is not valid."))?;
     // The manager and the Product Owner work with Scraptron's tools only, in a folder of their own.
     let assistant = a.kind != "agent";
     // An assistant may leave its tool to Scraptron (`pick_worker` picks it, then the chat keeps it).
@@ -1106,20 +1165,10 @@ async fn specs(
     if !local.is_empty() && (!validate::LOCAL_SERVERS.contains(&local.as_str()) || !validate::is_local_model(&a.model)) {
         return Err(AppError::bad("The agent's local model is not set. Edit the agent and pick one."));
     }
-    let workspace = if assistant {
-        WorkspaceSpec {
-            slug: format!("_{}", a.kind),
-            repo_url: String::new(),
-            branch: "main".into(),
-            ..Default::default()
-        }
-    } else {
-        project_workspace(s, project_id.ok_or_else(|| AppError::bad("Pick a project."))?).await?
-    };
-    let agent = AgentSpec {
+    Ok(AgentSpec {
         name: a.name,
         display_name: a.display_name,
-        provider: provider.clone(),
+        provider,
         instructions: if a.custom_instructions.trim().is_empty() {
             a.instructions
         } else {
@@ -1136,8 +1185,33 @@ async fn specs(
         mcp: Vec::new(), skills: Vec::new(),
         // The project's account, checked when the chat's worker is chosen (`accounts::for_chat`).
         account: None,
+    })
+}
+
+/// What the worker needs to run a session: the agent and its workspace (the project, or the manager's folder).
+async fn specs(s: &AppState, agent_id: Uuid, project_id: Option<Uuid>) -> ApiResult<(AgentSpec, WorkspaceSpec, String)> {
+    let agent = agent_spec(s, agent_id).await?;
+    let workspace = if agent.kind != "agent" {
+        WorkspaceSpec { slug: format!("_{}", agent.kind), repo_url: String::new(), branch: "main".into(), ..Default::default() }
+    } else {
+        project_workspace(s, project_id.ok_or_else(|| AppError::bad("Pick a project."))?).await?
     };
+    let provider = agent.provider.clone();
     Ok((agent, workspace, provider))
+}
+
+/// A chat's own model instead of its agent's, checked before it reaches a command line. An agent on a local
+/// model server stays on that server.
+pub fn use_model(agent: &mut AgentSpec, model: &str) -> ApiResult<()> {
+    let m = validate::model(model)?;
+    if m.is_empty() {
+        return Err(AppError::bad("Pick a model, or Default."));
+    }
+    if !agent.local.is_empty() && !validate::is_local_model(&m) {
+        return Err(AppError::bad("Pick one of the models on this machine, by its name in Ollama or LM Studio (like qwen3:8b)."));
+    }
+    agent.model = m;
+    Ok(())
 }
 
 /// The work of the tasks this one waits for, oldest first: a task's chat starts with it merged in
@@ -1210,6 +1284,8 @@ pub struct NewChat<'a> {
     pub uploads: &'a [super::uploads::Upload],
     /// Scraptron starts it on its own (a review, a retrospective, issues to refine): nobody typed it.
     pub auto: bool,
+    /// The model picked for this chat (`None`: the agent's own).
+    pub model: Option<&'a str>,
 }
 
 pub struct FromAgent<'a> {
@@ -1223,7 +1299,7 @@ pub struct FromAgent<'a> {
 
 impl<'a> NewChat<'a> {
     pub fn new(agent: Uuid, project: Option<Uuid>, prompt: &'a str) -> Self {
-        NewChat { agent, project, task: None, claim: None, prompt, worker: None, from_agent: None, uploads: &[], auto: false }
+        NewChat { agent, project, task: None, claim: None, prompt, worker: None, from_agent: None, uploads: &[], auto: false, model: None }
     }
 }
 
@@ -1331,8 +1407,20 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     if matches!(agent.kind.as_str(), "product_owner" | "scrum_master") && project_id.is_none() {
         return Err(AppError::bad("Start it from a project's page."));
     }
+    // Before the worker is chosen, so a local model finds a machine that has it.
+    if let Some(m) = c.model {
+        use_model(&mut agent, m)?;
+    }
+    let own_model = c.model.map(|_| (agent.model.clone(), agent.local.clone()));
     let picked = pick_worker(s, actor, agent_id, &agent, &provider, project_id, c.worker).await?;
     let worker_id = picked.worker_id;
+    // Scraptron picked the tool: is the model one of that tool's?
+    if let (Some(m), Some(tool), true) = (c.model, picked.tool, provider.is_empty()) {
+        let models = models_on(s, worker_id, tool, "").await?;
+        if !models.is_empty() && !models.iter().any(|x| x == m.trim()) {
+            return Err(AppError::Conflict(format!("Your manager runs on {} there, which has no model called {}. Pick one of its models, or Default.", tool.name(), m.trim())));
+        }
+    }
     let provider = picked.tool.map(|t| t.id().to_string()).unwrap_or(provider);
     agent.provider = provider.clone();
     agent.account = picked.account;
@@ -1378,8 +1466,8 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
         }
     }
     sqlx::query(
-        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest, account_id, origin)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest, account_id, origin, model, local_server)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(id)
     .bind(agent_id)
@@ -1394,6 +1482,8 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     .bind(notes_digest)
     .bind(agent.account)
     .bind(origin)
+    .bind(own_model.as_ref().map(|m| &m.0))
+    .bind(own_model.as_ref().map(|m| &m.1))
     .execute(&mut *tx)
     .await?;
     log_turn(&mut tx, id, 1).await?;
@@ -1512,6 +1602,11 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
         }
         agent.provider = session.provider.clone();
     }
+    // The chat's own model comes first, whatever its agent runs on by now.
+    if let Some(m) = &session.model {
+        agent.local = session.local_server.clone().unwrap_or_default();
+        use_model(&mut agent, m)?;
+    }
     let (old_tasks, old_notes): (Option<String>, Option<String>) = sqlx::query_as("SELECT task_digest, memory_digest FROM sessions WHERE id = $1").bind(id).fetch_one(&s.db).await?;
     // Tasks changed since the agent last heard: tell it with this message (the chat shows only the prompt).
     let mut to_send = prompt.clone();
@@ -1622,8 +1717,14 @@ async fn create(
     actor: Actor,
     Json(b): Json<NewSession>,
 ) -> ApiResult<(StatusCode, Json<Session>)> {
+    if b.worker_id.is_some() || b.model.is_some() {
+        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM agents WHERE id = $1").bind(b.agent_id).fetch_optional(&s.db).await?;
+        if let Some(k) = kind.filter(|k| matches!(k.as_str(), "product_owner" | "scrum_master")) {
+            return Err(AppError::bad(format!("The {} runs where its project does, on the model in its settings. Start it without a worker or a model.", assistant_name(&k))));
+        }
+    }
     let files = super::uploads::waiting(&s.db, actor.id, &b.uploads).await?;
-    let id = start_chat(&s, &actor, NewChat { task: b.task_id, worker: b.worker_id, uploads: &files, ..NewChat::new(b.agent_id, Some(b.project_id), &b.prompt) }).await?;
+    let id = start_chat(&s, &actor, NewChat { task: b.task_id, worker: b.worker_id, model: b.model.as_deref(), uploads: &files, ..NewChat::new(b.agent_id, Some(b.project_id), &b.prompt) }).await?;
     Ok((StatusCode::CREATED, Json(fetch(&s.db, id).await?)))
 }
 

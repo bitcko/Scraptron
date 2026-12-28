@@ -761,6 +761,8 @@ async fn giving(s: AppState, pm: PmSession, g: Giving, thing: &str, add: bool) -
 #[derive(Serialize, FromRow)]
 struct Change {
     id: Uuid,
+    /// The chat it was proposed in.
+    pm_session_id: Option<Uuid>,
     kind: String,
     summary: String,
     payload: Value,
@@ -770,7 +772,7 @@ struct Change {
     decided_at: Option<DateTime<Utc>>,
 }
 
-const CHANGE_SELECT: &str = "SELECT id, kind, summary, payload, status, result, created_at, decided_at FROM manager_changes";
+const CHANGE_SELECT: &str = "SELECT id, pm_session_id, kind, summary, payload, status, result, created_at, decided_at FROM manager_changes";
 
 /// Saves a change for its person to approve, and tells them.
 pub(super) async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind: &str, summary: String, payload: Value) -> ApiResult<Json<Value>> {
@@ -799,14 +801,28 @@ pub(super) async fn propose(s: &AppState, actor: &Actor, pm_session: Uuid, kind:
 #[derive(Deserialize)]
 struct ChangeFilter {
     status: Option<String>,
+    /// Only those proposed in this chat.
+    session_id: Option<Uuid>,
+    /// The last decided change of the page before: the next decided ones.
+    before: Option<Uuid>,
 }
 
-/// Your own manager's changes, newest first.
+/// Your own manager's changes, newest first: every one that waits, and the last 50 decided.
 async fn list_changes(State(s): State<AppState>, actor: Actor, Query(f): Query<ChangeFilter>) -> ApiResult<Json<Vec<Change>>> {
     Ok(Json(
-        sqlx::query_as(&format!("{CHANGE_SELECT} WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) ORDER BY created_at DESC LIMIT 50"))
+        sqlx::query_as(&format!(
+            "{CHANGE_SELECT} WHERE id IN (
+                 (SELECT id FROM manager_changes WHERE status = 'pending' AND $4::uuid IS NULL AND user_id = $1 AND ($2::text IS NULL OR status = $2) AND ($3::uuid IS NULL OR pm_session_id = $3))
+                 UNION ALL
+                 (SELECT id FROM manager_changes WHERE status <> 'pending' AND user_id = $1 AND ($2::text IS NULL OR status = $2) AND ($3::uuid IS NULL OR pm_session_id = $3)
+                    AND ($4::uuid IS NULL OR (created_at, id) < (SELECT b.created_at, b.id FROM manager_changes b WHERE b.id = $4 AND b.user_id = $1))
+                  ORDER BY created_at DESC, id DESC LIMIT 50))
+             ORDER BY created_at DESC, id DESC"
+        ))
             .bind(actor.id)
             .bind(f.status)
+            .bind(f.session_id)
+            .bind(f.before)
             .fetch_all(&s.db)
             .await?,
     ))

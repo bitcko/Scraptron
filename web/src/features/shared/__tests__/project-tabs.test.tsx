@@ -15,10 +15,12 @@ async function open(search = '') {
 }
 
 describe('The project page', () => {
-  it('opens on its board and shows one section at a time', async () => {
+  it('opens on its chats and shows one section at a time', async () => {
     const user = userEvent.setup()
     await open()
-    expect(await screen.findByRole('tab', { name: 'Board' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByRole('tab', { name: 'Chats' })).toHaveAttribute('aria-selected', 'true')
+    expect(await screen.findByText('No chats yet')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: 'Board' }))
     expect(screen.getByRole('heading', { name: 'Tasks' })).toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: 'Planning' }))
     expect(await screen.findByRole('button', { name: 'Plan a sprint' })).toBeInTheDocument()
@@ -30,5 +32,10 @@ describe('The project page', () => {
   it('opens on the section a link names', async () => {
     await open('?tab=plan')
     expect(await screen.findByRole('button', { name: 'Plan a sprint' })).toBeInTheDocument()
+  })
+
+  it('opens on its board from a link to it', async () => {
+    await open('?tab=board')
+    expect(await screen.findByRole('heading', { name: 'Tasks' })).toBeInTheDocument()
   })
 })

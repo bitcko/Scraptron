@@ -18,7 +18,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   }, 20, 'the footer task in review')
   const backlog = (await api('GET', `/tasks?project_id=${seed.tip}`)).find((t) => t.status === 'backlog' && t.kind !== 'subtask')
 
-  await tab.goto(project, 3500)
+  await tab.goto(`${project}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await tab.eval('scrollBy(0, -90)')
   await sleep(800)
@@ -46,7 +46,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   rec.pause()
   // The shots come last, when cards sit in Backlog, To do, Running and Review.
   await tab.caption('')
-  await tab.goto(project, 3500)
+  await tab.goto(`${project}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await tab.eval('scrollBy(0, -90)')
   await sleep(1500)

@@ -5,11 +5,9 @@ const GOAL = 'Add a currency picker ($, €, £) next to the bill field, and sho
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const before = new Set((await api('GET', '/plans')).map((p) => p.id))
   const tasksBefore = new Set((await api('GET', `/tasks?project_id=${seed.tip}`)).map((t) => t.id))
-  await tab.goto('/ceo', 3000)
+  await tab.goto(`/?agent=${(await api('GET', '/manager')).agent_id}`, 3000)
   await rec.start()
   await tab.caption('Tell the CEO Manager what you want built.')
-  await tab.click('New chat')
-  await sleep(1200)
   await tab.click('label:Message')
   await tab.type(GOAL, { perKey: 22 })
   await sleep(500)
@@ -23,7 +21,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   await tab.goto('/ceo', 3500)
   rec.resume()
   await tab.caption('It plans the work and picks an agent for each task. Nothing runs until you approve.')
-  await tab.scrollTo('Waiting for you', 'start')
+  await tab.scrollTo('Approve and start', 'center')
   await sleep(3500)
   await shot('manager-plan')
   await tab.click('Approve and start')
@@ -41,7 +39,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     return ts.length && ts.every((t) => t.status === 'review' && t.review_verdict) ? ts : null
   }, 25, 'the review')
   const task = tasks[0]
-  await tab.goto(`/projects/${seed.tip}`, 3500)
+  await tab.goto(`/projects/${seed.tip}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await sleep(1000)
   rec.resume()

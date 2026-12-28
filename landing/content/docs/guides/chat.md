@@ -22,7 +22,11 @@ Your chats are in the sidebar, by **Project** or by **Agent**. Search looks at t
 - A green dot means **Working**, a hollow one **Waiting for you**, a red one **Failed**.
 - A chat's menu can **Pin** it to the top, **Rename** it or **Archive** it. Pins and the archive are yours alone; a new name is what everyone on the project sees.
 - The box icon shows your archived chats. An archived chat comes back when it has something new.
-- Reviews, and chats agents start among themselves, aren't in the list.
+- Reviews, and chats agents start among themselves, aren't in the list. They are on their project's page.
+
+**Everyone's chats in a project:** a project's page opens on **Chats**, with every chat there you may see: yours, your teammates' and the ones agents start. Filter them by agent, person, worker or status, or search.
+
+**On a phone**, the menu at the top left holds your chats and the pages, and a chat's name and menu are in the top bar. Lists open from the bottom of the screen.
 
 ## Send files
 

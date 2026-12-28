@@ -95,7 +95,7 @@ export default async ({ tab, rec, api, until, shot, log, sleep, base, dir, here,
   const agents = await api('GET', '/agents')
   const fay = agents.find((a) => a.name === 'fay')
   const project = (await api('GET', '/projects')).find((p) => p.name === 'Tip calculator')
-  await tab.goto(`${base}/agents/${fay.id}`, 3000)
+  await tab.goto(`${base}/?agent=${fay.id}&project=${project.id}`, 3000)
   await tab.caption('Chat with the agent. It works in a git branch of its own.')
   await tab.click('css:textarea[placeholder="Message Fay…"]')
   await tab.type('Add a heading and a bill amount field to index.html, then commit it.', { perKey: 22 })

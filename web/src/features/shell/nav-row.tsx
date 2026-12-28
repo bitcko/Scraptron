@@ -22,7 +22,7 @@ export function NavRow({ item: n, mini, count = 0, note }: { item: NavItem; mini
       aria-label={mini ? label : undefined}
       className={({ isActive }) =>
         cn(
-          'group relative flex h-8 shrink-0 items-center gap-2.5 rounded-lg text-[13px] font-medium tracking-[-0.005em] transition-colors duration-150',
+          'group relative flex h-8 shrink-0 items-center gap-2.5 max-lg:h-11 rounded-lg text-[13px] font-medium tracking-[-0.005em] transition-colors duration-150',
           mini ? 'justify-center px-0' : 'px-2.5',
           isActive ? 'bg-fg/[0.07] text-fg' : 'text-muted hover:bg-fg/[0.04] hover:text-fg',
         )

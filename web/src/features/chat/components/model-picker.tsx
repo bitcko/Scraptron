@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslations } from 'use-intl'
+import { cn } from '@/lib/utils'
 import { Input } from '@/ui/atoms'
 import { Combobox } from '@/ui/molecules'
 
@@ -28,7 +29,7 @@ export function ModelPicker({ value, onChange, models, own, disabled, className 
         autoFocus
         aria-label={t('otherModel')}
         placeholder={t('otherModelHint')}
-        className={className}
+        className={cn(className, 'max-sm:h-11')}
         value={typing}
         onChange={(e) => setTyping(e.target.value)}
         onBlur={done}
@@ -46,6 +47,7 @@ export function ModelPicker({ value, onChange, models, own, disabled, className 
   const listed = value && !models.includes(value) ? [value, ...models] : models
   return (
     <Combobox
+      sheet
       aria-label={t('model')}
       size="sm"
       className={className}

@@ -8,7 +8,7 @@ import {
   SHOWCASE_PLAN,
   SHOWCASE_REVIEW,
   SHOWCASE_TABS,
-  SHOWCASE_TREE,
+  SHOWCASE_CHATS,
   type ShowcaseTab,
 } from '@/lib/showcase'
 
@@ -60,17 +60,12 @@ export function AppFrame({ initial = 'run' }: { initial?: ShowcaseTab['id'] }) {
           <aside className="frame-side" aria-hidden="true">
             <p className="frame-brand">Scraptron</p>
             {SHOWCASE_NAV.map((n) => <p key={n} className={n === current.nav ? 'on' : undefined}>{n}</p>)}
-            <p className="frame-label">Running now</p>
-            {SHOWCASE_TREE.map((m) => (
-              <div key={m.machine} className="frame-tree">
-                <p className="frame-machine">{m.machine}</p>
-                {m.projects.map((p) => (
-                  <div key={p.name}>
-                    <p className="frame-project">{p.name}</p>
-                    {p.chats.map((c) => (
-                      <p key={c.title} className="frame-chat"><i data-s={c.status} />{c.title}<small>{c.meta}</small></p>
-                    ))}
-                  </div>
+            <p className="frame-label">Your chats</p>
+            {SHOWCASE_CHATS.map((g) => (
+              <div key={g.project} className="frame-tree">
+                <p className="frame-project">{g.project}</p>
+                {g.chats.map((c) => (
+                  <p key={c.title} className={c.title === current.nav ? 'frame-chat on' : 'frame-chat'}><i data-s={c.status} />{c.title}<small>{c.agent}</small></p>
                 ))}
               </div>
             ))}

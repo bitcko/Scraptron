@@ -1,6 +1,17 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-28): Settings (step 4 of 5)
+## Latest (2026-12-28): a project's Chats tab, and the phone (step 5 of 5)
+
+Branch `feat/project-chats-phone`, on top of `feat/settings-area`. No migration, no new dependency, no worker change.
+
+- **Chats** is a project's first tab (`history/components/project-chats.tsx`, `use-project-chats.ts`): everyone's chats, reviews and agents' own too. The board is at `?tab=board`; new notifications about tasks link there. Older ones open Chats.
+- **Server:** `GET /api/sessions/history?user_id=`, and `GET /api/sessions/filters?project_id=` (the agents, people and workers its chats have, since a teammate's aren't in your own lists).
+- **Phone:** the top bar has the menu, the page's name, the bell and **New chat**; a chat puts its own name and menu there (`shell/top-bar.ts`). `Combobox` has `sheet`: on a phone its list comes up from the bottom, and the search waits for a tap so the keyboard doesn't cover it. The chat's controls and the menu are at least 44 px tall there.
+- **Landing:** the home page's app frame shows the new sidebar.
+
+Checked: `project-chats.test.tsx`, `a_projects_chats_say_what_they_can_be_filtered_by`; server, web and landing tests, clippy, lint, typecheck, builds; looked at live at 1440 and 390 px. Not tried on a real phone.
+
+## Previous (2026-12-28): Settings (step 4 of 5)
 
 Branch `feat/settings-area`, on top of `feat/ceo-in-chat`. No migration, no new dependency, no worker change.
 
@@ -11,8 +22,6 @@ Branch `feat/settings-area`, on top of `feat/ceo-in-chat`. No migration, no new 
 - **Server:** links in new notifications name the new addresses.
 
 Checked: `settings-area.test.tsx` (every old address, the menu, admin pages, theme, agent page) and the changed tests; web and server tests, lint, typecheck, builds; looked at live in light and dark.
-
-Next: step 5, the project's Chats tab and the phone.
 
 ## Previous (2026-12-28): the CEO's plans inside the chat (step 3 of 5)
 

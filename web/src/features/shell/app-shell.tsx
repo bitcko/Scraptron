@@ -11,6 +11,7 @@ import { useLiveConnected } from '@/features/shared/live-context'
 import { NotificationAlerts } from '@/features/notifications/components/notification-alerts'
 import { NotificationBell } from '@/features/notifications/components/notification-bell'
 import { routes } from '@/lib/routes'
+import { useMedia } from '@/lib/use-media'
 import { cn } from '@/lib/utils'
 import { Mark, Wordmark } from '@/ui/logo'
 import { personInitials } from '@/domain/services'
@@ -18,6 +19,7 @@ import { buttonLook } from '@/ui/atoms/button-look'
 import { SidebarHistory } from '@/features/history/components/sidebar-history'
 import { NavRow, type NavItem } from './nav-row'
 import { SettingsNav } from './settings-nav'
+import { NARROW, TopBar } from './top-bar'
 
 /** The floating agent: its own chunk, so the first page doesn't wait for it (it loads three.js later still). */
 const AgentCompanion = lazy(() => import('@/features/office/components/agent-companion').then((m) => ({ default: m.AgentCompanion })))
@@ -39,6 +41,14 @@ function useCounts() {
   return { running: running.data?.length ?? 0, plans: plans.data?.filter((p) => p.can_decide !== false).length ?? 0 }
 }
 
+/** What the phone's top bar calls the page. */
+function barTitle(path: string) {
+  if (path === routes.home) return 'Chat.newChat'
+  if (path.startsWith(routes.settings)) return 'Settings.title'
+  const page = MAIN.find((n) => path.startsWith(n.to))
+  return page ? `Nav.${page.key}` : 'Common.appName'
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations()
   const [open, setOpen] = useState(false)
@@ -48,6 +58,10 @@ export function AppShell({ children }: { children: ReactNode }) {
   const fullBleed = chatting || location.pathname.startsWith(routes.office)
   // Pages with a Kanban board use the whole width, so its columns fit side by side.
   const wide = location.pathname === routes.tasks || /^\/projects\/[^/]+$/.test(location.pathname)
+  const inChat = location.pathname.startsWith('/chat/')
+  // The phone's top bar: a chat fills it with its own name and menu.
+  const narrow = useMedia(NARROW)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
   const counts = useCounts()
   const connected = useLiveConnected()
   // Going to another page closes the menu.
@@ -70,7 +84,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-3">
       <nav className="flex flex-col gap-0.5" aria-label={t('Nav.main')}>
         <Link to={routes.home} title={mini ? t('Chat.newChat') : undefined} aria-label={mini ? t('Chat.newChat') : undefined}
-          className={cn('mb-1.5 flex h-8 shrink-0 items-center gap-2.5 rounded-lg border border-line bg-surface text-[13px] font-medium shadow-sm hover:border-accent/50', mini ? 'justify-center' : 'px-2.5')}>
+          className={cn('mb-1.5 flex h-8 shrink-0 max-lg:h-11 items-center gap-2.5 rounded-lg border border-line bg-surface text-[13px] font-medium shadow-sm hover:border-accent/50', mini ? 'justify-center' : 'px-2.5')}>
           <Plus size={16} aria-hidden className="text-accent" /> {!mini && t('Chat.newChat')}
         </Link>
         {MAIN.map((n) => <NavRow key={n.to} item={n} mini={mini} count={n.count ? counts[n.count] : 0} />)}
@@ -118,20 +132,25 @@ export function AppShell({ children }: { children: ReactNode }) {
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 bg-surface shadow-xl">{sidebar(false)}</aside>
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] bg-surface shadow-xl">{sidebar(false)}</aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <DemoBanner />
-        <header className="flex h-12 items-center gap-3 border-b border-line bg-surface px-4 lg:hidden">
-          <button type="button" className="rounded-md p-1.5 hover:bg-surface-2" aria-label={open ? t('Common.closeMenu') : t('Common.openMenu')} onClick={() => setOpen(!open)}>
+        <header className="flex h-12 shrink-0 items-center gap-1 border-b border-line bg-surface px-0.5 lg:hidden">
+          <button type="button" className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-surface-2" aria-label={open ? t('Common.closeMenu') : t('Common.openMenu')} onClick={() => setOpen(!open)}>
             {open ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <span className="flex-1 font-semibold">{t('Common.appName')}</span>
-          <NotificationBell />
+          {inChat ? <div ref={setSlot} className="flex min-w-0 flex-1 items-center" /> : (
+            <>
+              <span className="min-w-0 flex-1 truncate font-semibold">{t(barTitle(location.pathname))}</span>
+              <NotificationBell className="h-11 w-11" />
+              {location.pathname !== routes.home && <Link to={routes.home} aria-label={t('Chat.newChat')} title={t('Chat.newChat')} className={buttonLook({ variant: 'ghost', size: 'icon', className: 'h-11 w-11' })}><Plus size={18} aria-hidden /></Link>}
+            </>
+          )}
         </header>
         <main className={cn('min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto')}>
-          {fullBleed ? <div className="h-full">{children}</div> : <div className={cn('mx-auto px-4 py-6 pb-28 sm:px-6 sm:pb-32 lg:px-8', wide ? 'max-w-[120rem]' : 'max-w-7xl')}>{children}</div>}
+          {fullBleed ? <div className="h-full"><TopBar value={narrow ? slot : null}>{children}</TopBar></div> : <div className={cn('mx-auto px-4 py-6 pb-28 sm:px-6 sm:pb-32 lg:px-8', wide ? 'max-w-[120rem]' : 'max-w-7xl')}>{children}</div>}
         </main>
         {/* Everywhere but the office, which shows every robot already, the chats, where it would cover Send, and Settings. The page ends with room for it (pb-28). */}
         {!fullBleed && !inSettings && (
@@ -174,7 +193,7 @@ function UserMenu({ mini }: { mini: boolean }) {
               <p className="truncate text-[12px] text-muted">{me.email}</p>
             </div>
           )}
-          <Link role="menuitem" to={routes.settings} onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] hover:bg-fg/[0.06]">
+          <Link role="menuitem" to={routes.settings} onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] hover:bg-fg/[0.06] max-lg:min-h-11">
             <Settings size={15} className="text-muted" /> {t('Settings.title')}
           </Link>
           <button role="menuitem" type="button" onClick={() => logout.execute()} className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-danger hover:bg-danger/10">
@@ -198,7 +217,7 @@ function UserMenu({ mini }: { mini: boolean }) {
           </span>
         )}
       </button>
-      <Link to={routes.settings} aria-label={t('Settings.title')} title={t('Settings.title')} className={buttonLook({ variant: 'ghost', size: 'icon', className: mini ? 'order-first' : undefined })}><Settings size={16} aria-hidden /></Link>
+      <Link to={routes.settings} aria-label={t('Settings.title')} title={t('Settings.title')} className={buttonLook({ variant: 'ghost', size: 'icon', className: mini ? 'order-first' : 'max-lg:h-11 max-lg:w-11' })}><Settings size={16} aria-hidden /></Link>
     </div>
   )
 }

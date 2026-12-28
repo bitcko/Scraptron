@@ -2,9 +2,10 @@ import { Check, ChevronDown, Search } from 'lucide-react'
 import { forwardRef, useEffect, useId, useImperativeHandle, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useTranslations } from 'use-intl'
 import { matchesSearch } from '@/domain/services/search'
+import { PHONE, useMedia } from '@/lib/use-media'
 import { cn } from '@/lib/utils'
 import { Floating } from './floating'
-import { useFloating } from './use-floating'
+import { useFloating, type FloatingPlace } from './use-floating'
 
 export interface ComboOption {
   value: string
@@ -22,6 +23,9 @@ export interface ComboOption {
   disabled?: boolean
 }
 
+/** The whole window: a sheet and the shade behind it. */
+const WHOLE: FloatingPlace = { style: { position: 'fixed', inset: 0 }, room: 0, up: true }
+
 /**
  * A select whose list can be searched. `Select` (for `<option>` children and react-hook-form's `register`) is built on it,
  * so every dropdown in the app looks and searches the same.
@@ -37,6 +41,8 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   placeholder?: string
   /** The search box; on by default. */
   searchable?: boolean
+  /** On a phone the list comes up from the bottom of the screen, with room for a thumb. */
+  sheet?: boolean
   size?: 'sm' | 'md'
   invalid?: boolean
   disabled?: boolean
@@ -45,7 +51,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   name?: string
   onBlur?: () => void
   'aria-label'?: string
-}>(function Combobox({ value, onChange, options, placeholder, searchable, size = 'md', invalid, disabled, className, id, name, onBlur, 'aria-label': ariaLabel }, ref) {
+}>(function Combobox({ value, onChange, options, placeholder, searchable, sheet, size = 'md', invalid, disabled, className, id, name, onBlur, 'aria-label': ariaLabel }, ref) {
   const t = useTranslations('Common')
   const base = useId()
   const listId = `${base}-list`
@@ -61,6 +67,9 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   const place = useFloating(trigger, open, { minWidth: 256, preferred: 300 })
 
   const withSearch = searchable ?? true
+  const asSheet = useMedia(PHONE) && !!sheet
+  // On a phone the search waits for a tap: its keyboard would cover the sheet.
+  const focusSearch = withSearch && !asSheet
   const selected = options.find((o) => o.value === value)
   const shown = useMemo(() => {
     return options.filter((o) => matchesSearch(query, o.label, o.hint, o.keywords, o.group))
@@ -93,8 +102,8 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   // Focus the search box (or the list) once it is placed; close on a click elsewhere.
   const placed = !!place
   useEffect(() => {
-    if (open && placed) (withSearch ? search.current : list.current)?.focus()
-  }, [open, placed, withSearch])
+    if (open && placed) (focusSearch ? search.current : list.current)?.focus()
+  }, [open, placed, focusSearch])
   useEffect(() => {
     if (!open) return
     const away = (e: PointerEvent) => {
@@ -145,6 +154,86 @@ export const Combobox = forwardRef<HTMLButtonElement, {
   }
 
   let lastGroup: string | undefined
+  const choices = open && (
+    <>
+        {withSearch && (
+          <div className="flex items-center gap-2 border-b border-line px-3">
+            <Search size={14} aria-hidden className="shrink-0 text-muted" />
+            <input
+              ref={search}
+              type="text"
+              role="searchbox"
+              aria-label={t('search')}
+              aria-controls={listId}
+              aria-activedescendant={shown[active] ? optionId(active) : undefined}
+              placeholder={t('searchPlaceholder')}
+              autoComplete="off"
+              spellCheck={false}
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                setActive(0)
+              }}
+              onKeyDown={onListKey}
+              className="h-9 min-w-0 flex-1 bg-transparent text-[13.5px] placeholder:text-muted focus:outline-none"
+            />
+          </div>
+        )}
+        <ul
+          ref={list}
+          id={listId}
+          role="listbox"
+          aria-label={ariaLabel}
+          tabIndex={focusSearch ? undefined : -1}
+          aria-activedescendant={!focusSearch && shown[active] ? optionId(active) : undefined}
+          onKeyDown={focusSearch ? undefined : onListKey}
+          // As tall as it may be, up to 16rem, but never past the room it has (the search box takes 37px of it).
+          style={asSheet ? undefined : { maxHeight: Math.max(80, Math.min(256, (place?.room ?? 256) - (withSearch ? 39 : 2))) }}
+          className="min-h-0 overflow-y-auto p-1 focus:outline-none"
+        >
+          {shown.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">{t('noMatches')}</li>}
+          {shown.map((o, i) => {
+            const heading = o.group && o.group !== lastGroup ? o.group : null
+            lastGroup = o.group
+            const on = o.value === value
+            return [
+              heading && (
+                <li key={`g-${heading}`} role="presentation" className="px-2 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">
+                  {heading}
+                </li>
+              ),
+              <li
+                key={o.value}
+                id={optionId(i)}
+                role="option"
+                data-value={o.value}
+                aria-selected={on}
+                aria-label={o.label}
+                aria-describedby={[o.hint && `${optionId(i)}-hint`, o.detail && `${optionId(i)}-detail`].filter(Boolean).join(' ') || undefined}
+                aria-disabled={o.disabled || undefined}
+                onPointerMove={() => !o.disabled && i !== active && setActive(i)}
+                onClick={() => pick(o)}
+                className={cn(
+                  'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px]',
+                  i === active && 'bg-fg/[0.06]',
+                  on && 'font-medium',
+                  o.disabled && 'cursor-not-allowed opacity-50',
+                  asSheet && 'min-h-11 text-[14.5px]',
+                )}
+              >
+                {o.icon}
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{o.label}</span>
+                  {o.detail && <span id={`${optionId(i)}-detail`} className="block text-[12px] leading-snug font-normal whitespace-normal text-muted">{o.detail}</span>}
+                </span>
+                {o.hint && <span id={`${optionId(i)}-hint`} className="max-w-[45%] shrink-0 truncate text-[12px] text-muted">{o.hint}</span>}
+                <Check size={14} aria-hidden className={cn('shrink-0 text-accent', !on && 'invisible')} />
+              </li>,
+            ]
+          })}
+        </ul>
+    </>
+  )
   return (
     <div ref={root} className={cn('relative', className)} data-popup-open={open || undefined}>
       <button
@@ -170,6 +259,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
         className={cn(
           'flex w-full cursor-pointer items-center gap-2 rounded-lg border border-line bg-surface pr-2 pl-2.5 text-left shadow-sm transition-[border-color,box-shadow] duration-150 hover:border-muted/40 focus:border-accent focus:ring-3 focus:ring-accent/15 focus:outline-none disabled:cursor-not-allowed disabled:bg-surface-2 disabled:text-muted aria-[invalid=true]:border-danger',
           size === 'sm' ? 'h-8 text-[12.5px]' : 'h-8 text-[13.5px]',
+          sheet && 'max-sm:h-11',
           open && 'border-accent ring-3 ring-accent/15',
         )}
       >
@@ -178,7 +268,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
         <ChevronDown size={14} aria-hidden className={cn('shrink-0 text-muted transition-transform', open && 'rotate-180')} />
       </button>
 
-      {open && (
+      {open && !asSheet && (
         <Floating
           ref={popup}
           anchor={trigger}
@@ -187,81 +277,16 @@ export const Combobox = forwardRef<HTMLButtonElement, {
           onClick={(e) => e.preventDefault()}
           className="flex flex-col overflow-hidden rounded-xl border border-line bg-surface-3 shadow-xl"
         >
-          {withSearch && (
-            <div className="flex items-center gap-2 border-b border-line px-3">
-              <Search size={14} aria-hidden className="shrink-0 text-muted" />
-              <input
-                ref={search}
-                type="text"
-                role="searchbox"
-                aria-label={t('search')}
-                aria-controls={listId}
-                aria-activedescendant={shown[active] ? optionId(active) : undefined}
-                placeholder={t('searchPlaceholder')}
-                autoComplete="off"
-                spellCheck={false}
-                value={query}
-                onChange={(e) => {
-                  setQuery(e.target.value)
-                  setActive(0)
-                }}
-                onKeyDown={onListKey}
-                className="h-9 min-w-0 flex-1 bg-transparent text-[13.5px] placeholder:text-muted focus:outline-none"
-              />
-            </div>
-          )}
-          <ul
-            ref={list}
-            id={listId}
-            role="listbox"
-            aria-label={ariaLabel}
-            tabIndex={withSearch ? undefined : -1}
-            aria-activedescendant={!withSearch && shown[active] ? optionId(active) : undefined}
-            onKeyDown={withSearch ? undefined : onListKey}
-            // As tall as it may be, up to 16rem, but never past the room it has (the search box takes 37px of it).
-            style={{ maxHeight: Math.max(80, Math.min(256, (place?.room ?? 256) - (withSearch ? 39 : 2))) }}
-            className="min-h-0 overflow-y-auto p-1 focus:outline-none"
-          >
-            {shown.length === 0 && <li className="px-3 py-2 text-[13px] text-muted">{t('noMatches')}</li>}
-            {shown.map((o, i) => {
-              const heading = o.group && o.group !== lastGroup ? o.group : null
-              lastGroup = o.group
-              const on = o.value === value
-              return [
-                heading && (
-                  <li key={`g-${heading}`} role="presentation" className="px-2 pt-2 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-muted uppercase">
-                    {heading}
-                  </li>
-                ),
-                <li
-                  key={o.value}
-                  id={optionId(i)}
-                  role="option"
-                  data-value={o.value}
-                  aria-selected={on}
-                  aria-label={o.label}
-                  aria-describedby={[o.hint && `${optionId(i)}-hint`, o.detail && `${optionId(i)}-detail`].filter(Boolean).join(' ') || undefined}
-                  aria-disabled={o.disabled || undefined}
-                  onPointerMove={() => !o.disabled && i !== active && setActive(i)}
-                  onClick={() => pick(o)}
-                  className={cn(
-                    'flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px]',
-                    i === active && 'bg-fg/[0.06]',
-                    on && 'font-medium',
-                    o.disabled && 'cursor-not-allowed opacity-50',
-                  )}
-                >
-                  {o.icon}
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{o.label}</span>
-                    {o.detail && <span id={`${optionId(i)}-detail`} className="block text-[12px] leading-snug font-normal whitespace-normal text-muted">{o.detail}</span>}
-                  </span>
-                  {o.hint && <span id={`${optionId(i)}-hint`} className="max-w-[45%] shrink-0 truncate text-[12px] text-muted">{o.hint}</span>}
-                  <Check size={14} aria-hidden className={cn('shrink-0 text-accent', !on && 'invisible')} />
-                </li>,
-              ]
-            })}
-          </ul>
+          {choices}
+        </Floating>
+      )}
+      {open && asSheet && (
+        <Floating ref={popup} anchor={trigger} place={place && WHOLE} onClick={(e) => e.preventDefault()} className="flex flex-col justify-end">
+          <div aria-hidden onClick={() => hide()} className="absolute inset-0 bg-black/40" />
+          <div className="scraptron-sheet relative flex max-h-[75dvh] flex-col overflow-hidden rounded-t-2xl border-t border-line bg-surface-3 pb-[env(safe-area-inset-bottom)] shadow-xl">
+            {ariaLabel && <p aria-hidden className="px-4 pt-3.5 pb-2 text-[14px] font-semibold">{ariaLabel}</p>}
+            {choices}
+          </div>
         </Floating>
       )}
     </div>

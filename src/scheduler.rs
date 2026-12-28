@@ -54,7 +54,7 @@ pub async fn run(s: &AppState) {
                 crate::notify::notify(
                     s,
                     user,
-                    crate::notify::New { kind: "task_failed", title: format!("Couldn't start: {title}"), body: e.to_string(), link: format!("/projects/{project}"), project_id: Some(project), ..Default::default() },
+                    crate::notify::New { kind: "task_failed", title: format!("Couldn't start: {title}"), body: e.to_string(), link: format!("/projects/{project}?tab=board"), project_id: Some(project), ..Default::default() },
                 )
                 .await;
             }

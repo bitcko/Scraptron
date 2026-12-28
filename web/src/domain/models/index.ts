@@ -394,6 +394,11 @@ export type HistoryChat = z.infer<typeof HistoryChatSchema>
 export const HistoryPageSchema = z.object({ items: z.array(HistoryChatSchema), next: z.string().nullable().default(null) })
 export type HistoryPage = z.infer<typeof HistoryPageSchema>
 
+const NamedSchema = z.object({ id: z.string(), name: z.string() })
+/** The agents, people and workers a project's chats have. */
+export const ChatFiltersSchema = z.object({ agents: z.array(NamedSchema), people: z.array(NamedSchema), workers: z.array(NamedSchema) })
+export type ChatFilters = z.infer<typeof ChatFiltersSchema>
+
 export const ChatMarksSchema = z.object({ pinned: z.boolean(), archived: z.boolean() })
 export type ChatMarks = z.infer<typeof ChatMarksSchema>
 
@@ -798,6 +803,8 @@ export interface HistoryFilter {
   agent_id?: string
   project_id?: string
   worker_id?: string
+  /** Whose chats. */
+  user_id?: string
   /** One or more statuses, with commas between. */
   status?: string
   /** The archived ones instead of the others. */

@@ -38,7 +38,7 @@ function Row({ chat: c, about, mayRename }: { chat: HistoryChat; about: string; 
           </span>
         </Link>
       )}
-      <ChatMenu id={c.id} title={title} pinned={c.pinned} archived={c.archived} onRename={mayRename ? () => setRenaming(true) : undefined} className="h-8 w-8" />
+      <ChatMenu id={c.id} title={title} pinned={c.pinned} archived={c.archived} onRename={mayRename ? () => setRenaming(true) : undefined} className="h-8 w-8 max-sm:h-11 max-sm:w-11" />
     </li>
   )
 }

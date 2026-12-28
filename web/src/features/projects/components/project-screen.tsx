@@ -1,4 +1,4 @@
-import { ArrowLeft, CircleDot, Orbit, Flag, GitBranch, GitPullRequest, History, KeyRound, NotebookText, Pencil, Plus, Settings2, SquareKanban, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, CircleDot, Orbit, Flag, GitBranch, GitPullRequest, History, KeyRound, MessagesSquare, NotebookText, Pencil, Plus, Settings2, SquareKanban, Trash2, Users } from 'lucide-react'
 import { ImportIssuesDialog } from './import-issues'
 import { NewIssueDialog } from './new-issue'
 import { WorkspaceLine } from './workspace-line'
@@ -17,6 +17,7 @@ import { Button } from '@/ui/atoms'
 import { Card, CardHeader, CheckList, Empty, LoadMore, Tabs } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
+import { ProjectChats } from '@/features/history/components/project-chats'
 import { useProjectViewModel } from '../use-projects-view-model'
 import { ProjectFormDialog } from './project-form'
 import { ProjectAccountsDialog } from './project-accounts'
@@ -32,7 +33,7 @@ import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 import { Badge } from '@/ui/atoms'
 import { PageGuide } from '@/features/shared/page-guide'
 
-const TABS = ['board', 'plan', 'people', 'knowledge', 'activity'] as const
+const TABS = ['chats', 'board', 'plan', 'people', 'knowledge', 'activity'] as const
 type Tab = (typeof TABS)[number]
 
 export function ProjectScreen() {
@@ -53,10 +54,10 @@ export function ProjectScreen() {
   const [linking, setLinking] = useState(false)
   // The open section is in the address, so a link or the back button returns to it.
   const [params, setParams] = useSearchParams()
-  const tab: Tab = TABS.find((x) => x === params.get('tab')) ?? 'board'
+  const tab: Tab = TABS.find((x) => x === params.get('tab')) ?? 'chats'
   const setTab = (next: Tab) => setParams((was) => {
     const to = new URLSearchParams(was)
-    if (next === 'board') to.delete('tab')
+    if (next === 'chats') to.delete('tab')
     else to.set('tab', next)
     return to
   }, { replace: true })
@@ -120,6 +121,7 @@ export function ProjectScreen() {
             value={tab}
             onChange={setTab}
             items={[
+              { id: 'chats', label: t('Projects.tabs.chats'), icon: <MessagesSquare size={14} aria-hidden /> },
               { id: 'board', label: t('Projects.tabs.board'), icon: <SquareKanban size={14} aria-hidden />, count: vm.tasks.filter(isOpenTask).length },
               { id: 'plan', label: t('Projects.tabs.plan'), icon: <Flag size={14} aria-hidden /> },
               { id: 'people', label: t('Projects.tabs.people'), icon: <Users size={14} aria-hidden /> },
@@ -127,6 +129,7 @@ export function ProjectScreen() {
               { id: 'activity', label: t('Projects.tabs.activity'), icon: <History size={14} aria-hidden /> },
             ]}
           >
+            {tab === 'chats' && <ProjectChats projectId={p.id} canStart={canEdit} />}
             {tab === 'board' && (
               <>
                   <div className="mb-3 flex flex-wrap items-center gap-2">

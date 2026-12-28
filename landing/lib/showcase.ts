@@ -8,31 +8,23 @@ export type ShowcaseTab = {
   label: string
   /** One sentence under the frame that says what the screen is for. */
   caption: string
-  /** The page the sidebar marks as open. */
+  /** The page or chat the sidebar marks as open. */
   nav: string
 }
 
 export const SHOWCASE_TABS: readonly ShowcaseTab[] = [
-  { id: 'run', label: 'Run agents', nav: 'Chats', caption: 'Every agent works in its own chat, on its own branch. You see each step as it happens and can step in at any time.' },
+  { id: 'run', label: 'Run agents', nav: 'Sign in with GitHub', caption: 'Every agent works in its own chat, on its own branch. You see each step as it happens and can step in at any time.' },
   { id: 'plan', label: 'Approve plans', nav: 'CEO Manager', caption: 'The CEO Manager turns a goal into tasks for your agents. Nothing starts until you approve the plan.' },
   { id: 'review', label: 'Review changes', nav: 'Tasks', caption: 'Finished work waits for you: the files changed, the checks, and a reviewer agent’s notes. Merge it or send it back.' },
-  { id: 'machines', label: 'Your machines', nav: 'Workers', caption: 'Each machine shows what it can run and how busy it is. Agents go where there is room.' },
+  { id: 'machines', label: 'Your machines', nav: 'Settings', caption: 'Each machine shows what it can run and how busy it is. Agents go where there is room.' },
 ]
 
-export const SHOWCASE_NAV = ['Dashboard', 'CEO Manager', 'Tasks', 'Chats', 'Projects', 'Workers'] as const
+export const SHOWCASE_NAV = ['New chat', 'CEO Manager', 'Projects', 'Tasks', 'Office', 'Settings'] as const
 
-/** The sidebar's "Running now" tree: machine, then project, then chats. */
-export const SHOWCASE_TREE = [
-  {
-    machine: 'MacBook Pro',
-    projects: [
-      { name: 'Shop', chats: [{ title: 'Sign in with GitHub', status: 'running', meta: 'ada/3 · 2m' }, { title: 'Cart totals', status: 'idle', meta: 'linus/1 · 18m' }] },
-    ],
-  },
-  {
-    machine: 'mac-mini',
-    projects: [{ name: 'Docs site', chats: [{ title: 'Install guide', status: 'running', meta: 'grace/2 · now' }] }],
-  },
+/** The sidebar's chats, by project. */
+export const SHOWCASE_CHATS = [
+  { project: 'Shop', chats: [{ title: 'Sign in with GitHub', status: 'running', agent: 'Ada' }, { title: 'Cart totals', status: 'idle', agent: 'Linus' }] },
+  { project: 'Docs site', chats: [{ title: 'Install guide', status: 'running', agent: 'Grace' }] },
 ] as const
 
 export const SHOWCASE_CHAT = [

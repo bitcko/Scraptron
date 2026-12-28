@@ -26,6 +26,7 @@ pub fn router() -> Router<AppState> {
         .route("/{id}", get(one).patch(super::chats::update))
         .route("/{id}/mark", axum::routing::put(super::chats::mark))
         .route("/history", get(super::chats::history))
+        .route("/filters", get(super::chats::filters))
         .route("/options", get(super::chats::options))
         .route("/{id}/messages", post(send))
         .route("/{id}/stop", post(stop))

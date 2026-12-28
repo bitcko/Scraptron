@@ -12,6 +12,9 @@ import type { ChatViewModel } from '../use-chat-panel'
 import type { ChatPicksState } from '../use-chat-picks'
 import { ModelPicker } from './model-picker'
 
+/** Two in a row on a phone. */
+const PICK = 'w-44 max-w-full max-sm:w-[calc(50%-0.25rem)]'
+
 /** Under the message box: where the chat runs and on which model. A new chat picks both; later only the model changes. */
 export function ChatPickers({ agent, vm }: { agent: Agent; vm: ChatViewModel }) {
   if (vm.session) return vm.readOnly ? null : <OpenChatPickers agent={agent} session={vm.session} working={vm.working} setModel={vm.setModel.execute} busy={vm.setModel.isRunning} />
@@ -21,7 +24,7 @@ export function ChatPickers({ agent, vm }: { agent: Agent; vm: ChatViewModel }) 
 /** A machine that isn't yours to change here, with a lock. */
 function Machine({ name, title }: { name: string; title: string }) {
   return (
-    <span title={title} className="flex h-8 min-w-0 max-w-52 items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-[12.5px] text-muted">
+    <span title={title} className="flex h-8 min-w-0 max-w-52 max-sm:h-11 max-sm:max-w-[calc(50%-0.25rem)] items-center gap-1.5 rounded-lg border border-line bg-surface-2 px-2.5 text-[12.5px] text-muted">
       <Server size={13} aria-hidden className="shrink-0" />
       <span className="truncate">{name}</span>
       <Lock size={11} aria-hidden className="shrink-0" />
@@ -42,15 +45,16 @@ export function NewChatPickers({ picks, before }: { picks: ChatPicksState; befor
           <Machine name={picks.fixed.worker_name} title={picks.fixed.why} />
         ) : (
           <Combobox
+            sheet
             aria-label={t('workerPick')}
             size="sm"
-            className="w-40 max-w-full"
+            className={PICK}
             value={picks.worker}
             onChange={picks.setWorker}
             options={[{ value: '', label: t('anyWorker'), detail: t('anyWorkerHint') }, ...(o?.workers ?? []).map((w) => ({ value: w.id, label: w.name, detail: w.why || undefined, disabled: !w.ok }))]}
           />
         )}
-        <ModelPicker className="w-44 max-w-full" value={picks.model} onChange={picks.setModel} models={picks.models} own={o?.default_model ?? ''} />
+        <ModelPicker className={PICK} value={picks.model} onChange={picks.setModel} models={picks.models} own={o?.default_model ?? ''} />
       </div>
       {picks.fixed?.why && <p className="px-1 text-[12px] text-muted">{picks.fixed.why}</p>}
       {picks.why && (
@@ -78,7 +82,7 @@ function OpenChatPickers({ agent, session: s, working, setModel, busy }: { agent
         <p className="text-[12px] text-muted">{s.model_lock}</p>
       ) : (
         <>
-          <ModelPicker className="w-44 max-w-full" disabled={busy} value={s.model ?? ''} onChange={(m) => void setModel(m || null)} models={models} own={agent.provider === s.provider ? agent.model : ''} />
+          <ModelPicker className={PICK} disabled={busy} value={s.model ?? ''} onChange={(m) => void setModel(m || null)} models={models} own={agent.provider === s.provider ? agent.model : ''} />
           {working && <p className="text-[12px] text-muted">{t('modelNext')}</p>}
         </>
       )}

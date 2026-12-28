@@ -946,7 +946,7 @@ async fn notifications_tell_the_person_what_agents_did(db: PgPool) {
     assert_eq!(n["items"][0]["kind"], "error");
     assert_eq!(n["items"][1]["kind"], "task_done");
     assert_eq!(n["items"][1]["title"], "Sara finished: Add login");
-    assert_eq!(n["items"][1]["link"], format!("/projects/{pid}"));
+    assert_eq!(n["items"][1]["link"], format!("/projects/{pid}?tab=board"));
 
     // One by id, then all.
     let first = n["items"][0]["id"].clone();
@@ -8289,12 +8289,35 @@ async fn history_shows_only_what_you_may_see(db: PgPool) {
     assert_eq!(w.history(&w.cookie, "mine=true").await, ["Fix checkout", "With the CEO"]);
     assert_eq!(w.history(&bob_cookie, "").await, ["Bob's own", "Fix checkout"]);
     assert_eq!(w.history(&wendy_cookie, "").await, ["Bob's own", "Fix checkout"]);
+    assert_eq!(w.history(&w.cookie, &format!("user_id={bob}")).await, ["Bob's own"]);
     assert_eq!(w.history(&stranger, "").await, Vec::<String>::new(), "an admin gets nothing extra");
     let mark = format!("/api/sessions/{chat}/mark");
     assert_eq!(by(&stranger, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await.0, StatusCode::NOT_FOUND);
     // Seeing it is enough to pin it.
     let (s, v) = by(&bob_cookie, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await;
     assert_eq!((s, v), (StatusCode::OK, json!({"pinned": true, "archived": false})));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_projects_chats_say_what_they_can_be_filtered_by(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    w.agent(json!({"name": "idle-one"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (_spare, _rx2) = w.worker("Spare", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (_, stranger) = w.person("ann", "admin").await;
+    w.member(bob, "viewer").await;
+    w.titled(sara, bob, wid, "Bob's own", 1).await;
+    let at = format!("/api/sessions/filters?project_id={}", w.project);
+    // Bob has neither the agent nor the machine in his own lists, and still finds them here.
+    for cookie in [&w.cookie, &bob_cookie] {
+        let v = w.get(cookie, &at).await;
+        let names = |k: &str| v[k].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!((names("agents"), names("people"), names("workers")), (vec!["Sara".into()], vec!["bob".into()], vec!["Mac".into()]), "{v}");
+        assert_eq!(v["people"][0]["id"], json!(bob));
+    }
+    assert_eq!(by(&stranger, "GET", &at).send(&w.app).await.0, StatusCode::NOT_FOUND);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

@@ -10,7 +10,7 @@ import path from 'node:path'
 const NAME = 'Office iMac'
 
 export default async ({ tab, rec, api, until, seed, shot, log, sleep, base, dir }) => {
-  await tab.goto('/workers', 3000)
+  await tab.goto('/settings/workers', 3000)
   await rec.start()
   await tab.caption('Any Mac, Linux machine or Windows PC can run agents for you.')
   await sleep(2500)
@@ -53,7 +53,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep, base, dir 
   await tab.key('Escape')
   await until(async () => (await api('GET', '/workers')).find((w) => w.id === worker.id && w.online), 2, 'the machine online')
   await sleep(4000)
-  await tab.goto('/workers', 3000)
+  await tab.goto('/settings/workers', 3000)
   await tab.scrollTo(NAME, 'center')
   rec.resume()
   await tab.caption('In a few seconds it shows Online, with the tools it found there.')
@@ -83,9 +83,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep, base, dir 
 
   await tab.caption('Make it a project\'s preferred machine, and that project\'s chats run there.')
   await api('PATCH', `/projects/${seed.tip}`, { preferred_worker_id: worker.id })
-  await tab.goto(`/agents/${seed.bo}`, 3000)
-  await tab.click('label:New chat')
-  await sleep(1200)
+  await tab.goto(`/?agent=${seed.bo}&project=${seed.tip}`, 3000)
   await tab.click('css:textarea[placeholder="Message Bo…"]')
   await tab.type('Which folder are you working in? Answer in one line.', { perKey: 25 })
   await tab.key('Enter')

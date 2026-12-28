@@ -6,6 +6,7 @@ import type {
   ChatOptions,
   ChatPicks,
   HistoryFilter,
+  ChatFilters,
   HistoryPage,
   Skill,
   SkillInput,
@@ -779,13 +780,23 @@ export class LocalSessionRepository implements SessionRepository {
       .map((s) => ({ ...s, ...this.marksOf(s.id) }))
       .filter((s) =>
         (!f.mine || !s.user_id || s.user_id === 'me') && (!origins || origins.includes(s.origin ?? 'person')) && (!f.agent_id || s.agent_id === f.agent_id) &&
-        (!f.project_id || s.project_id === f.project_id) && (!f.worker_id || s.worker_id === f.worker_id) && (!statuses || statuses.includes(s.status)) &&
+        (!f.project_id || s.project_id === f.project_id) && (!f.worker_id || s.worker_id === f.worker_id) && (!f.user_id || s.user_id === f.user_id) && (!statuses || statuses.includes(s.status)) &&
         s.archived === !!f.archived && (!f.pinned || s.pinned) && (!q || [s.title, s.agent_name, nameOf(s), s.project_name].some((x) => x.toLowerCase().includes(q))))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
     const from = f.before ? all.findIndex((s) => s.id === f.before) + 1 : 0
     const limit = f.limit ?? 60
     const items = all.slice(from, from + limit)
     return ok({ items, next: all.length > from + limit ? items[items.length - 1]!.id : null })
+  }
+  filters = async (projectId: string): Promise<Result<ChatFilters>> => {
+    const here = this.sessions.filter((s) => s.project_id === projectId)
+    const named = (of: (s: Session) => [string | null | undefined, string | null | undefined]) =>
+      [...new Map(here.map(of).filter((x): x is [string, string] => !!x[0] && !!x[1]))].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name))
+    return ok({
+      agents: named((s) => [s.agent_id, this.db.agents.find((a) => a.id === s.agent_id)?.display_name || s.agent_name]),
+      people: named((s) => [s.user_id, s.user_name]),
+      workers: named((s) => [s.worker_id, s.worker_name]),
+    })
   }
   options = async (agentId: string, projectId?: string, model?: string): Promise<Result<ChatOptions>> => {
     const agent = this.db.agents.find((a) => a.id === agentId)

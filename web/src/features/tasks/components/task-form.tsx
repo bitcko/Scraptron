@@ -148,7 +148,7 @@ export function TaskFormDialog({ open, onOpenChange, task, projects, teams, agen
                   <ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
                     {task.chats.map((c) => (
                       <li key={c.id}>
-                        <Link to={routes.agentChat(c.agent_id, task.project_id, c.id)} onClick={() => onOpenChange(false)} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-surface-2">
+                        <Link to={routes.chat(c.id)} onClick={() => onOpenChange(false)} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-surface-2">
                           <span className="font-medium">{c.agent_name}</span>
                           <span className="text-muted">{t(`Chat.status.${c.status}`)} · {timeAgo(c.created_at)}</span>
                         </Link>

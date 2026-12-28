@@ -1,6 +1,6 @@
 // Raw API calls (JSON in, unknown out). Repositories parse the results.
 import type { HttpClient } from '@/data/http/http-client'
-import type { ActivityFilter, AssistantKind, AgentInput, NewSession, PlanDecision, ProjectInput, SessionFilter, TaskFilter, TaskInput, TaskMove, TeamInput, WorkerInput } from '@/domain/models'
+import type { ChatMarks, ChatPicks, HistoryFilter, ActivityFilter, AssistantKind, AgentInput, NewSession, PlanDecision, ProjectInput, SessionFilter, TaskFilter, TaskInput, TaskMove, TeamInput, WorkerInput } from '@/domain/models'
 
 const query = (q: object) => {
   const p = new URLSearchParams()
@@ -102,6 +102,10 @@ export class SessionRemoteService {
   }
   list = (f: SessionFilter = {}) => this.http.request('GET', `/sessions${query(f)}`)
   get = (id: string) => this.http.request('GET', `/sessions/${id}`)
+  history = (f: HistoryFilter = {}) => this.http.request('GET', `/sessions/history${query(f)}`)
+  options = (agent_id: string, project_id?: string, model?: string) => this.http.request('GET', `/sessions/options${query({ agent_id, project_id, model })}`)
+  update = (id: string, b: { title?: string; model?: string | null }) => this.http.request('PATCH', `/sessions/${id}`, b)
+  mark = (id: string, b: Partial<ChatMarks>) => this.http.request('PUT', `/sessions/${id}/mark`, b)
   start = (b: NewSession) => this.http.request('POST', '/sessions', b)
   send = (id: string, prompt: string, uploads: string[] = []) => this.http.request('POST', `/sessions/${id}/messages`, uploads.length ? { prompt, uploads } : { prompt })
   upload = (file: File, sessionId?: string) => {
@@ -154,8 +158,8 @@ export class ManagerRemoteService {
     this.http = http
   }
   info = () => this.http.request('GET', '/manager')
-  chat = (prompt: string, session_id?: string, uploads: readonly string[] = []) =>
-    this.http.request('POST', '/manager/chat', { prompt, ...(session_id ? { session_id } : {}), ...(uploads.length ? { uploads } : {}) })
+  chat = (prompt: string, session_id?: string, uploads: readonly string[] = [], picks: ChatPicks = {}) =>
+    this.http.request('POST', '/manager/chat', { prompt, ...(session_id ? { session_id } : picks), ...(uploads.length ? { uploads } : {}) })
   plans = (status?: string) => this.http.request('GET', `/plans${status ? `?status=${status}` : ''}`)
   decide = (id: string, tasks: PlanDecision[]) => this.http.request('POST', `/plans/${id}/decide`, { tasks })
   changes = (status?: string) => this.http.request('GET', `/manager/changes${status ? `?status=${encodeURIComponent(status)}` : ''}`)

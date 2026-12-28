@@ -146,13 +146,12 @@ struct SessionInfo {
     agent_id: Uuid,
     agent_name: String,
     display_name: String,
-    kind: String,
 }
 
 /// Who a session belongs to, and how to name its agent.
 async fn session_info(s: &AppState, session: Uuid) -> Option<SessionInfo> {
     sqlx::query_as(
-        "SELECT se.user_id, se.project_id, a.id AS agent_id, a.name AS agent_name, a.display_name, a.kind
+        "SELECT se.user_id, se.project_id, a.id AS agent_id, a.name AS agent_name, a.display_name
          FROM sessions se JOIN agents a ON a.id = se.agent_id WHERE se.id = $1",
     )
     .bind(session)
@@ -166,12 +165,9 @@ fn who(i: &SessionInfo) -> String {
     if i.display_name.is_empty() { i.agent_name.clone() } else { i.display_name.clone() }
 }
 
-fn link_for(i: &SessionInfo) -> String {
-    match (i.kind.as_str(), i.project_id) {
-        ("manager", _) => "/ceo".into(),
-        (_, Some(p)) => format!("/office?project={p}&agent={}", i.agent_id),
-        _ => format!("/agents/{}", i.agent_id),
-    }
+/// The chat itself.
+fn link_for(session: Uuid) -> String {
+    format!("/chat/{session}")
 }
 
 /// A session ended a turn: tell its person what the agent answered (or that it failed).
@@ -198,7 +194,7 @@ pub async fn turn_ended(s: &AppState, session: Uuid, status: &str) {
         }
         _ => return,
     };
-    notify(s, user, New { kind, title, body, link: link_for(&i), session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
+    notify(s, user, New { kind, title, body, link: link_for(session), session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
 
 /// An agent asks its person to choose.
@@ -206,14 +202,14 @@ pub async fn question(s: &AppState, session: Uuid, questions: &serde_json::Value
     let Some(i) = session_info(s, session).await else { return };
     let Some(user) = i.user_id else { return };
     let q = questions[0]["question"].as_str().unwrap_or("").to_string();
-    notify(s, user, New { kind: "question", title: format!("{} needs your choice", who(&i)), body: q, link: link_for(&i), session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
+    notify(s, user, New { kind: "question", title: format!("{} needs your choice", who(&i)), body: q, link: link_for(session), session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
 
 /// A task's session finished (review) or failed.
 pub async fn task_ended(s: &AppState, session: Uuid, task_title: &str, failed: bool) {
     let Some(i) = session_info(s, session).await else { return };
     let Some(user) = i.user_id else { return };
-    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(&i));
+    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(session));
     let (kind, title) = if failed { ("task_failed", format!("{} couldn't finish: {task_title}", who(&i))) } else { ("task_done", format!("{} finished: {task_title}", who(&i))) };
     notify(s, user, New { kind, title, body: if failed { "Open it to see what went wrong.".into() } else { "Ready for your review.".into() }, link, session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
@@ -222,7 +218,7 @@ pub async fn task_ended(s: &AppState, session: Uuid, task_title: &str, failed: b
 pub async fn task_stopped(s: &AppState, session: Uuid, task_title: &str) {
     let Some(i) = session_info(s, session).await else { return };
     let Some(user) = i.user_id else { return };
-    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(&i));
+    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(session));
     notify(s, user, New { kind: "task_failed", title: format!("{} was stopped: {task_title}", who(&i)), body: "It is ready to be started again.".into(), link, session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
 

@@ -3,6 +3,7 @@ import { Fragment } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Agent, Project, SessionMessage } from '@/domain/models'
 import { AgentAvatar } from '@/features/shared/status'
+import { cn } from '@/lib/utils'
 import { Markdown } from '@/ui/markdown'
 import { LoadingSkeleton } from '@/ui/molecules'
 import { sideOf } from '../chat-panel-helpers'
@@ -13,7 +14,7 @@ import { MessageBody, MessageHeader } from './chat-message'
  * The conversation: a greeting before the first message, the messages with a name line per run, the reply as it
  * streams in, a working indicator, and a button back to the newest message when you have scrolled up.
  */
-export function ChatMessageList({ panel, agent, projects, fixedProjectId, manager }: { panel: ChatPanelState; agent: Agent; projects: readonly Project[]; fixedProjectId?: string; manager: boolean }) {
+export function ChatMessageList({ panel, agent, projects, fixedProjectId, manager, className }: { panel: ChatPanelState; agent: Agent; projects: readonly Project[]; fixedProjectId?: string; manager: boolean; className?: string }) {
   const t = useTranslations()
   const { vm, name, author } = panel
   const s = vm.session
@@ -29,7 +30,7 @@ export function ChatMessageList({ panel, agent, projects, fixedProjectId, manage
           const el = e.currentTarget
           panel.setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
         }}
-        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 py-4"
+        className={cn('flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-4 py-4', className)}
         aria-live="polite"
         role="log"
         aria-label={t('Chat.log', { name })}

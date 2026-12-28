@@ -24,16 +24,16 @@ Put it on the project (**Projects → the project → People → Agents → Mana
 
 ## 3. A chat
 
-Open the agent and write what you want, for example: "Add a README section that explains how to run the tests."
+Press **New chat**, pick the agent and the project under the box, and write what you want, for example: "Add a README section that explains how to run the tests."
 
 - The agent works in its own **git worktree** on the branch `scraptron/<agent>/<n>`, so your checkout is never touched. It may still read your checkout for context; a Claude Code agent can't read its `.env` or key files.
 - For a project whose repository is a folder on your machine, **Worktrees in the project folder** (Projects → Edit) puts each chat's worktree in that folder's `.claude/worktrees/`, on a branch of its own repository, so you see the agent's branch and files right there. Agents can't change that repository's git settings or hooks: on a Mac they are blocked, and on Mac, Linux and Windows whatever a turn changed there is put back when it ends.
 - Its steps and to-do list show as it works. When it needs a decision it asks with a question card: pick one option, tick several, or write your own answer. **Copy answer** under each reply copies it. Messages you send while it works wait and go together when its turn ends.
-- When you change the agent's **Model**, its chats go on with the new one from their next message. Without a model they use the tool's default.
+- **Model** under the box changes this chat's model from your next message. A chat you didn't pick one for uses the agent's, else the tool's default.
 - **Changes** shows the diff of its branch.
 - When the folder is linked to GitHub (or another remote), the agent's branch starts from the remote's main branch, and `git push origin` goes to that remote. Commits you haven't pushed yet stay out of its branch and pull requests, so push them first if the agent should build on them. Once you **Merge into main** in Scraptron, later chats start from that merge, pushed or not, with the commits it was merged onto. Your folder is the `folder` remote, which agents read but never push to.
 - Every chat stays on its own branch: chats of one project share a repository, and git won't check out one branch twice. An agent that needs another branch names it after its own.
-- **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back). Every chat has them.
+- On an agent's page, **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back).
 - Send files, talk instead of typing, or have replies read aloud: see [chat with agents](/docs/guides/chat).
 
 ::shot chat-diff | A chat with the agent's reply and the Changes view of its branch

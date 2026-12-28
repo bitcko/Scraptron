@@ -17,7 +17,7 @@ The public landing page is its own Next.js app in `../landing/`. It imports the 
 ## Layers (dependencies point down only)
 
 ```
-src/app/app.tsx          routes → one feature screen each (every screen but the dashboard is lazy-loaded)
+src/app/app.tsx          routes → one feature screen each (every screen but the new chat is lazy-loaded)
 src/features/<x>/        use-<x>-view-model.ts (queries, commands) + components/ (presentational)
 src/composition/         container.ts (in-memory repositories: tests, demo), container.remote.ts (the server's), providers.tsx (Query, i18n, confirm, toasts, live events)
 src/domain/              models/ (zod schemas + types), repositories/ (interfaces), services/ (pure functions), result.ts

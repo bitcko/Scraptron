@@ -85,7 +85,7 @@ describe('Demo requests', () => {
     expect(screen.queryByRole('link', { name: 'Demo requests' })).not.toBeInTheDocument()
 
     const plain = new LocalPeople()
-    renderApp(<GatedApp />, { people: plain })
+    renderApp(<GatedApp />, { people: plain, route: '/people' })
     expect(await screen.findAllByRole('link', { name: 'People' })).not.toHaveLength(0)
     expect(screen.queryByRole('link', { name: 'Demo requests' })).not.toBeInTheDocument()
   })

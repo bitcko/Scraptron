@@ -21,9 +21,5 @@ export function useDashboardViewModel() {
     completed: d?.completed ?? [],
     /** Recent activity, with older lines a page at a time. */
     activity,
-    /** First steps for a new account: what is done so far (each ticks itself). */
-    setup: d
-      ? { worker: !!d.setup.worker, agentTool: !!d.setup.agent_tool, agents: !!d.setup.agents, projects: !!d.setup.projects, chats: !!d.setup.chats }
-      : null,
   } as const
 }

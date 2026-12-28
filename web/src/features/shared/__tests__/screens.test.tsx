@@ -140,12 +140,11 @@ describe('Project page', () => {
 })
 
 describe('Dashboard', () => {
-  it('shows the first-run checklist and counts', async () => {
+  it('counts what the company has', async () => {
     const db = new LocalDb()
     await new LocalAgentRepository(db).create({ name: 'planner' })
     renderApp(<DashboardScreen />, { db })
-    expect(await screen.findByText('First steps')).toBeInTheDocument()
-    expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/agents')
+    expect(within(await screen.findByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/agents')
     // The header says what waits and what runs, instead of a slogan.
     expect(screen.getByText('Nothing waits for you, and no agent is working right now.')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /0\s*agents working now/ })).toHaveAttribute('href', '/office')

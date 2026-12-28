@@ -1,8 +1,8 @@
 // Routes: thin pages that render one feature screen inside the shell.
 import { lazy, Suspense, type ComponentType } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
-import { DashboardScreen } from '@/features/dashboard/components/dashboard-screen'
+import { ChatHomeScreen } from '@/features/chat-home/components/chat-home-screen'
 import { AppShell } from '@/features/shell/app-shell'
 import { routes } from '@/lib/routes'
 import { AuthGate } from '@/features/auth/auth-gate'
@@ -12,11 +12,13 @@ import { useUsageAvailable } from '@/features/usage/use-usage-view-model'
 import { LoadingSkeleton, type SkeletonVariant } from '@/ui/molecules'
 
 /**
- * A screen loaded only when someone opens it, so the first page needs only the dashboard's code. Each screen is
+ * A screen loaded only when someone opens it, so the first page needs only the new chat's code. Each screen is
  * its own chunk; the 3D office (three.js) is the biggest.
  */
 const screen = <K extends string>(load: () => Promise<Record<K, ComponentType>>, name: K) => lazy(() => load().then((m) => ({ default: m[name] })))
 
+const ChatScreen = screen(() => import('@/features/chat-home/components/chat-screen'), 'ChatScreen')
+const DashboardScreen = screen(() => import('@/features/dashboard/components/dashboard-screen'), 'DashboardScreen')
 const ProjectsScreen = screen(() => import('@/features/projects/components/projects-screen'), 'ProjectsScreen')
 const ProjectScreen = screen(() => import('@/features/projects/components/project-screen'), 'ProjectScreen')
 const TeamsScreen = screen(() => import('@/features/teams/components/teams-screen'), 'TeamsScreen')
@@ -50,18 +52,26 @@ function Lazy({ screen: Screen, skeleton }: { screen: ComponentType; skeleton: S
   )
 }
 
+/** Links to a chat on its agent's page (`?chat=`), from before chats had their own, open the chat. */
+function AgentOrChat() {
+  const chat = useSearchParams()[0].get('chat')
+  return chat ? <Navigate to={routes.chat(chat)} replace /> : <Lazy screen={AgentScreen} skeleton="detail" />
+}
+
 export function AppRoutes() {
   // The Usage page runs only on the demo data for now.
   const usage = useUsageAvailable()
   return (
     <AppShell>
       <Routes>
-        <Route path={routes.dashboard} element={<DashboardScreen />} />
+        <Route path={routes.home} element={<ChatHomeScreen />} />
+        <Route path="/chat/:id" element={<Lazy screen={ChatScreen} skeleton="chat" />} />
+        <Route path={routes.overview} element={<Lazy screen={DashboardScreen} skeleton="dashboard" />} />
         <Route path={routes.projects} element={<Lazy screen={ProjectsScreen} skeleton="cards" />} />
         <Route path="/projects/:id" element={<Lazy screen={ProjectScreen} skeleton="detail" />} />
         <Route path={routes.teams} element={<Lazy screen={TeamsScreen} skeleton="cards" />} />
         <Route path={routes.agents} element={<Lazy screen={AgentsScreen} skeleton="cards" />} />
-        <Route path="/agents/:id" element={<Lazy screen={AgentScreen} skeleton="detail" />} />
+        <Route path="/agents/:id" element={<AgentOrChat />} />
         <Route path={routes.tasks} element={<Lazy screen={TasksScreen} skeleton="board" />} />
         <Route path={routes.ceo} element={<Lazy screen={ManagerScreen} skeleton="chat" />} />
         <Route path={routes.office} element={<Lazy screen={OfficeScreen} skeleton="block" />} />
@@ -73,7 +83,7 @@ export function AppRoutes() {
         <Route path={routes.notifications} element={<Lazy screen={NotificationsScreen} skeleton="list" />} />
         <Route path={routes.account} element={<Lazy screen={AccountScreen} skeleton="detail" />} />
         <Route path={routes.security} element={<Lazy screen={SecurityScreen} skeleton="list" />} />
-        <Route path="*" element={<Navigate to={routes.dashboard} replace />} />
+        <Route path="*" element={<Navigate to={routes.home} replace />} />
       </Routes>
     </AppShell>
   )

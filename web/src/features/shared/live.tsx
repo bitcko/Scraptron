@@ -17,6 +17,7 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
         (e) => {
           if (e.type === 'session') {
             qc.invalidateQueries({ queryKey: ['sessions'] })
+            qc.invalidateQueries({ queryKey: ['history'] })
             // A chat's end moves its task (and says what it left in git).
             qc.invalidateQueries({ queryKey: ['tasks'] })
             qc.invalidateQueries({ queryKey: ['dashboard'] })
@@ -27,7 +28,12 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
           if (e.type === 'plan') qc.invalidateQueries({ queryKey: ['tasks'] })
           // A sprint proposed or decided, its items' progress, its retrospective.
           if (e.type === 'sprint' || e.type === 'session') qc.invalidateQueries({ queryKey: ['sprints'] })
-          if (e.type === 'worker') qc.invalidateQueries({ queryKey: ['workers'] })
+          // Pinned or archived, maybe in another tab.
+          if (e.type === 'mark') qc.invalidateQueries({ queryKey: ['history'] })
+          if (e.type === 'worker') {
+            qc.invalidateQueries({ queryKey: ['workers'] })
+            qc.invalidateQueries({ queryKey: ['chat-options'] })
+          }
           if (e.type === 'notification') {
             qc.invalidateQueries({ queryKey: ['notifications'] })
             // The manager asked for a change to the company (it comes with a notification).

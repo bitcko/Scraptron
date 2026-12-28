@@ -31,7 +31,7 @@ const write = (key: string, value: string | null) => {
 export interface BusyAgent {
   agent: Agent
   status: AgentStatus
-  /** Its chat (or its page, when the chat has no project). */
+  /** Its chat (or its page, when it has none). */
   link: string
 }
 
@@ -65,7 +65,7 @@ export function useCompanion() {
   const status = agentStatusOf(live.statuses, followed ?? '')
 
   /** Its chat: the one it works in, else the CEO page for the manager, else its page. */
-  const linkOf = (id: string, s: AgentStatus) => (s.sessionId && s.projectId ? routes.agentChat(id, s.projectId, s.sessionId) : id === bossId ? routes.ceo : routes.agent(id))
+  const linkOf = (id: string, s: AgentStatus) => (s.sessionId ? routes.chat(s.sessionId) : id === bossId ? routes.ceo : routes.agent(id))
   const busy: BusyAgent[] = [...live.statuses]
     .filter(([id]) => id !== followed)
     .map(([id, s]) => ({ agent: known(id), status: s, link: linkOf(id, s) }))

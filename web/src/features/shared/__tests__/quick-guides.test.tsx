@@ -32,10 +32,10 @@ describe('Quick guides', () => {
   it('is on other pages too, and a press outside closes it', async () => {
     const user = userEvent.setup()
     renderApp(<DashboardScreen />)
-    await user.click(await screen.findByRole('button', { name: 'Quick guide: Dashboard' }))
-    expect(await screen.findByRole('dialog', { name: 'Quick guide: Dashboard' })).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Quick guide: Overview' }))
+    expect(await screen.findByRole('dialog', { name: 'Quick guide: Overview' })).toBeInTheDocument()
     await user.click(document.body)
-    expect(screen.queryByRole('dialog', { name: 'Quick guide: Dashboard' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Quick guide: Overview' })).not.toBeInTheDocument()
   })
 
   it('has words for every page, and each docs link is a page the docs have', () => {

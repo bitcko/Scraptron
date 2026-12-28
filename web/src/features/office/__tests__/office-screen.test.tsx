@@ -89,7 +89,7 @@ describe('Office', () => {
     const panel = await screen.findByRole('complementary', { name: 'Chat with Manager' })
     expect(panel).toHaveTextContent('CEO Manager · plans the work, you approve')
     expect(scene.focused.at(-1)).toBe('@manager')
-    await userEvent.click(screen.getByRole('link', { name: /Open the manager's page/ }))
+    await userEvent.click(screen.getByRole('link', { name: /Open its chat and plans/ }))
     expect(await screen.findByText('CEO page')).toBeInTheDocument()
   })
 

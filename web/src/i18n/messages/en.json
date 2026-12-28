@@ -139,7 +139,7 @@
     "toImprove": "What to improve",
     "actions": "Actions",
     "nothingNoted": "Nothing noted.",
-    "retroProposed": "{sprint, select, yes {{stories, select, yes {The next sprint and new stories wait for your approval.} other {The next sprint waits for your approval.}}} other {New stories wait for your approval in the plans.}}",
+    "retroProposed": "{sprint, select, yes {{stories, select, yes {The next sprint and new stories wait for your approval.} other {The next sprint waits for your approval.}}} other {New stories wait for your approval under Product Owner, above.}}",
     "showReport": "Read the report",
     "hideReport": "Hide the report"
   },
@@ -490,7 +490,7 @@
     "welcomeTitle": "First steps",
     "welcomeBody": "Five steps to your first agent at work. Each one ticks itself when it's done.",
     "stepWorker": "Connect a machine",
-    "stepWorkerHint": "Agents run on a worker. This computer's starts with Scraptron; add others on Workers.",
+    "stepWorkerHint": "Agents run on a worker. This computer's starts with Scraptron; add others in Settings → Workers.",
     "stepTool": "Install Claude Code, Codex, Gemini CLI or Antigravity CLI",
     "stepToolHint": "On that machine, installed and signed in. Workers shows the command.",
     "stepAgents": "Create or import agents",
@@ -924,7 +924,7 @@
     "managerRole": "CEO Manager · plans the work, you approve",
     "plansWaiting": "{n, plural, one {# plan waiting for you} other {# plans waiting for you}}",
     "noPlansWaiting": "No plans waiting",
-    "openManager": "Open the manager's page",
+    "openManager": "Open its chat and plans",
     "find": "Find an agent",
     "findPlaceholder": "Find an agent…",
     "findNone": "No agent matches “{q}”",
@@ -967,7 +967,7 @@
   },
   "Workers": {
     "notifyLabel": "Show notifications on this machine",
-    "notifyHint": "Your notifications pop up here as the system's own (you choose which on Your account).",
+    "notifyHint": "Your notifications pop up here as the system's own (you choose which in Settings → Notifications).",
     "localModels": "Local models",
     "noLocal": "None. Install Ollama or LM Studio and get a model that can use tools.",
     "speech": "Speech to text",
@@ -1116,7 +1116,7 @@
     "changeApproved": "Done",
     "changeRejected": "Change rejected. Nothing was changed.",
     "changesHistory": "Earlier changes",
-    "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys on the MCP servers page afterwards.",
+    "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys in Settings → Tools afterwards.",
     "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
     "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
     "issueLabels": "Labels",
@@ -1771,7 +1771,7 @@
       "all": "Start the whole plan at once"
     },
     "planApprovalHint": {
-      "ask": "Every plan waits for your approval on this page.",
+      "ask": "Every plan waits for your approval in its chat, and under Plans.",
       "recommended": "The tasks the manager recommends start as soon as it plans them; the ones it marks optional wait for you. Finished work still waits for your review.",
       "all": "Every task of a plan starts as soon as the manager plans it. You hear what started, can cancel any task, and finished work still waits for your review."
     },
@@ -1890,7 +1890,7 @@
     "closes": "Closes on {date}",
     "copy": "Copy message",
     "copied": "Copied",
-    "message": "Hi {name},\n\nYour Scraptron demo account is ready.\n\nSign in at: {url}\nEmail: {email}\nPassword: {password}\n\nYou can change the password under your account once you're in. The account closes on {date}, and everything in it is deleted then.\n",
+    "message": "Hi {name},\n\nYour Scraptron demo account is ready.\n\nSign in at: {url}\nEmail: {email}\nPassword: {password}\n\nYou can change the password in Settings → Security once you're in. The account closes on {date}, and everything in it is deleted then.\n",
     "done": "Done",
     "search": "Search requests",
     "searchPlaceholder": "Search by name, email or organisation"
@@ -2114,7 +2114,7 @@
           "Press New agent: give it a name, a role, the tool it runs on, a model and its instructions.",
           "Permissions decide what it may do without asking. Accept edits is a safe default for chats nobody watches.",
           "Import agents brings in the agent files you already have in Claude Code or Codex.",
-          "Open an agent to chat with it on one of its projects."
+          "Open an agent and press Chat to start a chat with it; pick the project under the box."
         ]
       },
       "agent": {
@@ -2122,7 +2122,7 @@
         "tip": "What this agent is for, its chats and tasks, and how it works.",
         "steps": [
           "Chat starts a new one with it. Its chats are listed here, and yours are in the sidebar too.",
-          "Assign work gives it a task to do on its own; the result waits for your review.",
+          "Assign task gives it a task to do on its own; the result waits for your review.",
           "Edit changes its tool, model, permissions and instructions. In open chats a new model or permissions count from the next message; a new tool or new instructions are for new chats."
         ]
       },
@@ -2146,9 +2146,9 @@
           "It proposes a plan in the chat, by feature: each task builds one thing a person can do, end to end. Optional tasks come unticked.",
           "Approve all of it or only some tasks, and pick another agent for any task.",
           "Plans, at the top, lists all that waits for you from every chat, and the past plans.",
-          "Settings → Plan approval can let it start the recommended tasks, or whole plans, without you.",
+          "Plan approval, in the settings at the top of its chats, can let it start the recommended tasks, or whole plans, without you.",
           "When a result isn't right, it sends it back to the agent or adds a fix to the same plan.",
-          "Settings also choose its machine, tool, model, account and your own instructions."
+          "The same settings choose its machine, tool, model, account and your own instructions."
         ]
       },
       "office": {

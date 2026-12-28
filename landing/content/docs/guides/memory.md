@@ -15,7 +15,7 @@ If someone changes the notes during a chat, the agent's next message tells it.
 
 ## See and change them
 
-- **An agent's page → Memory:** what it remembers between chats, per project.
+- **An agent's page (Settings → Agents) → Memory:** what it remembers between chats, per project.
 - **A project's page → Notes and files → Project memory:** every agent's notes there, and the team notes.
 - **CEO Manager → Settings → What the manager remembers about you:** the manager keeps notes about you (your preferences and decisions). They are yours only and go into every new chat with it. It can also write team notes for a project.
 

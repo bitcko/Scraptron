@@ -6,7 +6,7 @@ A backup has every table (projects, tasks, chats, notes, settings, accounts) and
 
 ## Every day, from the app
 
-Admins find **Backups** on the **People** page.
+Admins find **Backups** in **Settings → People**.
 
 1. Turn on **Back up every day**.
 2. **Folder:** where they go, on the server's machine. Another disk, or a folder another machine of yours syncs.

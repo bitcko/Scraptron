@@ -46,8 +46,8 @@ export function useChatActions() {
   return { rename, mark }
 }
 
-/** An agent's handle as a name, for one that isn't in your list (an assistant, a teammate's agent). */
-const readable = (handle: string) => handle.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())
+/** An agent's handle as a name, for one that isn't in your list (a teammate's agent, or an assistant, whose handle ends in its person's id). */
+const readable = (handle: string) => handle.replace(/-[0-9a-f]{32}$/, '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
 /** Agents' names by chat, as you know them. */
 export function useAgentNames() {

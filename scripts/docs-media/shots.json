@@ -1,3 +1,7 @@
 [
-  { "name": "first-steps", "url": "/" }
+  {"name": "first-steps", "url": "/"},
+  {"name": "chat-home", "url": "/?agent={fay}&project={tip}", "wait": 4000},
+  {"name": "project-chats", "url": "/projects/{tip}", "wait": 4000},
+  {"name": "settings", "url": "/settings/agents", "wait": 4000},
+  {"name": "phone-chat", "url": "/?agent={fay}&project={tip}", "width": 390, "height": 780, "wait": 4000}
 ]

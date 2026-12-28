@@ -4,7 +4,7 @@ Each tool on a worker uses its usual login. When some projects should bill your 
 
 ## 1. Sign in with another account
 
-**Workers →** your machine **→ Sign in with another account.** Pick the tool (Claude Code, Codex, Gemini CLI or Antigravity CLI) and a name, like *Work*, then **Start sign-in**.
+**Settings → Workers →** your machine **→ Sign in with another account.** Pick the tool (Claude Code, Codex, Gemini CLI or Antigravity CLI) and a name, like *Work*, then **Start sign-in**.
 
 The tool's own sign-in starts on that machine, in a folder of its own, so it never touches the usual login.
 
@@ -33,7 +33,7 @@ The CEO Manager isn't on one project, so it has its own choice: **CEO Manager �
 - The worker checks every account each minute; an expired one shows **Signed out** with **Sign in again**.
 - A chat whose tool isn't signed in says so and what to do, like *Codex isn't signed in. On the machine this chat runs on, run `codex login`*. Sign in, then send the message again.
 - An account a project or your CEO Manager uses can't be removed until they pick another one.
-- A chat shows its account in its header and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
+- A chat shows its account in the line under its top bar and stays on it. When the project picks another account, start a new chat: the old one's history is in the old login.
 - On macOS, agents (Claude Code, Codex, Gemini CLI and Antigravity CLI) can't read the folders of other accounts.
 - On a Mac, a Codex sign-in that ended at once with *The sign-in didn't finish* came from an older worker. Once the machine has the latest build (workers take it by themselves between turns), remove that account and sign in again.
 - An Antigravity CLI account keeps its login in its own folder on the machine, not in the system's keychain where `agy`'s usual login is. Its Antigravity settings are in that folder too: the worker adds the one rule Scraptron's tools need there as well.

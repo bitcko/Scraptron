@@ -84,7 +84,7 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 **A4. Forgot password**
 1. Click "Forgot your password?".
 2. On a cloud server with email on, you get a link by email (valid for one hour).
-3. Without email, an admin makes the link for you on the People page.
+3. Without email, an admin makes the link for you in **Settings → People**.
 4. Locked out completely? The owner can run `scraptron reset-link you@example.com` on the server.
 
 **A5. Inviting people**
@@ -116,16 +116,16 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 4. The template suggests agents (for example "developer" and "code reviewer"). Keep the ones you want.
 
 **B2. Making agents**
-1. Go to **Agents → New agent**. Give it a name, a role, a tool (Claude Code, Codex, Gemini CLI…) and a model.
+1. Go to **Settings → Agents → New agent**. Give it a name, a role, a tool (Claude Code, Codex, Gemini CLI…) and a model.
 2. Or **import** agents you already have in `~/.claude/agents` or `~/.codex/agents`.
 3. Give it a person name and an avatar if you like ("Sara").
 
 **B3. Making teams**
-1. Go to **Teams → New team**, name it, add agents.
+1. Go to **Settings → Teams → New team**, name it, add agents.
 2. Put the team on a project. Now all its agents can work there.
 
 **B4. Tools for agents (MCP servers and skills)**
-1. On the **Tools** page you add your own MCP servers (extra tools) and skills (written instructions).
+1. In **Settings → Tools** you add your own MCP servers (extra tools) and skills (written instructions).
 2. You choose who gets them: one agent, a team, or a project.
 3. Secret keys are stored locked (encrypted) and never shown again.
 
@@ -139,7 +139,7 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 - When you run `scraptron serve`, a worker starts on the same Mac. Nothing to set up.
 
 **C2. Adding another machine**
-1. **Workers → Other machines → Turn on.** This opens a second, limited door (port 4781) only for workers.
+1. **Settings → Workers → Other machines → Turn on.** This opens a second, limited door (port 4781) only for workers.
 2. **Add a machine.** You get a one-time token and an install line to paste on the other computer.
 3. The other computer downloads `scraptron`, starts `scraptron worker` and connects to your server.
 4. The worker tells the server which AI tools it has (Claude Code, Codex, git…). If something is missing, you get a note with the command to install it.
@@ -161,7 +161,7 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 3. They wait for a quiet moment (no agent mid-answer), restart, and carry on. Open chats continue on the next message.
 
 **C6. Sharing a machine**
-1. **Workers → Share** lets another person run their agents on your machine.
+1. **Settings → Workers → Share** lets another person run their agents on your machine.
 2. You set limits: which tools, which projects, how many chats at once, whether git is allowed, and monthly caps on turns or hours.
 
 **C7. More than one login for a tool (work and personal)**
@@ -187,8 +187,8 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 ```
 
 **D1. Starting a chat**
-1. You open an agent (in the office, its page, or a task) and type a message.
-2. The server picks a worker (see C4).
+1. The app opens on a new chat. Pick the **agent**, the **project**, the **worker** and the **model** under the box, and type a message. (**Chat** on an agent's page, a project's **Chats** tab and the office start one too.)
+2. If you left the worker on **Any worker**, the server picks one (see C4). If you picked one, the chat runs there, or you are told why it can't.
 3. The server builds a **brief** for the agent: its instructions, its open tasks, and its notes from earlier chats.
 4. The server tells the worker: "run this agent with this message".
 
@@ -218,14 +218,19 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 - If it is free, it continues the same conversation.
 - If its tasks or notes changed meanwhile, the next message starts with a short "[Scraptron update …]" so the agent knows.
 
-**D6. Extras in a chat**
+**D6. Finding a chat again**
+- **Your chats** are in the sidebar, by project or by agent, with a search. A chat's menu pins, renames or archives it.
+- **Everyone's chats** in a project are on its **Chats** tab, with filters by agent, person, worker and status.
+- The worker of a chat stays the same (the agent's files are there). Its model can change, from your next message.
+
+**D7. Extras in a chat**
 - **Attach files** (PDF, Word, Excel, images, text). Agents can read them.
 - **Talk instead of typing:** the mic button. Speech goes to your own machine (whisper) or your browser's speech service.
 - **Hear replies:** the speaker button reads answers aloud.
 - **See changes:** the **Changes** button shows what files the agent changed.
 - **Projects without git:** every turn is saved first, so **Undo the last turn** can put the folder back.
 
-*In the code:* `src/routes/sessions.rs`, `src/routes/workers.rs` (`handle`, `events`), `src/routes/manager.rs` (`on_session_settled`), `src/worker/sessions.rs`, `claude.rs`, `codex.rs`, `gemini.rs`, `web/src/features/chat/`.
+*In the code:* `src/routes/sessions.rs`, `src/routes/workers.rs` (`handle`, `events`), `src/routes/manager.rs` (`on_session_settled`), `src/worker/sessions.rs`, `claude.rs`, `codex.rs`, `gemini.rs`, `src/routes/chats.rs`, `web/src/features/chat/`, `chat-home/`, `history/`.
 
 ---
 
@@ -237,7 +242,7 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 3. It may ask you a question first (a card with options).
 
 **E2. The plan**
-1. The manager calls its `propose_plan` tool. A **plan** appears under **Waiting for you**: a list of tasks, each with an agent.
+1. The manager calls its `propose_plan` tool. A **plan** appears right in the chat: a list of tasks, each with an agent. **Plans**, at the top, lists all that waits from every chat.
 2. It plans **by feature** (one task = one thing a user can do, built fully), not by layers of code.
 3. You can untick tasks, change agents, then **Approve and start** or **Reject**.
 4. A setting can let plans start without asking (all, or only the recommended tasks).
@@ -370,7 +375,7 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 1. Open **Office** from the sidebar or from a project.
 2. Each team has a rug in its colour. Each agent has a desk with a robot.
 3. Working agents move and glow. Click a robot to open its chat or its tasks.
-4. A small robot in the corner of every page shows who is working now.
+4. A small robot in the corner of the Projects and Tasks pages shows who is working now.
 
 *In the code:* `web/src/features/office/` (three.js). The landing page reuses the same 3D scene.
 
@@ -378,7 +383,7 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 
 ### Group L: Using Scraptron from other apps
 
-1. In **Security → Access tokens**, press **Make token** and copy it. Then run `scraptron connect <app>` on the machine with the app (Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code).
+1. In **Settings → Security → Access tokens**, press **Make token** and copy it. Then run `scraptron connect <app>` on the machine with the app (Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code).
 2. It asks for the token once, shows what it will change, and adds Scraptron's tools to that app.
 3. Now, from that app, you can list tasks, add tasks, read chats, message agents, ask the manager and approve plans.
 4. The token is kept in a file only you can read. It never goes inside the app's settings.
@@ -389,8 +394,8 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 
 ### Group M: Looking after the system
 
-- **Usage:** turns and hours of agent time per day, project, agent and machine (last 30 days), plus the cost Claude Code reports.
-- **Health:** `GET /api/health` for a monitor; **People → Server health** for admins (database, machines online, recent errors).
+- **Usage** (Settings): turns and hours of agent time per day, project, agent and machine (last 30 days), plus the cost Claude Code reports.
+- **Health:** `GET /api/health` for a monitor; **Settings → People → Server health** for admins (database, machines online, recent errors).
 - **Backups:** **Back up every day** in the app, or `scraptron backup --out FILE`. Restore with `scraptron restore FILE --replace`.
 - **Activity log:** every change (who did what, before and after).
 

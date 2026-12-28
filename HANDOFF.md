@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Docs (2026-12-28): every page and picture for the new app
+
+Branch `docs/new-ui-docs`. The README, `docs/APP-FLOWS-GUIDE.md`, `docs/E2E.md`, the website docs, the landing page's examples and the in-app guides name the pages where they are now (Settings → …), and tell of picking a worker, the Chats tab and plans in the chat. The README has pictures. All docs pictures are retaken with real agents, and `chat-home`, `project-chats`, `settings` and `phone-chat` are new (`scripts/docs-media/shots.json`). Pictures show the test server's folders as `/Users/you/projects`.
+
+One fix found on the way: chat lists named an assistant that isn't in your agents with its person's id ("Scrum master c6b1…"); it is left out now (`history/use-history.ts`).
+
+Checked: web and landing tests, typecheck, lint and builds; each picture looked at. The older plan documents in `docs/` describe what was planned at the time and are left as they were.
+
 ## Fix (2026-12-28): the worker installer tries a cut download again
 
 Branch `fix/worker-installer-retry`. `src/install.sh` said "wrong token, or the server has no build" for every failed download, also when the connection was cut partway through the 29 MB file (seen on the live server: the token was accepted, the client's side reset the connection twice). Now a cut download is tried 3 times, the terminal shows its progress, and each reason has its own words: a cut connection, a token the server doesn't know (401), no build for this system (404). Checked with `tests/installer.rs` (a server that cuts, refuses or answers). `src/install.ps1` (Windows) is unchanged: there was no Windows machine to try it on.

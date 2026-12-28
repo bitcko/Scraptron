@@ -13,6 +13,10 @@ The app opens on a new chat; **New chat** in the sidebar brings you back to it. 
 
 Once it has started, a chat stays on its machine, because the agent's files are there. Its model can still change, from your next message.
 
+::shot chat-home | A new chat: the agent, project, worker and model under the box, and your chats in the sidebar
+
+**Chat** on an agent's page and **New chat** on a project's **Chats** tab open it with that agent or project picked.
+
 The Product Owner and the Scrum Master start from a project's **Planning** tab.
 
 ## Find a chat again
@@ -26,7 +30,11 @@ Your chats are in the sidebar, by **Project** or by **Agent**. Search looks at t
 
 **Everyone's chats in a project:** a project's page opens on **Chats**, with every chat there you may see: yours, your teammates' and the ones agents start. Filter them by agent, person, worker or status, or search.
 
+::shot project-chats | A project's Chats tab with its filters
+
 **On a phone**, the menu at the top left holds your chats and the pages, and a chat's name and menu are in the top bar. Lists open from the bottom of the screen.
+
+::shot phone-chat | A new chat on a phone
 
 ## Send files
 
@@ -40,7 +48,7 @@ Use the paperclip in the message box, drop files on it, or paste a picture. Each
 
 - **Speak:** press the mic in the message box, talk, and press the square to stop. Your words land in the box, where you can change them before **Send**. A recording stops by itself after 5 minutes.
 - **Where your voice goes:** to one of your own machines when it has speech to text; the line under the box names it. Otherwise your browser's speech service is used, and the line says so (Chrome sends audio to Google, Safari to Apple).
-- **Speech to text on a machine:** install whisper.cpp and put a model in `~/.scraptron/speech`, or install Whisper. **Workers** lists it under **Speech to text**.
+- **Speech to text on a machine:** install whisper.cpp and put a model in `~/.scraptron/speech`, or install Whisper. **Settings → Workers** lists it under **Speech to text**.
 - **Hear replies:** the speaker in the line under the chat's top bar turns on **Read replies aloud**, for that chat in this browser.
 
 ## Undo a turn
@@ -57,10 +65,10 @@ Agents on the same project can send each other questions and requests. The messa
 
 ## See who is at work
 
-A small robot sits in the corner of every page but the office and the chats, with everyone at work in a row beside it. Press one to open its chat. Press the robot for what it is doing, **Open chat**, or **Keep showing** to stay with that agent.
+A small robot sits in the corner of the Projects and Tasks pages and each project's page, with everyone at work in a row beside it. Press one to open its chat. Press the robot for what it is doing, **Open chat**, or **Keep showing** to stay with that agent.
 
 ## Asleep
 
-After 30 minutes without a turn, a machine closes an open agent to free its memory, and the chat shows *asleep*. Nothing is lost: your next message picks the conversation up again. **Workers → Edit → Close idle agents after (minutes)** changes the time; `0` keeps agents open.
+After 30 minutes without a turn, a machine closes an open agent to free its memory, and the chat shows *asleep*. Nothing is lost: your next message picks the conversation up again. **Settings → Workers → Edit → Close idle agents after (minutes)** changes the time; `0` keeps agents open.
 
 See also [your first project and agent](/docs/get-started/first-project) and [review and merge](/docs/guides/review).

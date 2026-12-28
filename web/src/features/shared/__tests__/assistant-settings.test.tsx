@@ -106,7 +106,7 @@ describe("The Product Owner's and Scrum Master's own settings", () => {
     const r = renderApp(<ManagerSettingsDialog open onOpenChange={() => {}} />)
     const approval = await screen.findByLabelText('Plan approval')
     expect(approval).toHaveTextContent('Ask me before anything starts')
-    expect(screen.getByText('Every plan waits for your approval on this page.')).toBeInTheDocument()
+    expect(screen.getByText('Every plan waits for your approval in its chat, and under Plans.')).toBeInTheDocument()
     await choose(user, approval, 'Start the recommended tasks, ask me about optional ones')
     expect(screen.getByText(/the ones it marks optional wait for you/)).toBeInTheDocument()
     expect(screen.getByText(/Only on projects you manage/)).toBeInTheDocument()

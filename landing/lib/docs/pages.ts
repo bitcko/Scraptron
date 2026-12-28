@@ -70,8 +70,8 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   },
   'guides/chat': {
     name: 'Chat with agents',
-    title: 'Chat with agents: files, voice, undo · Scraptron docs',
-    description: 'Send files and plans in a chat, talk instead of typing, hear replies read aloud, undo a turn, browse a project’s files, and see how agents ask each other.',
+    title: 'Chat with agents: start, find, files, voice · Scraptron docs',
+    description: 'Start a chat, pick the agent, project, worker and model, find past chats in the sidebar, send files, talk instead of typing, and undo a turn.',
   },
   'guides/office': {
     name: 'The office',

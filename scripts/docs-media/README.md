@@ -29,6 +29,9 @@ When the dev database runs under another Compose project name (an older checkout
 `scraptron_docs` database is left from another time, use another name than `docs` (for example `docs1228`):
 "setup failed" means the old one already has an owner.
 
+Flows on different servers need a Chrome each (another port and `--user-data-dir`, with `CDP=http://127.0.0.1:<port>`): the
+sign-in cookie belongs to 127.0.0.1, whatever the port.
+
 **The install flow** needs a server started by the real installer, so it shows a first run:
 
 1. A binary with the web app inside, where the installer can "download" it:

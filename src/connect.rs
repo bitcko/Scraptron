@@ -260,7 +260,7 @@ pub fn run(app_id: &str, server: &str, scraptron_home: &Path, yes: bool, new_tok
     match have {
         Some(t) => check_token(server, &t).context(format!("the token in {} no longer works; run again with --new-token", token_file.display()))?,
         None => {
-            println!("Make an access token in Scraptron: your account menu → Security → Access tokens → Make token (\"Read and write\" lets the app add and move work).");
+            println!("Make an access token in Scraptron: Settings → Security → Access tokens → Make token (\"Read and write\" lets the app add and move work).");
             let t = read_hidden("Paste it here (it isn't shown): ")?;
             if !t.starts_with(crate::routes::access_tokens::PREFIX) {
                 bail!("That isn't a Scraptron access token (they start with {}).", crate::routes::access_tokens::PREFIX);

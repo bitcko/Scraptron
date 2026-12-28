@@ -1172,7 +1172,7 @@ pub(super) async fn auto_start(s: &AppState, actor: &Actor, pm: Uuid, plan_id: U
         .filter(|t| t.status == "proposed" && manages && t.assignee_id.is_some() && (mode == "all" || (mode == "recommended" && !t.optional)))
         .map(|t| Decision { task_id: t.id, approve: true, assignee_id: None })
         .collect();
-    let waits_note = "It waits for approval by a manager of the project in this chat or under Plans on the CEO Manager page; nothing runs before that.";
+    let waits_note = "It waits for approval by a manager of the project right here in this chat, or under Plans at the top of it; nothing runs before that.";
     if picked.is_empty() {
         let title = match added {
             Some(t) => format!("New task for {project}: {t}"),

@@ -7,7 +7,7 @@ const FEATURE =
 
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const project = `/projects/${seed.tip}`
-  // The project page opens on its Board; the Product Owner, sprints and retrospectives are on Planning.
+  // The project page opens on Chats; its board, and the Product Owner, sprints and retrospectives on Planning, are tabs.
   const planning = `${project}?tab=plan`
   const plansBefore = new Set((await api('GET', '/plans')).map((p) => p.id))
   const sprintsBefore = new Set((await api('GET', `${project}/sprints`)).map((s) => s.id))
@@ -78,7 +78,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     .filter((t) => (inSprint.has(t.id) || inSprint.has(t.parent_id)) && t.children === 0 && t.status === 'approved')
     .sort((x, y) => x.waiting_for.length - y.waiting_for.length)
   await tab.caption('Queue the sprint on the board. Each item starts when its agent has room.')
-  await tab.goto(project, 3500)
+  await tab.goto(`${project}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await sleep(1500)
   const lead = leaves.find((t) => !t.waiting_for.length)
@@ -130,7 +130,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     const ts = all.filter((t) => ids.has(t.id) && t.kind !== 'subtask')
     return ts.length && ts.every((t) => (t.status === 'review' && t.review_verdict === 'accepted') || t.status === 'done') ? ts : null
   }, 90, 'the reviews')
-  await tab.goto(project, 3500)
+  await tab.goto(`${project}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   rec.resume()
   await tab.caption('Rae, the reviewer agent, checks each story before you do.')

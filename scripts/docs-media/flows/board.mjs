@@ -36,7 +36,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   await tab.caption('Not right yet? Drag it from Review back to Running and say what to change.')
   await tab.drag('card:' + TITLE, 'css:section[aria-label="Running"]')
   await sleep(1200)
-  await tab.click('css:[role=dialog] textarea')
+  await tab.click('css:[role=dialog] [contenteditable=true]')
   await tab.type('Make the footer text smaller and grey.', { perKey: 30 })
   await sleep(500)
   await tab.click('Send back')

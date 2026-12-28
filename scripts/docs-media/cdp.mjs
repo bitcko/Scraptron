@@ -101,11 +101,11 @@ export async function openTab({ base, cookieFile, width = 1440, height = 900, th
     /** The centre of the element a person would mean by `textOrSel`. */
     async point(textOrSel) {
       const q = JSON.stringify(textOrSel)
-      // Scroll only when it is off screen or covered (scrolling closes open menus and popovers), then
+      // Scroll only when it is off screen, covered, or past the edge of a panel that scrolls (scrolling closes open menus and popovers), then
       // wait for the page's smooth scrolling to finish before measuring.
       const scrolled = await tab.eval(`(() => { const el = (${find.toString()})(${q}); if (!el) return null;
         const a = el.getBoundingClientRect(); const top = document.elementFromPoint(a.x + a.width / 2, a.y + a.height / 2);
-        if (top && (el === top || el.contains(top) || top.contains(el))) return false;
+        if (top && (el === top || el.contains(top) || top === el.parentElement)) return false;
         let p = el.parentElement; while (p && !(/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight)) p = p.parentElement;
         if (p && p !== document.scrollingElement) { const pr = p.getBoundingClientRect(); p.scrollTop += a.top + a.height / 2 - (pr.top + pr.height / 2) }
         else el.scrollIntoView({ block: 'center', inline: 'nearest' });

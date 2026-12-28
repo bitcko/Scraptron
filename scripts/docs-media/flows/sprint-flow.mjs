@@ -7,7 +7,7 @@ const FEATURE =
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const project = `/projects/${seed.tip}`
   // The project page opens on its Board; the Product Owner, sprints and retrospectives are on Planning.
-  const planning = `${project}?tab=planning`
+  const planning = `${project}?tab=plan`
   const plansBefore = new Set((await api('GET', '/plans')).map((p) => p.id))
   const sprintsBefore = new Set((await api('GET', `${project}/sprints`)).map((s) => s.id))
 

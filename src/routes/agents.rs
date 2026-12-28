@@ -86,18 +86,7 @@ fn clean(i: &AgentInput) -> ApiResult<Clean> {
         .as_deref()
         .map(|v| validate::text("Avatar", v, 16))
         .transpose()?;
-    let model = i
-        .model
-        .as_deref()
-        .map(|v| validate::text("Model", v, 80))
-        .transpose()?;
-    if let Some(m) = model.as_deref() {
-        if m.starts_with('-') || m.chars().any(|c| c.is_whitespace()) {
-            return Err(AppError::bad(
-                "Model must be a model name like sonnet or gpt-5-codex.",
-            ));
-        }
-    }
+    let model = i.model.as_deref().map(validate::model).transpose()?;
     Ok(Clean {
         name: i.name.as_deref().map(validate::agent_name).transpose()?,
         display_name: i

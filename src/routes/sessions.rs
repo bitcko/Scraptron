@@ -23,7 +23,9 @@ use chrono::Datelike;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/", get(list).post(create))
-        .route("/{id}", get(one))
+        .route("/{id}", get(one).patch(super::chats::update))
+        .route("/{id}/mark", axum::routing::put(super::chats::mark))
+        .route("/history", get(super::chats::history))
         .route("/{id}/messages", post(send))
         .route("/{id}/stop", post(stop))
         .route("/{id}/queue/send", post(queue_send))
@@ -67,13 +69,19 @@ pub struct Session {
     pub pr_url: String,
     /// Its process was closed for being idle; the next message resumes it.
     pub asleep: bool,
+    /// The model picked for this chat and its model server ('' for none). `None`: the agent's own.
+    pub model: Option<String>,
+    pub local_server: Option<String>,
+    /// Who began it: `person`, `task`, `agent` (a teammate asked) or `auto` (Scraptron: a review, a
+    /// retrospective, issues being refined).
+    pub origin: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
 pub const SESSION_SELECT: &str = r#"
 SELECT s.id, s.agent_id, a.name AS agent_name, s.project_id, COALESCE(p.name, '') AS project_name, s.task_id, tk.title AS task_title, s.worker_id, w.name AS worker_name, s.account_id, wa.label AS account_label, s.user_id, u.name AS user_name, s.provider,
-       s.title, s.status, s.branch, s.worktree, s.base_commit, s.cost_usd, s.error, s.merged_at, s.pr_url, s.asleep, s.created_at, s.updated_at
+       s.title, s.status, s.branch, s.worktree, s.base_commit, s.cost_usd, s.error, s.merged_at, s.pr_url, s.asleep, s.model, s.local_server, s.origin, s.created_at, s.updated_at
 FROM sessions s
 JOIN agents a ON a.id = s.agent_id
 LEFT JOIN projects p ON p.id = s.project_id
@@ -354,6 +362,9 @@ struct SessionDetail {
     live: String,
     /// Messages waiting for the agent to finish its turn.
     queued: Vec<Queued>,
+    /// The caller's own marks on it.
+    pinned: bool,
+    archived: bool,
 }
 
 /// A message sent while the agent was working.
@@ -467,7 +478,10 @@ async fn one(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> A
     .bind(id)
     .fetch_all(&s.db)
     .await?;
+    let (pinned, archived) = super::chats::marks(&s.db, id, actor.id).await?;
     Ok(Json(SessionDetail {
+        pinned,
+        archived,
         session,
         messages,
         live: s.hub.peek_live(id),
@@ -1194,6 +1208,8 @@ pub struct NewChat<'a> {
     pub from_agent: Option<FromAgent<'a>>,
     /// Files the person attached to the first message (theirs, not sent yet).
     pub uploads: &'a [super::uploads::Upload],
+    /// Scraptron starts it on its own (a review, a retrospective, issues to refine): nobody typed it.
+    pub auto: bool,
 }
 
 pub struct FromAgent<'a> {
@@ -1207,7 +1223,7 @@ pub struct FromAgent<'a> {
 
 impl<'a> NewChat<'a> {
     pub fn new(agent: Uuid, project: Option<Uuid>, prompt: &'a str) -> Self {
-        NewChat { agent, project, task: None, claim: None, prompt, worker: None, from_agent: None, uploads: &[] }
+        NewChat { agent, project, task: None, claim: None, prompt, worker: None, from_agent: None, uploads: &[], auto: false }
     }
 }
 
@@ -1294,11 +1310,14 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     if !access::visible_agents(&s.db, actor).await?.contains(&agent_id) {
         return Err(AppError::not_found("Agent"));
     }
+    let mut task_title = None;
     if let Some(t) = task_id {
-        let project: Option<Uuid> = sqlx::query_scalar("SELECT project_id FROM tasks WHERE id = $1").bind(t).fetch_optional(&s.db).await?;
-        if project.is_none() || project != project_id {
+        let task: Option<(Uuid, String)> = sqlx::query_as("SELECT project_id, title FROM tasks WHERE id = $1").bind(t).fetch_optional(&s.db).await?;
+        let (project, title) = task.ok_or_else(|| AppError::not_found("Task"))?;
+        if Some(project) != project_id {
             return Err(AppError::not_found("Task"));
         }
+        task_title = Some(title);
     }
     let (mut agent, mut workspace, provider) = specs(s, agent_id, project_id).await?;
     if let Some(t) = task_id {
@@ -1335,9 +1354,16 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     }
     let (notes, notes_digest) = memory_brief(s, agent_id, agent.kind == "manager", project_id, Some(actor.id), id).await?;
     agent.instructions.push_str(&notes);
-    let title: String = match &c.from_agent {
-        Some(f) => f.title.clone(),
-        None => prompt.lines().next().unwrap_or("").chars().take(80).collect(),
+    let title: String = match (&c.from_agent, task_title) {
+        (Some(f), _) => f.title.clone(),
+        (None, Some(t)) => t,
+        (None, None) => prompt.lines().next().unwrap_or("").chars().take(80).collect(),
+    };
+    let origin = match (c.auto, &c.from_agent, task_id) {
+        (true, _, _) => "auto",
+        (_, Some(_), _) => "agent",
+        (_, _, Some(_)) => "task",
+        _ => "person",
     };
     // The chat and its task together, before the worker hears of it: however fast the agent ends, its
     // task is linked, and two starts at once give one chat.
@@ -1352,8 +1378,8 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
         }
     }
     sqlx::query(
-        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest, account_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        "INSERT INTO sessions (id, agent_id, project_id, task_id, worker_id, provider, title, user_id, hops, task_digest, memory_digest, account_id, origin)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
     )
     .bind(id)
     .bind(agent_id)
@@ -1367,6 +1393,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     .bind(task_digest)
     .bind(notes_digest)
     .bind(agent.account)
+    .bind(origin)
     .execute(&mut *tx)
     .await?;
     log_turn(&mut tx, id, 1).await?;
@@ -1548,6 +1575,8 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
         return Err(busy());
     };
     log_turn(&mut tx, id, number).await?;
+    // Work goes on in it: it comes back to the lists of those who archived it.
+    sqlx::query("UPDATE session_marks SET archived_at = NULL WHERE session_id = $1 AND archived_at IS NOT NULL").bind(id).execute(&mut *tx).await?;
     if let Some(m) = turn.asked {
         sqlx::query("UPDATE agent_messages SET to_session = $2, awaiting = true, turn = $3 WHERE id = $1").bind(m).bind(id).bind(number).execute(&mut *tx).await?;
     }

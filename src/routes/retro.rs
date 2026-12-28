@@ -97,7 +97,7 @@ async fn launch(s: &AppState, actor: &Actor, sprint: Uuid) -> ApiResult<Retro> {
             "The sprint \"{name}\" has ended. Run its retrospective: call get_retrospective, ask the agents who worked on it what went well and what to change, then call finish_retrospective."
         );
         let started = match super::scrum::scrum_master_for(&s.db, actor.id).await {
-            Ok(sm) => start_chat(s, actor, NewChat::new(sm, Some(project), &prompt)).await,
+            Ok(sm) => start_chat(s, actor, NewChat { auto: true, ..NewChat::new(sm, Some(project), &prompt) }).await,
             Err(e) => Err(e.into()),
         };
         match started {

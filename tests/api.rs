@@ -8186,3 +8186,217 @@ async fn worktrees_in_the_project_folder_are_its_owners_choice(db: PgPool) {
     let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({"worktrees_in_folder": true})).send(&w.app).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
 }
+
+// ----- chat history, pins, names, workers and models (the chat-first app) -----
+
+impl World {
+    async fn get(&self, cookie: &str, path: &str) -> Value {
+        let (s, v) = by(cookie, "GET", path).send(&self.app).await;
+        assert_eq!(s, StatusCode::OK, "{path}: {v}");
+        v
+    }
+    /// The titles a history page shows, in order.
+    async fn history(&self, cookie: &str, query: &str) -> Vec<String> {
+        self.get(cookie, &format!("/api/sessions/history?{query}")).await["items"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap().to_string()).collect()
+    }
+    /// An idle chat with this title, last used `ago` minutes ago.
+    async fn titled(&self, agent: Uuid, user: Uuid, worker: Uuid, title: &str, ago: i32) -> Uuid {
+        let id = self.session(agent, user, worker, "idle").await;
+        sqlx::query("UPDATE sessions SET title = $2, updated_at = now() - make_interval(mins => $3) WHERE id = $1").bind(id).bind(title).bind(ago).execute(&self.db).await.unwrap();
+        id
+    }
+    async fn origin(&self, chat: Uuid) -> (String, String) {
+        sqlx::query_as("SELECT origin, title FROM sessions WHERE id = $1").bind(chat).fetch_one(&self.db).await.unwrap()
+    }
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chat_says_where_it_came_from(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let rita = w.agent(json!({"name": "rita"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let (s, c) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": sara, "project_id": w.project, "prompt": "Fix the header"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    assert_eq!((c["origin"].as_str(), c["title"].as_str()), (Some("person"), Some("Fix the header")));
+
+    // A task's chat has the task's name, not the first line of its brief.
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id) VALUES ($1, 'Add login', 'approved', $2) RETURNING id").bind(w.project).bind(sara).fetch_one(&w.db).await.unwrap();
+    let (s, v) = by(&w.cookie, "POST", &format!("/api/tasks/{task}/start")).json(json!({})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let chat: Uuid = sqlx::query_scalar("SELECT session_id FROM tasks WHERE id = $1").bind(task).fetch_one(&w.db).await.unwrap();
+    assert_eq!(w.origin(chat).await, ("task".into(), "Add login".into()));
+
+    // Its automatic review was typed by nobody.
+    by(&w.cookie, "PATCH", &format!("/api/projects/{}", w.project)).json(json!({"reviewer_id": rita})).send(&w.app).await;
+    sqlx::query("UPDATE tasks SET status = 'review' WHERE id = $1").bind(task).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    runs(&mut rx);
+    scraptron::routes::review::start_review(&w.state, task).await;
+    let review = runs_soon(&mut rx, 1).await[0].0;
+    assert_eq!(w.origin(review).await.0, "auto");
+
+    // A teammate's question.
+    let asking = w.session(sara, w.owner, wid, "running").await;
+    w.agent(json!({"name": "kai"})).await;
+    let (s, e) = w.pm(asking, "POST", "/api/pm/ask", Some(json!({"agent": "kai", "message": "Is the API ready?"}))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let asked: Uuid = sqlx::query_scalar("SELECT to_session FROM agent_messages").fetch_one(&w.db).await.unwrap();
+    assert_eq!(w.origin(asked).await.0, "agent");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn old_chats_get_their_origin_and_titles(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let typed = w.titled(sara, w.owner, wid, "Typed", 1).await;
+    let asked = w.titled(sara, w.owner, wid, "From Kai: hi", 2).await;
+    let worked = w.titled(sara, w.owner, wid, "Task from the CEO, approved plan for MyApp: Add login", 3).await;
+    let reviewed = w.titled(sara, w.owner, wid, "Review the task", 4).await;
+    for (chat, role) in [(typed, "user"), (typed, "agent"), (asked, "agent"), (asked, "user"), (worked, "user"), (reviewed, "user")] {
+        sqlx::query("INSERT INTO session_messages (session_id, role, text) VALUES ($1, $2, 'x')").bind(chat).bind(role).execute(&w.db).await.unwrap();
+    }
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, review_session_id) VALUES ($1, 'Add login', $2) RETURNING id").bind(w.project).bind(reviewed).fetch_one(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET task_id = $2 WHERE id = $1").bind(worked).bind(task).execute(&w.db).await.unwrap();
+
+    let sql = include_str!("../migrations/0063_chat_history.sql");
+    let filling = &sql[sql.find("-- Chats from before.").unwrap()..];
+    sqlx::raw_sql(filling).execute(&w.db).await.unwrap();
+    assert_eq!(w.origin(typed).await, ("person".into(), "Typed".into()), "only the first message counts");
+    assert_eq!(w.origin(asked).await.0, "agent");
+    assert_eq!(w.origin(worked).await, ("task".into(), "Add login".into()));
+    assert_eq!(w.origin(reviewed).await, ("auto".into(), "Review the task".into()));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn history_shows_only_what_you_may_see(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (_, stranger) = w.person("ann", "admin").await;
+    let (wendy, wendy_cookie) = w.person("wendy", "member").await;
+    w.member(bob, "viewer").await;
+    sqlx::query("INSERT INTO workspace_members (owner_id, user_id, role) VALUES ($1, $2, 'viewer')").bind(w.owner).bind(wendy).execute(&w.db).await.unwrap();
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    w.titled(sara, bob, wid, "Bob's own", 1).await;
+    // The owner's manager conversation is theirs alone.
+    let manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();
+    sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id, worker_id, updated_at) VALUES ($1, $2, 'claude', 'With the CEO', 'idle', $3, $4, now() - interval '9 minutes')").bind(Uuid::new_v4()).bind(manager).bind(w.owner).bind(wid).execute(&w.db).await.unwrap();
+
+    assert_eq!(w.history(&w.cookie, "").await, ["Bob's own", "Fix checkout", "With the CEO"]);
+    assert_eq!(w.history(&w.cookie, "mine=true").await, ["Fix checkout", "With the CEO"]);
+    assert_eq!(w.history(&bob_cookie, "").await, ["Bob's own", "Fix checkout"]);
+    assert_eq!(w.history(&wendy_cookie, "").await, ["Bob's own", "Fix checkout"]);
+    assert_eq!(w.history(&stranger, "").await, Vec::<String>::new(), "an admin gets nothing extra");
+    let mark = format!("/api/sessions/{chat}/mark");
+    assert_eq!(by(&stranger, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    // Seeing it is enough to pin it.
+    let (s, v) = by(&bob_cookie, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({"pinned": true, "archived": false})));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn history_pages_and_searches(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Mira"})).await;
+    let kai = w.agent(json!({"name": "kai"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let one = w.titled(sara, w.owner, wid, "One", 1).await;
+    w.titled(sara, w.owner, wid, "Two", 2).await;
+    w.titled(kai, w.owner, wid, "100% done", 3).await;
+    w.titled(kai, w.owner, wid, "1000 done", 4).await;
+    let five = w.titled(kai, w.owner, wid, "Five", 5).await;
+    // Two chats of the same moment aren't lost between pages.
+    sqlx::query("UPDATE sessions SET updated_at = (SELECT updated_at FROM sessions WHERE title = '1000 done') WHERE title = '100% done'").execute(&w.db).await.unwrap();
+
+    let mut seen: Vec<String> = vec![];
+    let mut before = String::new();
+    for page in 0..3 {
+        let v = w.get(&w.cookie, &format!("/api/sessions/history?limit=2{before}")).await;
+        let titles: Vec<String> = v["items"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap().into()).collect();
+        assert_eq!(titles.len(), if page < 2 { 2 } else { 1 }, "{v}");
+        seen.extend(titles);
+        assert_eq!(v["next"].is_null(), page == 2, "{v}");
+        before = format!("&before={}", v["next"].as_str().unwrap_or(""));
+        // Meanwhile a chat on the first page gets a message.
+        sqlx::query("UPDATE sessions SET updated_at = now() WHERE id = $1").bind(one).execute(&w.db).await.unwrap();
+    }
+    let mut all = seen.clone();
+    all.sort();
+    all.dedup();
+    assert_eq!((seen.len(), all.len()), (5, 5), "{seen:?}");
+    assert_eq!(by(&w.cookie, "GET", "/api/sessions/history?before=nonsense").send(&w.app).await.0, StatusCode::BAD_REQUEST);
+
+    assert_eq!(w.history(&w.cookie, "q=100%25").await, ["100% done"], "signs are found as they are");
+    assert_eq!(w.history(&w.cookie, "q=_").await, Vec::<String>::new());
+    assert_eq!(w.history(&w.cookie, "q=mira").await.len(), 2, "by the agent's name");
+    assert_eq!(w.history(&w.cookie, "q=myapp").await.len(), 5, "by the project's name");
+    assert_eq!(w.history(&w.cookie, &format!("agent_id={kai}")).await.len(), 3);
+    assert_eq!(w.history(&w.cookie, &format!("project_id={}", Uuid::new_v4())).await.len(), 0);
+    assert_eq!(w.history(&w.cookie, &format!("worker_id={wid}&limit=1")).await.len(), 1);
+    sqlx::query("UPDATE sessions SET status = 'running', origin = 'auto' WHERE id = $1").bind(five).execute(&w.db).await.unwrap();
+    assert_eq!(w.history(&w.cookie, "status=running").await, ["Five"]);
+    assert_eq!(w.history(&w.cookie, "origin=person,task").await.len(), 4);
+    assert_eq!(by(&w.cookie, "GET", "/api/sessions/history?origin=robot").send(&w.app).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn pins_and_archives_are_your_own(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    w.titled(sara, w.owner, wid, "Other", 1).await;
+    let mark = format!("/api/sessions/{chat}/mark");
+    let mut events = w.state.hub.subscribe();
+    by(&w.cookie, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await;
+    let e = events.recv().await.unwrap();
+    assert!(matches!(e, scraptron::hub::UiEvent::Mark { user_id, session_id, pinned: true, archived: false } if user_id == w.owner && session_id == chat), "{e:?}");
+    assert_eq!(w.history(&w.cookie, "pinned=true").await, ["Fix checkout"]);
+    assert_eq!(w.history(&bob_cookie, "pinned=true").await, Vec::<String>::new());
+
+    // Archived: gone from the list for its person, not for others. The pin is kept.
+    let (_, v) = by(&w.cookie, "PUT", &mark).json(json!({"archived": true})).send(&w.app).await;
+    assert_eq!(v, json!({"pinned": true, "archived": true}));
+    assert_eq!(w.history(&w.cookie, "").await, ["Other"]);
+    assert_eq!(w.history(&w.cookie, "archived=true").await, ["Fix checkout"]);
+    assert_eq!(w.history(&bob_cookie, "").await, ["Other", "Fix checkout"]);
+    let one = w.get(&w.cookie, &format!("/api/sessions/{chat}")).await;
+    assert_eq!((one["pinned"].as_bool(), one["archived"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(w.get(&bob_cookie, &format!("/api/sessions/{chat}")).await["archived"], false);
+
+    // A new turn brings it back.
+    let (s, e) = by(&w.cookie, "POST", &format!("/api/sessions/{chat}/messages")).json(json!({"prompt": "go on"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    assert_eq!(w.history(&w.cookie, "").await, ["Fix checkout", "Other"]);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chat_can_be_renamed(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (vic, vic_cookie) = w.person("vic", "member").await;
+    w.member(bob, "editor").await;
+    w.member(vic, "viewer").await;
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    let path = format!("/api/sessions/{chat}");
+    let rename = |cookie: &str, title: &str| by(cookie, "PATCH", &path).json(json!({ "title": title }));
+    let before: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT updated_at FROM sessions WHERE id = $1").bind(chat).fetch_one(&w.db).await.unwrap();
+    let (s, v) = rename(&w.cookie, "  Checkout total  ").send(&w.app).await;
+    assert_eq!((s, v["title"].as_str()), (StatusCode::OK, Some("Checkout total")), "{v}");
+    let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT updated_at FROM sessions WHERE id = $1").bind(chat).fetch_one(&w.db).await.unwrap();
+    assert_eq!(before, after, "a new name doesn't move it up the list");
+    for bad in ["", "   ", &"x".repeat(81)] {
+        assert_eq!(rename(&w.cookie, bad).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad:?}");
+    }
+    assert_eq!(rename(&w.cookie, &"é".repeat(80)).send(&w.app).await.0, StatusCode::OK);
+    // Looking isn't renaming, and neither is an editor who may not drive this chat.
+    assert_eq!(rename(&vic_cookie, "Mine").send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(rename(&bob_cookie, "Mine").send(&w.app).await.0, StatusCode::FORBIDDEN);
+}

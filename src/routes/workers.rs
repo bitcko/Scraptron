@@ -167,8 +167,8 @@ pub async fn events(
             let session_id = match &e {
                 UiEvent::Session { session } => session.get("id").and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok()),
                 UiEvent::Message { session_id, .. } | UiEvent::Delta { session_id, .. } | UiEvent::Queue { session_id, .. } => Some(*session_id),
-                UiEvent::Notification { user_id, .. } if *user_id != actor.id => return None,
-                UiEvent::Plan { .. } | UiEvent::Sprint { .. } | UiEvent::Worker { .. } | UiEvent::Notification { .. } => None,
+                UiEvent::Notification { user_id, .. } | UiEvent::Mark { user_id, .. } if *user_id != actor.id => return None,
+                UiEvent::Plan { .. } | UiEvent::Sprint { .. } | UiEvent::Worker { .. } | UiEvent::Notification { .. } | UiEvent::Mark { .. } => None,
             };
             if let Some(id) = session_id {
                 let known = {

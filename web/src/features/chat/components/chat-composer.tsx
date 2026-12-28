@@ -1,5 +1,5 @@
 import { Paperclip, Plus, Send, Square } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslations } from 'use-intl'
 import { cn } from '@/lib/utils'
 import { Button } from '@/ui/atoms'
@@ -21,14 +21,14 @@ export function ChatReadOnlyNotice({ author, name, onNewChat }: { author: string
 }
 
 /** The message box: type, paste or drop files, speak, then Send (or Queue while the agent works, or Stop it). */
-export function ChatComposer({ panel }: { panel: ChatPanelState }) {
+export function ChatComposer({ panel, pickers, className }: { panel: ChatPanelState; /** Under the box: who, where and on which model. */ pickers?: ReactNode; className?: string }) {
   const t = useTranslations()
   const { vm, name, text, setText, files, submit, focusBox } = panel
   const picker = useRef<HTMLInputElement>(null)
   const [dragging, setDragging] = useState(false)
   const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
   return (
-    <form className="p-3" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+    <form className={cn('p-3', className)} onSubmit={(e) => { e.preventDefault(); void submit() }}>
       <div
         className={cn('relative rounded-xl border border-line bg-surface shadow-sm transition-[border-color,box-shadow] focus-within:border-accent focus-within:ring-3 focus-within:ring-accent/25', dragging && 'border-accent ring-3 ring-accent/25')}
         onDragOver={(e) => {
@@ -102,6 +102,7 @@ export function ChatComposer({ panel }: { panel: ChatPanelState }) {
           </div>
         </div>
       </div>
+      {pickers}
     </form>
   )
 }

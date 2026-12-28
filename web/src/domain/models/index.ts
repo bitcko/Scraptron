@@ -348,6 +348,7 @@ export interface ActivityFilter {
 export const SESSION_STATUSES = ['starting', 'running', 'idle', 'stopped', 'failed'] as const
 export type SessionStatus = (typeof SESSION_STATUSES)[number]
 
+export const CHAT_ORIGINS = ['person', 'task', 'agent', 'auto'] as const
 export const SessionSchema = z.object({
   id: z.string(),
   agent_id: z.string(),
@@ -377,10 +378,42 @@ export const SessionSchema = z.object({
   pr_url: z.string().default(''),
   /** Its process was closed for being idle; the next message wakes it (a few seconds longer). */
   asleep: z.boolean().default(false),
+  /** The model picked for this chat and its model server (null: the agent's own). */
+  model: z.string().nullish(),
+  local_server: z.string().nullish(),
+  /** Who began it: a person, a task, another agent, or Scraptron by itself. */
+  origin: z.enum(CHAT_ORIGINS).catch('person').optional(),
   created_at: z.string(),
   updated_at: z.string(),
 })
 export type Session = z.infer<typeof SessionSchema>
+
+/** A chat in the history, with your own pin and archive on it. */
+export const HistoryChatSchema = SessionSchema.extend({ pinned: z.boolean().default(false), archived: z.boolean().default(false) })
+export type HistoryChat = z.infer<typeof HistoryChatSchema>
+export const HistoryPageSchema = z.object({ items: z.array(HistoryChatSchema), next: z.string().nullable().default(null) })
+export type HistoryPage = z.infer<typeof HistoryPageSchema>
+
+export const ChatMarksSchema = z.object({ pinned: z.boolean(), archived: z.boolean() })
+export type ChatMarks = z.infer<typeof ChatMarksSchema>
+
+/** Where a new chat can run, and on which models: the server's own answer, so nothing it would refuse is offered. */
+export const ChatOptionsSchema = z.object({
+  /** The agent's own model; empty for its tool's default. */
+  default_model: z.string().default(''),
+  local: z.string().default(''),
+  /** Scraptron picks the machine. */
+  any: z.object({ ok: z.boolean(), why: z.string().default('') }),
+  /** The project or the manager's account decides the machine. */
+  fixed: z.object({ worker_id: z.string(), worker_name: z.string(), why: z.string().default('') }).nullable().default(null),
+  workers: z.array(z.object({
+    id: z.string(), name: z.string(), online: z.boolean(), ok: z.boolean(), why: z.string().default(''),
+    /** The tool it would run on there; empty when there is none. */
+    tool: z.string().default(''),
+    models: z.array(z.string()).default([]),
+  })).default([]),
+})
+export type ChatOptions = z.infer<typeof ChatOptionsSchema>
 
 /**
  * A sprint's retrospective, run by the Scrum Master with the agents who worked on it once the sprint closes:
@@ -526,6 +559,11 @@ export const SessionDetailSchema = SessionSchema.extend({
   messages: z.array(SessionMessageSchema).default([]),
   live: z.string().default(''),
   queued: z.array(QueuedMessageSchema).default([]),
+  /** Your own marks on it. */
+  pinned: z.boolean().optional(),
+  archived: z.boolean().optional(),
+  /** Why its model can't be changed (null: it can). */
+  model_lock: z.string().nullish(),
 })
 export type SessionDetail = z.infer<typeof SessionDetailSchema>
 
@@ -737,6 +775,7 @@ export type LiveEvent =
   | { type: 'notification'; user_id: string; notification: unknown }
   | { type: 'plan'; plan_id: string }
   | { type: 'sprint'; project_id: string }
+  | { type: 'mark'; user_id: string; session_id: string; pinned: boolean; archived: boolean }
 
 export interface NewSession {
   agent_id: string
@@ -745,8 +784,35 @@ export interface NewSession {
   task_id?: string
   /** Run on this worker (left out: Scraptron picks). */
   worker_id?: string
+  /** The model for this chat (left out: the agent's own). */
+  model?: string
   /** Files attached to the first message (`upload` first). */
   uploads?: string[]
+}
+
+/** Which chats the history shows. */
+export interface HistoryFilter {
+  mine?: boolean
+  /** One or more of `CHAT_ORIGINS`, with commas between. */
+  origin?: string
+  agent_id?: string
+  project_id?: string
+  worker_id?: string
+  /** One or more statuses, with commas between. */
+  status?: string
+  /** The archived ones instead of the others. */
+  archived?: boolean
+  pinned?: boolean
+  q?: string
+  /** `next` of the page before. */
+  before?: string
+  limit?: number
+}
+
+/** The machine and model picked for a new chat (left out: Scraptron and the agent decide). */
+export interface ChatPicks {
+  worker_id?: string
+  model?: string
 }
 
 export interface SessionFilter {

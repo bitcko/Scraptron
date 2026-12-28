@@ -33,7 +33,7 @@ describe('Tasks that wait for others', () => {
 
     await user.click(within(await screen.findByRole('region', { name: 'Running' })).getByRole('button', { name: /^Build the login API/ }))
     const chats = within(await screen.findByRole('dialog')).getByRole('region', { name: 'Chats on this task' })
-    expect(within(chats).getByRole('link', { name: /Sara/ })).toHaveAttribute('href', `/agents/${agent.id}?project=${project.id}&chat=chat-1`)
+    expect(within(chats).getByRole('link', { name: /Sara/ })).toHaveAttribute('href', '/chat/chat-1')
   })
 
   it('warns on a task in review whose work is not committed or pushed', async () => {

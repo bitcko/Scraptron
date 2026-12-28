@@ -1,14 +1,6 @@
-# The office and Running now
+# The office
 
-See who is working at a glance: in the sidebar's Running now tree, or in a 3D office where every agent has a desk.
-
-## Running now
-
-At the bottom of the sidebar, **Running now** lists every machine, the projects on it and the chats there, as a tree you can fold. It remembers what you folded.
-
-- It shows the chats working now, and from the last day those waiting for you or failed, each with its branch, tool and how long ago.
-- A green pulsing dot means **Working**, a hollow one **Waiting for you**, a red one **Failed**.
-- Click a chat to open it.
+See who is working at a glance: in a 3D office where every agent has a desk. (Your own chats, with who is working, are [in the sidebar](/docs/guides/chat).)
 
 ## The office
 

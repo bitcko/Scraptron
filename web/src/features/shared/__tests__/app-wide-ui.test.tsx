@@ -169,7 +169,7 @@ describe('Floating agent', () => {
     expect(within(row).getByText('2 agents working')).toBeInTheDocument()
     // The one the robot shows and the one only waiting are not in it.
     expect(within(row).getAllByRole('link')).toHaveLength(1)
-    expect(within(row).getByRole('link', { name: 'Grace, working on Write the tests. Open the chat' })).toHaveAttribute('href', expect.stringContaining('chat=c2'))
+    expect(within(row).getByRole('link', { name: 'Grace, working on Write the tests. Open the chat' })).toHaveAttribute('href', '/chat/c2')
     // Minimised, it still says how many work.
     await user.click(screen.getByRole('button', { name: 'Hide the floating agent' }))
     expect(screen.getByRole('button', { name: 'Show Linus. 2 agents working' })).toBeInTheDocument()

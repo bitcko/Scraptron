@@ -3,6 +3,7 @@ import { cn } from '@/lib/utils'
 
 export { AvatarPicker } from './avatar-picker'
 export { Combobox, type ComboOption } from './combobox'
+export { Menu, type MenuItem } from './menu'
 export { Select } from './select'
 export { LoadMore } from './load-more'
 export { NoResults, SearchInput } from './search-input'

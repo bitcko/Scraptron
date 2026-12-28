@@ -3,6 +3,7 @@ export const DOCS = 'https://scraptron.com/docs/'
 
 /** Each page with a quick guide, and the docs page that says more (`landing/content/docs/<slug>.md`). */
 export const GUIDE_DOCS = {
+  home: 'guides/chat',
   dashboard: 'get-started/what-is-scraptron',
   projects: 'get-started/first-project',
   project: 'get-started/first-project',

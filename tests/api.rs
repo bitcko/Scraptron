@@ -921,7 +921,7 @@ async fn notifications_tell_the_person_what_agents_did(db: PgPool) {
     assert_eq!(n["items"][0]["body"], "Which database?");
     assert_eq!(n["items"][1]["title"], "Sara replied");
     assert_eq!(n["items"][1]["body"], "Login endpoint added. Tests pass.");
-    assert_eq!(n["items"][1]["link"], format!("/office?project={pid}&agent={aid}"));
+    assert_eq!(n["items"][1]["link"], format!("/chat/{sid}"));
     let mut pushed = 0;
     while let Ok(e) = events.try_recv() {
         if let scraptron::hub::UiEvent::Notification { user_id, .. } = e {

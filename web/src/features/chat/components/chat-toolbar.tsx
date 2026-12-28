@@ -8,10 +8,10 @@ import { Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { Combobox } from '@/ui/molecules'
 import { STATUS_DOT, type ChatSize } from '../chat-panel-helpers'
-import type { ChatViewModel } from '../use-chat-panel'
+import type { SideChat } from '../use-chat-view-model'
 
 /** The chat window's top bar: the project and chat to show, a new chat, and folding or full screen. */
-export function ChatToolbar({ agent, name, vm, size, resize, focusBox }: { agent: Agent; name: string; vm: ChatViewModel; size: ChatSize; resize: (next: ChatSize) => void; focusBox: () => void }) {
+export function ChatToolbar({ agent, name, vm, size, resize, focusBox }: { agent: Agent; name: string; vm: SideChat; size: ChatSize; resize: (next: ChatSize) => void; focusBox: () => void }) {
   const projectOptions = useProjectOptions()
   const t = useTranslations()
   return (
@@ -52,7 +52,7 @@ export function ChatToolbar({ agent, name, vm, size, resize, focusBox }: { agent
 }
 
 /** The folded chat: one line saying what is going on; a click opens it again. */
-export function ChatMinimizedBar({ name, vm, onRestore }: { name: string; vm: ChatViewModel; onRestore: () => void }) {
+export function ChatMinimizedBar({ name, vm, onRestore }: { name: string; vm: SideChat; onRestore: () => void }) {
   const t = useTranslations()
   const s = vm.session
   return (

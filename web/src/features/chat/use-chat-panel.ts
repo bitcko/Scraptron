@@ -5,22 +5,30 @@ import type { Agent, Project } from '@/domain/models'
 import { displayName } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
 import { useConfirm } from '@/ui/organisms/confirm'
-import { useChatViewModel } from './use-chat-view-model'
+import type { ChatPicksState } from './use-chat-picks'
+import type { OpenChat } from './use-open-chat'
 import { useReadAloud } from './voice/use-read-aloud'
 import { useAttachments } from './use-attachments'
 import { useVoice } from './voice/use-voice'
 import { sideOf, type ChatSize } from './chat-panel-helpers'
 
-/** The chat's data and commands, as `useChatViewModel` gives them. */
-export type ChatViewModel = ReturnType<typeof useChatViewModel>
+/** The chat's data and commands: an open chat, or one about to start (`sessionId: null`, with its pickers). */
+export type ChatViewModel = OpenChat & {
+  sessionId: string | null
+  /** The project a new chat works in. */
+  projectId?: string
+  newChat: () => void
+  send: { execute: (prompt: string, uploads?: string[]) => Promise<unknown>; isRunning: boolean }
+  /** Missing: the machine and model aren't this chat's to pick. */
+  picks?: ChatPicksState
+}
 
 /**
  * What the chat window keeps besides its data: the message being typed, its files and voice, the window's
  * size, following the newest message, the Changes dialog, and the merge and undo steps that ask first.
  */
-export function useChatPanel(agent: Agent, projects: readonly Project[], fixedProjectId: string | undefined, manager: boolean, open?: { projectId?: string; sessionId?: string }) {
+export function useChatPanel(agent: Agent, projects: readonly Project[], manager: boolean, vm: ChatViewModel) {
   const t = useTranslations()
-  const vm = useChatViewModel(agent, projects, fixedProjectId, manager, open)
   const [text, setText] = useState('')
   const [diffOpen, setDiffOpen] = useState(false)
   const [atBottom, setAtBottom] = useState(true)

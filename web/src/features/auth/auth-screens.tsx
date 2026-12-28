@@ -193,7 +193,7 @@ export function ForgotScreen() {
         <div className="flex flex-col gap-4">
           <p className="flex items-start gap-2 text-[13.5px]"><CheckCircle2 size={17} className="mt-0.5 shrink-0 text-ok" /> {sent}</p>
           <p className="text-[12.5px] text-muted">{emails ? t('Auth.emailSpam') : t('Auth.forgotOwner')}</p>
-          <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
+          <Link to={routes.home} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
         </div>
       ) : (
         <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
@@ -202,7 +202,7 @@ export function ForgotScreen() {
           </Field>
           <FormError error={error} />
           <Button type="submit" variant="primary" loading={isSubmitting}>{t('Auth.forgotButton')}</Button>
-          <Link to={routes.dashboard} className="text-center text-[13px] text-muted hover:text-fg">{t('Auth.toSignIn')}</Link>
+          <Link to={routes.home} className="text-center text-[13px] text-muted hover:text-fg">{t('Auth.toSignIn')}</Link>
         </form>
       )}
     </AuthCard>
@@ -234,7 +234,7 @@ export function ResetScreen() {
   if (done)
     return (
       <AuthCard title={t('Auth.resetDoneTitle')} sub={t('Auth.resetDoneSub')}>
-        <Link to={routes.dashboard} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
+        <Link to={routes.home} className="text-[13px] text-accent hover:underline">{t('Auth.toSignIn')}</Link>
       </AuthCard>
     )
   return (
@@ -267,7 +267,7 @@ export function InviteScreen() {
     return (
       <AuthCard title={t('Auth.inviteBadTitle')}>
         <FormError error={preview.error} />
-        <Link to={routes.dashboard} className="mt-4 inline-block text-[13px] text-accent">{t('Auth.toApp')}</Link>
+        <Link to={routes.home} className="mt-4 inline-block text-[13px] text-accent">{t('Auth.toApp')}</Link>
       </AuthCard>
     )
   const p = preview.data
@@ -279,7 +279,7 @@ export function InviteScreen() {
 
   const done = (r: { kind: string; target_id: string | null } | undefined) => {
     if (!r) return
-    navigate(r.kind === 'project' && r.target_id ? routes.project(r.target_id) : r.kind === 'worker' ? routes.workers : routes.dashboard, { replace: true })
+    navigate(r.kind === 'project' && r.target_id ? routes.project(r.target_id) : r.kind === 'worker' ? routes.workers : routes.home, { replace: true })
   }
   const wrongPerson = me && me.email.toLowerCase() !== p.email.toLowerCase()
 

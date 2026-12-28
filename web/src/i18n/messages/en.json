@@ -380,7 +380,6 @@
     "too_many": "Too many tries. Wait a little and try again."
   },
   "Nav": {
-    "dashboard": "Dashboard",
     "projects": "Projects",
     "teams": "Teams",
     "agents": "Agents",
@@ -392,11 +391,6 @@
     "main": "Main",
     "people": "People",
     "demoRequests": "Demo requests",
-    "group": {
-      "work": "Work",
-      "company": "Company",
-      "setup": "Setup"
-    },
     "running": "{n, plural, one {# agent working} other {# agents working}}",
     "waiting": "{n, plural, one {# plan waiting for you} other {# plans waiting for you}}",
     "live": "Live updates on",
@@ -404,17 +398,25 @@
     "expand": "Expand the sidebar",
     "collapse": "Collapse the sidebar",
     "usage": "Usage",
-    "tree": {
-      "title": "Running now",
-      "empty": "No agent is working, and none is waiting for you.",
-      "noMachine": "No machine yet",
-      "working": "{n, plural, one {# agent working} other {# agents working}}",
-      "status": {
-        "running": "Working",
-        "starting": "Starting",
-        "idle": "Waiting for you",
-        "failed": "Failed",
-        "stopped": "Stopped"
+    "overview": "Overview",
+    "more": "More",
+    "history": {
+      "title": "Your chats",
+      "search": "Search chats",
+      "by": "Chats by",
+      "by_project": "Project",
+      "by_agent": "Agent",
+      "pinned": "Pinned",
+      "archived": "Archived chats",
+      "showArchived": "Show archived chats",
+      "none": "Your chats will be here.",
+      "noneFound": "No chat has those words in its name, agent or project.",
+      "noneArchived": "No archived chats. Archive one from its menu to put it away.",
+      "more": "Show more",
+      "state": {
+        "working": "Working",
+        "waiting": "Waiting for you",
+        "failed": "Failed"
       }
     }
   },
@@ -453,7 +455,7 @@
     "autoHelp": "A safety check approves or blocks each action. Can run commands."
   },
   "Dashboard": {
-    "title": "Dashboard",
+    "title": "Overview",
     "sub": "Your projects, teams and agents.",
     "summary": "{waiting, plural, =0 {Nothing waits for you} one {# task waits for you} other {# tasks wait for you}}, and {working, plural, =0 {no agent is working right now} one {# agent is working right now} other {# agents are working right now}}.",
     "figures": "Counts",
@@ -495,7 +497,7 @@
     "stepProject": "Create a project",
     "stepProjectHint": "A git repository, a folder on your machine, or no files at all.",
     "stepChat": "Start your first chat",
-    "stepChatHint": "Open an agent and send it a message.",
+    "stepChatHint": "Write to an agent in the box above.",
     "viewAll": "View all"
   },
   "Projects": {
@@ -871,7 +873,30 @@
     "exitFullScreen": "Exit full screen (Esc)",
     "minimizedHint": "Chat minimized. Click to show it again.",
     "minimizedChat": "Minimized: {title}",
-    "minimizedWorking": "{name} is working. Click to show the chat."
+    "minimizedWorking": "{name} is working. Click to show the chat.",
+    "model": "Model",
+    "ownModel": "Agent's own model",
+    "ownModelNamed": "Default ({model})",
+    "otherModel": "Model name",
+    "otherModelPick": "Other model…",
+    "otherModelHint": "Name it, then Enter",
+    "pickers": "Where it runs",
+    "workerPick": "Worker",
+    "anyWorker": "Any worker",
+    "anyWorkerHint": "Scraptron picks one that can run it.",
+    "openWorkers": "Open Workers",
+    "workerFixed": "This chat stays on {name}: the agent's files are there. Start a new chat to use another worker.",
+    "modelNext": "From your next message.",
+    "name": "Chat name",
+    "actionsFor": "Actions for {title}",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "rename": "Rename",
+    "archive": "Archive",
+    "unarchive": "Take out of the archive",
+    "with": "{name} in <p>{project}</p>",
+    "gone": "This chat isn't here",
+    "goneBody": "It was deleted with its project or agent, or it isn't shared with you."
   },
   "Office": {
     "phoneNote": "The office is made for a bigger screen. Tap a robot to chat, or use the list.",
@@ -2027,14 +2052,23 @@
     "close": "Close the guide",
     "docs": "Read more in the docs",
     "pages": {
+      "home": {
+        "title": "New chat",
+        "tip": "Say what you need, and pick who works on it.",
+        "steps": [
+          "Pick the agent. The CEO Manager plans work for the whole company; any other agent works in the project you pick.",
+          "Worker is the machine it runs on: any that can, or one you choose. A greyed one says why it can't.",
+          "Model is the agent's own unless you pick another. You can change it later in the chat; the worker stays.",
+          "Your chats are in the sidebar, by project or by agent. A chat's menu pins, renames or archives it."
+        ]
+      },
       "dashboard": {
-        "title": "Dashboard",
+        "title": "Overview",
         "tip": "What your company is doing right now, at a glance.",
         "steps": [
           "The cards count your projects, teams, agents and the agents working now. Open one to go to its page.",
           "The charts show your tasks by status, and agents' turns and tasks finished each day for the last 14 days. Hover a bar for its day.",
-          "Recent activity lists what agents did last. Open a line to go to it.",
-          "New here? Make a project, then an agent, then chat with it."
+          "Recent activity lists what agents did last. Open a line to go to it."
         ]
       },
       "projects": {
@@ -2228,5 +2262,13 @@
     "nextMonth": "Next month",
     "prevYear": "Previous year",
     "nextYear": "Next year"
+  },
+  "Home": {
+    "title": "Who should work on this?",
+    "ceo": "CEO Manager",
+    "agent": "Agent",
+    "project": "Project",
+    "allProjects": "All projects",
+    "noProject": "Agents work in a project. Make one first, with a repository or a folder."
   }
 }

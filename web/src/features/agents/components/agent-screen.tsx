@@ -1,6 +1,6 @@
 import { ArrowLeft, ListPlus, MessageSquare, Pencil, Trash2 } from 'lucide-react'
 import { useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { routes } from '@/lib/routes'
 import { QueryState } from '@/features/shared/page'
@@ -25,8 +25,6 @@ const IMPORTED_FROM = { claude: 'fromClaude', codex: 'fromCodex', gemini: null, 
 
 export function AgentScreen() {
   const { id = '' } = useParams()
-  const [search] = useSearchParams()
-  const openChat = search.get('chat') ? { projectId: search.get('project') ?? undefined, sessionId: search.get('chat') ?? undefined } : undefined
   const t = useTranslations()
   const vm = useAgentViewModel(id)
   const confirm = useConfirm()
@@ -107,7 +105,7 @@ export function AgentScreen() {
             <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
               <Card className="overflow-hidden">
                 <CardHeader title={<span className="flex items-center gap-2"><MessageSquare size={15} /> {t('Agents.chatTitle', { name: displayName(a) })}</span>} />
-                <ChatPanel key={openChat?.sessionId ?? 'latest'} agent={a} projects={vm.projects} open={openChat} className="h-[calc(100dvh-230px)] max-h-[760px] min-h-[420px] max-sm:h-[calc(100dvh-140px)]" />
+                <ChatPanel agent={a} projects={vm.projects} className="h-[calc(100dvh-230px)] max-h-[760px] min-h-[420px] max-sm:h-[calc(100dvh-140px)]" />
               </Card>
               <Card>
                 <CardHeader

@@ -11,6 +11,8 @@ export interface ComboOption {
   label: string
   /** A second, quieter line or tag after the label (a role, "offline"…). Searched too. */
   hint?: string
+  /** A whole sentence under the label (why it can't be picked). */
+  detail?: string
   /** Options with the same group are listed under that heading, in the order they come. */
   group?: string
   /** More words the search matches (a handle, an email) without showing them. */
@@ -238,7 +240,7 @@ export const Combobox = forwardRef<HTMLButtonElement, {
                   data-value={o.value}
                   aria-selected={on}
                   aria-label={o.label}
-                  aria-describedby={o.hint ? `${optionId(i)}-hint` : undefined}
+                  aria-describedby={[o.hint && `${optionId(i)}-hint`, o.detail && `${optionId(i)}-detail`].filter(Boolean).join(' ') || undefined}
                   aria-disabled={o.disabled || undefined}
                   onPointerMove={() => !o.disabled && i !== active && setActive(i)}
                   onClick={() => pick(o)}
@@ -250,7 +252,10 @@ export const Combobox = forwardRef<HTMLButtonElement, {
                   )}
                 >
                   {o.icon}
-                  <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">{o.label}</span>
+                    {o.detail && <span id={`${optionId(i)}-detail`} className="block text-[12px] leading-snug font-normal whitespace-normal text-muted">{o.detail}</span>}
+                  </span>
                   {o.hint && <span id={`${optionId(i)}-hint`} className="max-w-[45%] shrink-0 truncate text-[12px] text-muted">{o.hint}</span>}
                   <Check size={14} aria-hidden className={cn('shrink-0 text-accent', !on && 'invisible')} />
                 </li>,

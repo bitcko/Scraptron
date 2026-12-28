@@ -40,7 +40,7 @@ export function ScrumCard({ project, agents, canEdit, canManage }: { project: Pr
         } />
       <AssistantSettingsDialog who="scrum_master" open={settings} onOpenChange={setSettings} />
       {open && (vm.agent ? (
-        <ChatPanel agent={vm.agent} projects={[project]} fixedProjectId={project.id} className="h-[26rem] border-b border-line" />
+        <ChatPanel agent={vm.agent} projects={[project]} fixedProjectId={project.id} pickers={false} className="h-[26rem] border-b border-line" />
       ) : (
         <LoadingSkeleton variant="chat" className="h-[26rem] border-b border-line p-4" label={tc('loading')} />
       ))}

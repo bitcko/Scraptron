@@ -14,6 +14,12 @@ import type {
   UsageRemoteService,
 } from '@/data/services/remote/scraptron-remote-services'
 import {
+  ChatMarksSchema,
+  ChatOptionsSchema,
+  HistoryPageSchema,
+  type ChatMarks,
+  type ChatPicks,
+  type HistoryFilter,
   FolderListingSchema,
   UsageReportSchema,
   ManagerSettingsSchema,
@@ -171,6 +177,10 @@ export class SessionRepositoryImpl implements SessionRepository {
   }
   list = async (f?: SessionFilter) => parseWith(await this.s.list(f), z.array(SessionSchema))
   get = async (id: string) => parseWith(await this.s.get(id), SessionDetailSchema)
+  history = async (f?: HistoryFilter) => parseWith(await this.s.history(f), HistoryPageSchema)
+  options = async (agentId: string, projectId?: string, model?: string) => parseWith(await this.s.options(agentId, projectId, model), ChatOptionsSchema)
+  update = async (id: string, b: { title?: string; model?: string | null }) => parseWith(await this.s.update(id, b), SessionSchema)
+  mark = async (id: string, b: Partial<ChatMarks>) => parseWith(await this.s.mark(id, b), ChatMarksSchema)
   start = async (b: NewSession) => parseWith(await this.s.start(b), SessionSchema)
   send = async (id: string, prompt: string, uploads?: string[]) => parseWith(await this.s.send(id, prompt, uploads), SessionSchema)
   upload = async (file: File, sessionId?: string) => parseWith(await this.s.upload(file, sessionId), AttachmentSchema)
@@ -211,7 +221,7 @@ export class ManagerRepositoryImpl implements ManagerRepository {
     this.s = s
   }
   info = async () => parseWith(await this.s.info(), ManagerInfoSchema)
-  chat = async (prompt: string, sessionId?: string, uploads?: readonly string[]) => parseWith(await this.s.chat(prompt, sessionId, uploads), SessionSchema)
+  chat = async (prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks) => parseWith(await this.s.chat(prompt, sessionId, uploads, picks), SessionSchema)
   plans = async (status?: Plan['status']) => parseWith(await this.s.plans(status), z.array(PlanSchema))
   decide = async (id: string, d: PlanDecision[]) => parseWith(await this.s.decide(id, d), PlanSchema)
   changes = async (status?: ManagerChange['status']) => parseWith(await this.s.changes(status), z.array(ManagerChangeSchema))

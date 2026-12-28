@@ -1,6 +1,19 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-28): documentation checked against the app, new screenshots
+## Latest (2026-12-28): chat home, history and pickers (step 2 of 5)
+
+Branch `feat/chat-home`. No migration, no new dependency, no worker change. Design: `docs/superpowers/specs/2026-12-28-chat-first-shell-design.md`.
+
+- **Home** (`/`, `web/src/features/chat-home/`): a new chat with pickers for agent, project, worker and model; `/?agent=&project=` fills them. The First steps moved here from the Dashboard, which is now **Overview** (`/overview`).
+- **One chat** (`/chat/<id>`): the same parts as the chat on an agent's page (`useChatPanel`), over `use-open-chat.ts` (a chat that exists), `use-start-chat.ts` (starting one) and `use-chat-picks.ts` (worker and model). `/agents/<id>?chat=<id>` goes there.
+- **Sidebar** (`features/history/`): your chats by project or agent, search, pin, rename, archive, instead of Running now (`live-tree` is gone). Daily pages stay in the menu; the rest is under **More** until step 4 moves it to Settings.
+- **Server:** a reply's or question's notification links to `/chat/<id>`.
+
+Checked: `chat-home.test.tsx` and the changed tests; all web and server tests, lint, typechecks and builds. Live on a throwaway server with real Claude Code: a chat with two agents on haiku and one with the CEO Manager, looked at in light, dark and at 390 px.
+
+Next: step 3, the CEO's plans inside the chat.
+
+## Previous (2026-12-28): documentation checked against the app, new screenshots
 
 Branch `docs/refresh-docs-and-shots`. Words and pictures only: no migration, no server or worker change.
 
@@ -29,7 +42,7 @@ Not checked live: the CEO Manager on a picked second machine, local models, Gemi
 
 Known limits: a Codex that can't say its default goes on with the chat's last model (a warning in the worker's log). A model name nobody lists is let through, as in "Other model…". `scripts/throwaway-server.sh` in a worktree needs `COMPOSE_PROJECT_NAME` set to the main checkout's.
 
-Next: step 2, the chat home, sidebar history and pickers.
+
 
 ## Previous (2026-12-23): a fuller starter library, browsers that start on a Mac, MCP servers on Antigravity
 

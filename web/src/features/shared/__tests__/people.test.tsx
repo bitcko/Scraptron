@@ -37,6 +37,7 @@ describe('Signing in', () => {
     await user.type(screen.getByLabelText('Password again'), 'a long password')
     await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByRole('button', { name: 'Account menu for Baqer' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'More' }))
     expect(screen.getByRole('link', { name: /People/ })).toBeInTheDocument()
   })
 

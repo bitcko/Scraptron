@@ -1,6 +1,11 @@
 // Repository contracts (dependency inversion: data/ implements these, features/ consume them).
 import type { Result } from '../result'
 import type {
+  ChatMarks,
+  ChatOptions,
+  ChatPicks,
+  HistoryFilter,
+  HistoryPage,
   AccountPrompt,
   Provider,
   ProjectAccounts,
@@ -180,6 +185,14 @@ export interface DashboardRepository {
 export interface SessionRepository {
   list(filter?: SessionFilter): Promise<Result<Session[]>>
   get(id: string): Promise<Result<SessionDetail>>
+  /** The chats you may see, the last used first, a page at a time. */
+  history(filter?: HistoryFilter): Promise<Result<HistoryPage>>
+  /** Where a new chat with this agent can run, and on which models (no project: your CEO Manager). */
+  options(agentId: string, projectId?: string, model?: string): Promise<Result<ChatOptions>>
+  /** A chat's name (for everyone who sees it) and the model it goes on with (null: the agent's own). */
+  update(id: string, change: { title?: string; model?: string | null }): Promise<Result<Session>>
+  /** Your own pin and archive on a chat. */
+  mark(id: string, change: Partial<ChatMarks>): Promise<Result<ChatMarks>>
   start(input: NewSession): Promise<Result<Session>>
   /** The next message, with files uploaded for it (`upload`). */
   send(id: string, prompt: string, uploads?: string[]): Promise<Result<Session>>
@@ -248,9 +261,8 @@ export interface LiveEvents {
 
 export interface ManagerRepository {
   info(): Promise<Result<ManagerInfo>>
-  /** A new manager conversation, or the next message in one. */
-  /** A new conversation, or the next message in one; `uploads`: files the person attached (`uploadFile`). */
-  chat(prompt: string, sessionId?: string, uploads?: readonly string[]): Promise<Result<Session>>
+  /** A new conversation, or the next message in one; `uploads`: files the person attached (`uploadFile`); `picks`: for a new one. */
+  chat(prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks): Promise<Result<Session>>
   plans(status?: Plan['status']): Promise<Result<Plan[]>>
   decide(planId: string, decisions: PlanDecision[]): Promise<Result<Plan>>
   /** Your manager's changes to the company (newest first); pending ones wait for you. */

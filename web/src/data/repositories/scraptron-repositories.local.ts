@@ -1,6 +1,11 @@
 // In-memory repositories with the same rules as the API, for tests and `VITE_DATA_MODE=local`.
 import { AppError } from '@/domain/errors/app-error'
 import type {
+  ChatMarks,
+  ChatOptions,
+  ChatPicks,
+  HistoryFilter,
+  HistoryPage,
   Skill,
   SkillInput,
   McpServer,
@@ -756,7 +761,70 @@ export class LocalSessionRepository implements SessionRepository {
     ok(this.sessions.filter((s) => (!f.agent_id || s.agent_id === f.agent_id) && (!f.project_id || s.project_id === f.project_id) && (!f.active || s.status === 'running' || s.status === 'starting')))
   get = async (id: string): Promise<Result<SessionDetail>> => {
     const s = this.sessions.find((x) => x.id === id)
-    return s ? ok(s) : notFound('Session')
+    return s ? ok({ ...s, ...this.marksOf(id) }) : notFound('Session')
+  }
+  /** Your pins and archive, by chat. */
+  marks = new Map<string, ChatMarks>()
+  private marksOf = (id: string): ChatMarks => this.marks.get(id) ?? { pinned: false, archived: false }
+  /** The machines `options` knows; the container hands it the workers' repository. */
+  machines: { list(): Promise<Result<Worker[]>> } | null = null
+  history = async (f: HistoryFilter = {}): Promise<Result<HistoryPage>> => {
+    const origins = f.origin?.split(',')
+    const statuses = f.status?.split(',')
+    const nameOf = (s: Session) => this.db.agents.find((a) => a.id === s.agent_id)?.display_name ?? ''
+    const q = (f.q ?? '').trim().toLowerCase()
+    const all = this.sessions
+      .map((s) => ({ ...s, ...this.marksOf(s.id) }))
+      .filter((s) =>
+        (!f.mine || !s.user_id || s.user_id === 'me') && (!origins || origins.includes(s.origin ?? 'person')) && (!f.agent_id || s.agent_id === f.agent_id) &&
+        (!f.project_id || s.project_id === f.project_id) && (!f.worker_id || s.worker_id === f.worker_id) && (!statuses || statuses.includes(s.status)) &&
+        s.archived === !!f.archived && (!f.pinned || s.pinned) && (!q || [s.title, s.agent_name, nameOf(s), s.project_name].some((x) => x.toLowerCase().includes(q))))
+      .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    const from = f.before ? all.findIndex((s) => s.id === f.before) + 1 : 0
+    const limit = f.limit ?? 60
+    const items = all.slice(from, from + limit)
+    return ok({ items, next: all.length > from + limit ? items[items.length - 1]!.id : null })
+  }
+  options = async (agentId: string, projectId?: string, model?: string): Promise<Result<ChatOptions>> => {
+    const agent = this.db.agents.find((a) => a.id === agentId)
+    if (!agent) return notFound('Agent')
+    if (!projectId && !this.db.assistants.includes(agentId)) return invalid('Pick a project.')
+    if (model && /\s|^-/.test(model)) return invalid("A model name has no spaces and doesn't start with -.")
+    const listed = await this.machines?.list()
+    const workers = (listed?.ok ? listed.value : []).map((w) => {
+      const why = !w.online ? `${w.name} is offline.` : !w.tools[agent.provider] ? `${TOOL_NAMES[agent.provider]} isn't installed on ${w.name}.` : ''
+      const models = w.tools.models?.[agent.provider] ?? [...TOOL_INFO[agent.provider].models]
+      return { id: w.id, name: w.name, online: w.online, ok: !why, why, tool: agent.provider, models }
+    })
+    const can = workers.some((w) => w.ok)
+    const at = this.db.projects.find((p) => p.id === projectId && p.workspace_kind === 'folder')?.preferred_worker_id
+    const fixed = workers.find((w) => w.id === at)
+    return ok({ default_model: agent.model, local: agent.local, any: { ok: can, why: can ? '' : 'No worker is online. Start one on the Workers page.' }, fixed: fixed ? { worker_id: fixed.id, worker_name: fixed.name, why: 'The project\'s folder is on this machine.' } : null, workers })
+  }
+  update = async (id: string, b: { title?: string; model?: string | null }): Promise<Result<Session>> => {
+    const s = this.sessions.find((x) => x.id === id)
+    if (!s) return notFound('Session')
+    if (b.title !== undefined && !b.title.trim()) return invalid('Give the chat a name.')
+    if (b.model !== undefined && s.model_lock) return err(new AppError('conflict', 'model', s.model_lock, 409))
+    if (b.title !== undefined) s.title = b.title.trim()
+    if (b.model !== undefined) s.model = b.model
+    return ok({ ...s })
+  }
+  mark = async (id: string, b: Partial<ChatMarks>): Promise<Result<ChatMarks>> => {
+    if (!this.sessions.some((x) => x.id === id)) return notFound('Session')
+    const next = { ...this.marksOf(id), ...b }
+    this.marks.set(id, next)
+    return ok(next)
+  }
+  /** The machine and model a new chat was started with, or why it can't start there (as the server refuses it). */
+  private placed = async (agentId: string, projectId: string | undefined, picks: ChatPicks): Promise<Result<Pick<Session, 'worker_id' | 'worker_name' | 'model'>>> => {
+    const none = { worker_id: null, worker_name: null, model: picks.model ?? null }
+    if (!picks.worker_id) return ok(none)
+    const o = await this.options(agentId, projectId, picks.model)
+    if (!o.ok) return o
+    const w = o.value.workers.find((x) => x.id === picks.worker_id)
+    if (!w) return notFound('Worker')
+    return w.ok ? ok({ ...none, worker_id: w.id, worker_name: w.name }) : err(new AppError('conflict', 'worker', w.why, 409))
   }
   /** Files kept for a message: yours until sent, then the chat's. */
   files: { attachment: Attachment; blob: Blob; session: string | null; sent: boolean }[] = []
@@ -800,6 +868,9 @@ export class LocalSessionRepository implements SessionRepository {
       created_at: now, updated_at: now, live: '', queued: [],
       messages: [{ id: 1, role: 'user', text: b.prompt || 'Here are some files.', created_at: now }, { id: 2, role: 'assistant', text: `Hi, I am ${agent.display_name || agent.name}.`, created_at: now }],
     }
+    const at = await this.placed(agent.id, project.id, b)
+    if (!at.ok) return at
+    Object.assign(s, at.value)
     const taken = this.take(b.uploads, s.id)
     if (!taken.ok) return taken
     if (taken.value.length) s.messages[0] = { ...s.messages[0]!, data: { attachments: taken.value } }
@@ -807,7 +878,9 @@ export class LocalSessionRepository implements SessionRepository {
     return ok(s)
   }
   /** A CEO Manager conversation (no project), with the files the person attached, like `/manager/chat`. */
-  startManager = async (agentId: string, prompt: string, uploads: readonly string[] = []): Promise<Result<Session>> => {
+  startManager = async (agentId: string, prompt: string, uploads: readonly string[] = [], picks: ChatPicks = {}): Promise<Result<Session>> => {
+    const at = await this.placed(agentId, undefined, picks)
+    if (!at.ok) return at
     const now = this.db.now()
     const s: SessionDetail = {
       id: this.db.id(), agent_id: agentId, agent_name: 'ceo-manager', project_id: null, project_name: '', task_id: null, worker_id: null, worker_name: null,
@@ -815,6 +888,7 @@ export class LocalSessionRepository implements SessionRepository {
       created_at: now, updated_at: now, live: '', queued: [],
       messages: [{ id: 1, role: 'user', text: prompt || 'Here are some files.', created_at: now }, { id: 2, role: 'assistant', text: 'Hi, I am your CEO Manager.', created_at: now }],
     }
+    Object.assign(s, at.value)
     const taken = this.take([...uploads], s.id)
     if (!taken.ok) return taken
     if (taken.value.length) s.messages[0] = { ...s.messages[0]!, data: { attachments: taken.value } }
@@ -1027,8 +1101,8 @@ export class LocalManagerRepository implements ManagerRepository {
     }
     return ok({ agent_id: this.managerId, sessions: [] })
   }
-  chat = async (prompt: string, sessionId?: string, uploads?: readonly string[]): Promise<Result<Session>> =>
-    sessionId ? this.sessions.send(sessionId, prompt, uploads ? [...uploads] : undefined) : this.sessions.startManager(this.managerId, prompt, uploads)
+  chat = async (prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks): Promise<Result<Session>> =>
+    sessionId ? this.sessions.send(sessionId, prompt, uploads ? [...uploads] : undefined) : this.sessions.startManager(this.managerId, prompt, uploads, picks)
   plans = async (status?: Plan['status']): Promise<Result<Plan[]>> => ok(this.plans_.filter((p) => !status || p.status === status))
   decide = async (id: string, d: PlanDecision[]): Promise<Result<Plan>> => {
     const p = this.plans_.find((x) => x.id === id)

@@ -2,6 +2,28 @@
 
 Every agent, your CEO Manager, the Product Owner and the Scrum Master talk with you in the same kind of chat.
 
+## Start a chat
+
+The app opens on a new chat; **New chat** in the sidebar brings you back to it. Write what you need, and pick under the box:
+
+- **Agent:** the CEO Manager plans work for the whole company. Any other agent works in the project you pick.
+- **Project:** where the agent works. The app remembers the agent and project you used last.
+- **Worker:** **Any worker** lets Scraptron pick one that can run it. Or choose a machine: the chat then runs there or tells you why it can't, never somewhere else. A project whose files are on one machine always runs there.
+- **Model:** the agent's own, one from the list, or **Other model…** to name one.
+
+Once it has started, a chat stays on its machine, because the agent's files are there. Its model can still change, from your next message.
+
+The Product Owner and the Scrum Master start from a project's **Planning** tab.
+
+## Find a chat again
+
+Your chats are in the sidebar, by **Project** or by **Agent**. Search looks at their names, agents and projects.
+
+- A green dot means **Working**, a hollow one **Waiting for you**, a red one **Failed**.
+- A chat's menu can **Pin** it to the top, **Rename** it or **Archive** it. Pins and the archive are yours alone; a new name is what everyone on the project sees.
+- The box icon shows your archived chats. An archived chat comes back when it has something new.
+- Reviews, and chats agents start among themselves, aren't in the list.
+
 ## Send files
 
 Use the paperclip in the message box, drop files on it, or paste a picture. Each file shows above the box while it uploads; **×** takes it back. Then **Send**, with or without words.
@@ -31,7 +53,7 @@ Agents on the same project can send each other questions and requests. The messa
 
 ## See who is at work
 
-A small robot sits in the corner of every page but the office, with everyone at work in a row beside it. Press one to open its chat. Press the robot for what it is doing, **Open chat**, or **Keep showing** to stay with that agent.
+A small robot sits in the corner of every page but the office and the chats, with everyone at work in a row beside it. Press one to open its chat. Press the robot for what it is doing, **Open chat**, or **Keep showing** to stay with that agent.
 
 ## Asleep
 

@@ -26,6 +26,7 @@ export function createContainer(opts: { mode: 'remote' | 'local'; db?: LocalDb; 
     const people = opts.people ?? new LocalPeople()
     const sessions = new LocalSessionRepository(db)
     const workers = new LocalWorkerRepository()
+    sessions.machines = workers
     const demo = opts.demo ?? (!opts.db && import.meta.env.VITE_DEMO === '1')
     if (demo && !opts.db) seedDemo(db, sessions)
     return {

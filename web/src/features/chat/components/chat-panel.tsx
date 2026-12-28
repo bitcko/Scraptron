@@ -2,18 +2,21 @@ import { useTranslations } from 'use-intl'
 import type { Agent, Project } from '@/domain/models'
 import { cn } from '@/lib/utils'
 import { useChatPanel } from '../use-chat-panel'
+import { useChatViewModel } from '../use-chat-view-model'
 import { ChatChangesDialog } from './chat-changes-dialog'
 import { ChatComposer, ChatReadOnlyNotice } from './chat-composer'
 import { ChatMessageList } from './chat-message-list'
+import { ChatPickers } from './chat-pickers'
 import { ChatQueue } from './chat-queue'
 import { ChatStatusBar } from './chat-status-bar'
 import { ChatMinimizedBar, ChatToolbar } from './chat-toolbar'
 
 /** Chat with one agent: messages stream in live; each new chat is a Claude Code session in its own worktree. */
-export function ChatPanel({ agent, projects, fixedProjectId, className, manager = false, open }: { agent: Agent; projects: readonly Project[]; fixedProjectId?: string; className?: string; manager?: boolean; open?: { projectId?: string; sessionId?: string } }) {
+export function ChatPanel({ agent, projects, fixedProjectId, className, manager = false, open, pickers = true }: { agent: Agent; projects: readonly Project[]; fixedProjectId?: string; className?: string; manager?: boolean; open?: { projectId?: string; sessionId?: string }; /** Off for the Product Owner and the Scrum Master: their settings decide. */ pickers?: boolean }) {
   const t = useTranslations()
-  const panel = useChatPanel(agent, projects, fixedProjectId, manager, open)
-  const { vm, name, size, resize } = panel
+  const vm = useChatViewModel(agent, projects, { fixedProjectId, manager, open, pickers })
+  const panel = useChatPanel(agent, projects, manager, vm)
+  const { name, size, resize } = panel
   const s = vm.session
 
   if (!manager && !vm.projects.length) return <p className={cn('p-4 text-[13px] text-muted', className)}>{t('Chat.noRepoProjects')}</p>
@@ -47,7 +50,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
           {s && <ChatStatusBar s={s} base={panel.base} manager={manager} aloud={panel.aloud} onChanges={() => { panel.setDiffOpen(true); vm.diff.refetch() }} />}
           <ChatMessageList panel={panel} agent={agent} projects={projects} fixedProjectId={fixedProjectId} manager={manager} />
           {vm.queued.length > 0 && <ChatQueue vm={vm} name={name} focusBox={panel.focusBox} />}
-          {vm.readOnly ? <ChatReadOnlyNotice author={panel.author} name={name} onNewChat={() => vm.newChat()} /> : <ChatComposer panel={panel} />}
+          {vm.readOnly ? <ChatReadOnlyNotice author={panel.author} name={name} onNewChat={() => vm.newChat()} /> : <ChatComposer panel={panel} pickers={pickers && <ChatPickers agent={agent} vm={vm} />} />}
         </>
       )}
 

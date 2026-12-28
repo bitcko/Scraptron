@@ -134,7 +134,7 @@ pub async fn cap_reached(s: &AppState, worker: Uuid, person: Uuid) {
             .await
             .unwrap_or(true);
         if !seen {
-            notify(s, user, New { kind: "cap_reached", title, body, link: "/usage".into(), ..Default::default() }).await;
+            notify(s, user, New { kind: "cap_reached", title, body, link: "/settings/usage".into(), ..Default::default() }).await;
         }
     }
 }
@@ -232,6 +232,6 @@ pub struct Recipient<'a> {
 /// One agent messaged another.
 pub async fn agent_message(s: &AppState, user: Uuid, from: &str, to: Recipient<'_>, message: &str, project: Option<Uuid>) {
     let to_agent = to.agent;
-    let link = project.map(|p| format!("/office?project={p}&agent={to_agent}")).unwrap_or_else(|| format!("/agents/{to_agent}"));
+    let link = project.map(|p| format!("/office?project={p}&agent={to_agent}")).unwrap_or_else(|| format!("/settings/agents/{to_agent}"));
     notify(s, user, New { kind: "agent_message", title: format!("{from} asked {}", to.label), body: message.to_string(), link, session_id: Some(to.session), project_id: project, agent_id: Some(to_agent) }).await;
 }

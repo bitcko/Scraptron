@@ -399,7 +399,6 @@
     "collapse": "Collapse the sidebar",
     "usage": "Usage",
     "overview": "Overview",
-    "more": "More",
     "history": {
       "title": "Your chats",
       "search": "Search chats",
@@ -418,7 +417,11 @@
         "waiting": "Waiting for you",
         "failed": "Failed"
       }
-    }
+    },
+    "account": "Account",
+    "security": "Security",
+    "notifications": "Notifications",
+    "appearance": "Appearance"
   },
   "Status": {
     "ollama": "Ollama",
@@ -672,7 +675,6 @@
     "deleteTitle": "Remove {name}?",
     "deleteBody": "Its tasks stay and become unassigned.",
     "deleted": "Agent removed",
-    "chatTitle": "Chat with {name}",
     "chatSoon": "Direct chat starts real Claude Code or Codex sessions on a worker. It arrives in step 2.",
     "tasksTitle": "Tasks",
     "noTasks": "No tasks assigned.",
@@ -708,7 +710,10 @@
       "working": "No agent is working right now.",
       "active": "No agent has a chat open right now.",
       "inactive": "Every agent is working or has a chat open."
-    }
+    },
+    "chat": "Chat",
+    "chats": "Chats",
+    "noChats": "No chats with {name} yet."
   },
   "Tasks": {
     "kind": "Kind",
@@ -2112,11 +2117,10 @@
       },
       "agent": {
         "title": "Agent",
-        "tip": "Chat with this agent and change how it works.",
+        "tip": "What this agent is for, its chats and tasks, and how it works.",
         "steps": [
-          "Pick a project and write what you want. The agent works in its own branch on a worker.",
-          "While it works you can queue more messages; they go together when it finishes.",
-          "When it is done, look at the changes, then merge them or open a pull request.",
+          "Chat starts a new one with it. Its chats are listed here, and yours are in the sidebar too.",
+          "Assign work gives it a task to do on its own; the result waits for your review.",
           "Edit changes its tool, model, permissions and instructions. In open chats a new model or permissions count from the next message; a new tool or new instructions are for new chats."
         ]
       },
@@ -2206,12 +2210,12 @@
         "tip": "Replies, questions and finished work from your agents.",
         "steps": [
           "Open one to go straight to its chat or task.",
-          "Mark all read clears the bell. Your account settings choose which kinds also show on your machines."
+          "Mark all read clears the bell. At the end of the page you choose which kinds also show on your machines."
         ]
       },
       "account": {
         "title": "Your account",
-        "tip": "Your name, the notifications your machines show, and the people in your workspace.",
+        "tip": "Your name, and the people in your workspace.",
         "steps": [
           "Your name is what others see in chats and the office.",
           "Your password and two-factor sign-in are on the Security page."
@@ -2271,5 +2275,14 @@
     "project": "Project",
     "allProjects": "All projects",
     "noProject": "Agents work in a project. Make one first, with a repository or a folder."
+  },
+  "Settings": {
+    "title": "Settings",
+    "back": "Back to chats",
+    "you": "You",
+    "company": "Company",
+    "machines": "Machines",
+    "appearance": "Appearance",
+    "appearanceSub": "How Scraptron looks in this browser."
   }
 }

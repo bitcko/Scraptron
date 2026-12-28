@@ -7,12 +7,10 @@ import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { errorMessage } from '@/ui/error-message'
 import { SearchInput, Skeleton } from '@/ui/molecules'
-import { chatState, GROUPINGS } from '../group-chats'
+import { chatState, DOT, GROUPINGS } from '../group-chats'
 import { useChatActions, useSidebarHistory } from '../use-history'
 import { ChatMenu } from './chat-menu'
 import { ChatTitleInput } from './chat-title'
-
-const DOT = { working: 'scraptron-live bg-ok', waiting: 'border border-muted/70', failed: 'bg-danger', quiet: '' } as const
 
 /** Your chats in the sidebar: pinned first, then by project or by agent, with a search over all of them. */
 export function SidebarHistory() {

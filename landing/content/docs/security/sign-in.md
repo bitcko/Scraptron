@@ -4,7 +4,7 @@ Turn on two-factor sign-in so a stolen password is not enough, keep your recover
 
 ## Two-factor sign-in
 
-Your account menu → **Security** → **Two-factor sign-in** → **Turn on**.
+**Settings** (the gear next to your name) → **Security** → **Two-factor sign-in** → **Turn on**.
 
 1. Confirm it is you with your password, then **Continue**.
 2. Scan the QR code with an authenticator app (1Password, Google Authenticator, Authy…). Can't scan it? Type the key shown under it into the app.

@@ -10,7 +10,6 @@ import { buttonLook } from '@/ui/atoms/button-look'
 import { Card, CardHeader, Field, PageHeader } from '@/ui/molecules'
 import { useAccountViewModel } from './use-people'
 import { WorkspaceCard } from './workspace-card'
-import { DevicesCard } from '@/features/notifications/components/devices-card'
 import { PageGuide } from '@/features/shared/page-guide'
 
 /** Your name; your email and role; the people in your workspace. Password and two-factor are on the Security page. */
@@ -53,9 +52,6 @@ export function AccountScreen() {
           <p className="text-[13px] text-muted">{me.two_factor ? t('Account.securityOn') : t('Account.securityOff')}</p>
           <Link to={routes.security} className={buttonLook({ className: 'self-start' })}>{t('Account.openSecurity')}</Link>
         </Card>
-        <div className="lg:col-span-2">
-          <DevicesCard />
-        </div>
         <div className="lg:col-span-2">
           <WorkspaceCard />
         </div>

@@ -88,7 +88,7 @@ describe('Chat home', () => {
     const r = renderApp(<AppRoutes />, { db })
     ;(r.container.workers as LocalWorkerRepository).workers[0]!.online = false
     expect(await screen.findByText(/No worker is online/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Open Workers' })).toHaveAttribute('href', '/workers')
+    expect(screen.getByRole('link', { name: 'Open Workers' })).toHaveAttribute('href', '/settings/workers')
   })
 
   it('opens with the agent and project of a link', async () => {

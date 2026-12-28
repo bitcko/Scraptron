@@ -31,7 +31,7 @@ function seeded() {
 }
 
 // Every page of the signed-in app, full of sample projects, agents, tasks and chats.
-const PAGES = ['/', '/projects', '/teams', '/agents', '/tasks', '/ceo', '/workers', '/tools', '/usage', '/people', '/demo-requests', '/notifications', '/account', '/account/security']
+const PAGES = ['/', '/projects', '/tasks', '/ceo', ...['overview', 'teams', 'agents', 'workers', 'tools', 'usage', 'people', 'demo-requests', 'notifications', 'account', 'security', 'appearance'].map((p) => `/settings/${p}`)]
 
 async function check(route: string, db: LocalDb) {
   renderApp(<GatedApp />, { db, route, demo: true })

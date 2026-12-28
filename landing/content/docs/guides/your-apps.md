@@ -6,7 +6,7 @@ From the app you can then see your projects, board and agents, add and move task
 
 ## 1. Make a token
 
-Your account menu → **Security** → **Access tokens for your apps**. Give it a name (like the app that will use it), pick the access, then **Make token**.
+**Settings** (the gear next to your name) → **Security** → **Access tokens for your apps**. Give it a name (like the app that will use it), pick the access, then **Make token**.
 
 - **Read only** can only look.
 - **Read and write** can also add and move work.

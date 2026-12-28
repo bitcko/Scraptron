@@ -144,7 +144,7 @@ describe('Dashboard', () => {
     const db = new LocalDb()
     await new LocalAgentRepository(db).create({ name: 'planner' })
     renderApp(<DashboardScreen />, { db })
-    expect(within(await screen.findByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/agents')
+    expect(within(await screen.findByRole('list', { name: 'Counts' })).getByRole('link', { name: /1\s*agent\b/ })).toHaveAttribute('href', '/settings/agents')
     // The header says what waits and what runs, instead of a slogan.
     expect(screen.getByText('Nothing waits for you, and no agent is working right now.')).toBeInTheDocument()
     expect(within(screen.getByRole('list', { name: 'Counts' })).getByRole('link', { name: /0\s*agents working now/ })).toHaveAttribute('href', '/office')
@@ -254,7 +254,7 @@ describe('Agents', () => {
     await user.click((await screen.findAllByRole('button', { name: 'Import agents' }))[0]!)
     const dialog = await screen.findByRole('dialog', { name: 'Import agents' })
     expect(await within(dialog).findByText('Import reads the agent files on your own machine, so connect it as a worker first.')).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: 'Connect a worker' })).toHaveAttribute('href', '/workers')
+    expect(within(dialog).getByRole('link', { name: 'Connect a worker' })).toHaveAttribute('href', '/settings/workers')
     expect(within(dialog).queryByRole('button', { name: 'Import' })).not.toBeInTheDocument()
   })
 

@@ -33,7 +33,7 @@ const page = (notifications: LocalNotificationRepository) =>
       <NotificationsScreen />
       <Routes><Route path="*" element={<Where />} /></Routes>
     </>,
-    { notifications, route: '/notifications' },
+    { notifications, route: '/settings/notifications' },
   )
 
 describe('Notifications', () => {
@@ -49,7 +49,7 @@ describe('Notifications', () => {
       { notifications },
     )
     await user.click(await screen.findByRole('link', { name: 'Notifications, 2 unread' }))
-    expect(await screen.findByText('at /notifications')).toBeInTheDocument()
+    expect(await screen.findByText('at /settings/notifications')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
@@ -81,7 +81,7 @@ describe('Notifications', () => {
     page(notifications)
     await user.click(await screen.findByRole('button', { name: 'Mark “Ada replied” read' }))
     expect(await screen.findByRole('button', { name: 'Unread (1)' })).toBeInTheDocument()
-    expect(screen.getByText('at /notifications')).toBeInTheDocument()
+    expect(screen.getByText('at /settings/notifications')).toBeInTheDocument()
     expect(notifications.items[0]!.read_at).not.toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Mark all read' }))

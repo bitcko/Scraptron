@@ -29,3 +29,6 @@ export function chatState(s: Pick<HistoryChat, 'status' | 'asleep'>): 'working' 
   if (s.status === 'failed') return 'failed'
   return s.status === 'idle' && !s.asleep ? 'waiting' : 'quiet'
 }
+
+/** The dot beside a chat, by its state. */
+export const DOT = { working: 'scraptron-live bg-ok', waiting: 'border border-muted/70', failed: 'bg-danger', quiet: '' } as const

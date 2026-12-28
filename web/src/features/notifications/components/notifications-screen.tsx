@@ -6,6 +6,7 @@ import type { Notification } from '@/domain/models'
 import { cn } from '@/lib/utils'
 import { Button } from '@/ui/atoms'
 import { Card, Empty, PageHeader } from '@/ui/molecules'
+import { DevicesCard } from './devices-card'
 import { KIND_ICON } from './kind-icon'
 import { timeAgo, useDesktopAlerts, useNotificationPages, useNotifications } from '../use-notifications'
 import { PageGuide } from '@/features/shared/page-guide'
@@ -82,6 +83,8 @@ export function NotificationsScreen() {
           </Button>
         </div>
       )}
+
+      <div className="mt-6"><DevicesCard /></div>
     </div>
   )
 }

@@ -1,6 +1,20 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-28): the CEO's plans inside the chat (step 3 of 5)
+## Latest (2026-12-28): Settings (step 4 of 5)
+
+Branch `feat/settings-area`, on top of `feat/ceo-in-chat`. No migration, no new dependency, no worker change.
+
+- **`/settings/…`** has its own menu in the sidebar (`features/shell/settings-nav.tsx`): You, Company, Machines; **Back to chats** goes to where you were. A gear next to your name opens it; the user menu keeps Settings and Sign out. **More** is gone.
+- **Old addresses** lead there for good, with the rest of their query (`MOVED_TO_SETTINGS`, `movedTo` in `lib/routes.ts`).
+- **Agent page:** no chat card; a **Chat** button and the agent's chats (`agent-chats.tsx`, `history/components/chat-list.tsx`).
+- **Notifications** holds what your machines show (was on Account). **Appearance** is the theme (was in the user menu).
+- **Server:** links in new notifications name the new addresses.
+
+Checked: `settings-area.test.tsx` (every old address, the menu, admin pages, theme, agent page) and the changed tests; web and server tests, lint, typecheck, builds; looked at live in light and dark.
+
+Next: step 5, the project's Chats tab and the phone.
+
+## Previous (2026-12-28): the CEO's plans inside the chat (step 3 of 5)
 
 Branch `feat/ceo-in-chat`, on top of `feat/chat-home`. No migration, no new dependency, no worker change.
 
@@ -11,8 +25,6 @@ Branch `feat/ceo-in-chat`, on top of `feat/chat-home`. No migration, no new depe
 - **Server:** notifications about plans, company changes and the manager's notes link to the chat they came from; the manager's tools say "in this chat". Old `/ceo` links work.
 
 Checked: `ceo-page.test.tsx` and the changed tests; web and server tests, lint, typecheck, build. Live: a real CEO chat proposed a plan, seen in the chat, in the panel and at 390 px, and approved inside the chat; its task started.
-
-Next: step 4, Settings.
 
 ## Previous (2026-12-28): chat home, history and pickers (step 2 of 5)
 

@@ -803,7 +803,7 @@ async fn tell_missing(s: &AppState, worker_id: Uuid, missing: &[&str]) -> Result
                 kind: "worker_tools",
                 title: format!("{name} is missing {list}"),
                 body: "Agents there need them. Workers shows how to install them; the worker notices them within a minute.".into(),
-                link: "/workers".into(),
+                link: "/settings/workers".into(),
                 ..Default::default()
             },
         )

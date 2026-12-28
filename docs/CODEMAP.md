@@ -32,8 +32,8 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
 ## A chat (session) from start to finish
 
 1. **Start.** `POST /api/sessions` (or a task start, or the manager) calls `sessions::start_chat` (a task: `start_task`):
-   - `pick_worker` picks an online worker the person may use that has the agent's tool (Claude Code or Codex) and room. It prefers the project's preferred worker, then this Mac's.
-   - `specs` builds the `AgentSpec`: the instructions, plus the person's custom instructions for the manager, the model, the permission mode (capped by a worker share) and git access. Then `task_brief` (open tasks) and `memory_brief` (notes) are appended.
+   - `pick_worker` picks an online worker the person may use that has the agent's tool (Claude Code or Codex) and room. It prefers the project's preferred worker, then this Mac's. A worker the person picked is binding, for the manager too.
+   - `specs` builds the `AgentSpec`: the instructions, plus the person's custom instructions for the manager, the model, the permission mode (capped by a worker share) and git access. A model picked for the chat (`sessions.model`, with its `local_server`) comes before the agent's (`use_model`). Then `task_brief` (open tasks) and `memory_brief` (notes) are appended.
    - It inserts the `sessions` row (and claims its task) in one transaction, adds the first user message, then sends `ServerMsg::Run { new: true }`.
 2. **Worker** (`src/worker/mod.rs`):
    - It prepares the workspace: a clone or folder under `~/.scraptron/workspaces/<slug>`, then a worktree on branch `scraptron/<agent>/<n>`. For a local folder linked to a remote, the clone's `origin` is that remote and the folder is `folder` (`git::settle_remotes`); the worktree starts from `origin/<branch>`, or from work merged into the folder with Scraptron that the remote hasn't got yet (`git::start_point`, `merged_start`).
@@ -127,7 +127,7 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
 | Projects | `projects`, `project_teams`, `project_agents` |
 | Teams and agents | `teams`, `team_members`, `agents` (with `kind`, `git_access`, `custom_instructions`) |
 | Work | `tasks`, `plans`, `activity` |
-| Chats | `sessions`, `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories` |
+| Chats | `sessions`, `session_marks` (each person's pins and archive), `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories` |
 | People and access | `users`, `auth_sessions`, `invites`, `password_resets`, `project_members`, `team_people`, `workspace_members` |
 | Workers | `workers`, `worker_shares`, `worker_accounts`, `project_accounts` |
 | Other | `notifications`, `settings` |

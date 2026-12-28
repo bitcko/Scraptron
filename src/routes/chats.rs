@@ -258,6 +258,9 @@ async fn own_model(s: &AppState, session: &Session, model: Option<&str>) -> ApiR
     };
     agent.local = now.clone();
     sessions::use_model(&mut agent, m)?;
+    if let Some(w) = session.worker_id {
+        sessions::model_fits(s, &agent, w, Tool::of(&session.provider)).await?;
+    }
     if let (false, Some(w)) = (now.is_empty(), session.worker_id) {
         if !sessions::models_on(s, w, Tool::of(&session.provider), &now).await?.contains(&agent.model) {
             return Err(AppError::Conflict(format!("{} has no model called {} there. Pick one of its models.", if now == "lmstudio" { "LM Studio" } else { "Ollama" }, agent.model)));

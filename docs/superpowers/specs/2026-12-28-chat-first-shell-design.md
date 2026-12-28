@@ -1,6 +1,6 @@
 # Chat-first Scraptron: design
 
-Status: waiting for the owner's approval. No code is written yet.
+Status: approved by the owner on 2026-12-28. Step 1 (server) is built on `feat/chat-server`.
 Sketches: https://claude.ai/artifact/2ybhPxnUGTwC2jtXSqCUkb (six screens; the pickers on screen 1 and the Project / Agent switch work).
 
 Marks used below: **[owner]** the owner asked for it or chose it. **[call]** proposed here; approving this document approves it.
@@ -153,7 +153,7 @@ Old addresses redirect in the web app and keep the rest of the query. Notificati
 
 | Call | What |
 |---|---|
-| `GET /api/sessions/history` | A page of chats: `items` (session + `pinned`, `archived`) and `more`. Filters: `mine`, `origin`, `agent_id`, `project_id`, `worker_id`, `status`, `archived`, `q`, `before`, `limit` (60, at most 200) |
+| `GET /api/sessions/history` | A page of chats: `items` (session + `pinned`, `archived`) and `next` (the cursor of the next page, or null). Filters: `mine`, `origin`, `agent_id`, `project_id`, `worker_id`, `status`, `archived`, `q`, `before`, `limit` (60, at most 200) |
 | `GET /api/sessions/options?agent_id&project_id` | What the pickers show: each worker you may run on with `ok`, `why` and its models, a fixed worker with its reason, and the default model |
 | `POST /api/sessions` | Also takes `model` |
 | `POST /api/manager/chat` | Also takes `worker_id` and `model`, for a new chat only |

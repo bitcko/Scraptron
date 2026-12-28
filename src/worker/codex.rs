@@ -219,7 +219,14 @@ impl Codex {
             Some(thread) => {
                 let mut params = json!({ "threadId": thread, "cwd": cwd, "approvalPolicy": "never", "config": config });
                 // Unnamed, Codex goes on with the thread's last model, so the default is named too.
-                let model = if agent.model.is_empty() { c.default_model(cwd).await } else { Some(agent.model.clone()) };
+                let model = if agent.model.is_empty() {
+                    // Asked a moment only: a Codex that can't say goes on as it did.
+                    let d = tokio::time::timeout(Duration::from_secs(15), c.default_model(cwd)).await.ok().flatten();
+                    if d.is_none() {
+                        tracing::warn!("codex: its default model isn't known; the chat goes on with its last one");
+                    }
+                    d
+                } else { Some(agent.model.clone()) };
                 if let Some(m) = model {
                     params["model"] = json!(m);
                 }

@@ -1,5 +1,23 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-28): the server part of the chat-first app (step 1 of 5)
+
+Branch `feat/chat-server`. Migration `0063_chat_history.sql`, no new dependency, no web change. Design: `docs/superpowers/specs/2026-12-28-chat-first-shell-design.md`; plan: `docs/superpowers/plans/2026-12-28-chat-first-server.md`.
+
+- **History** (`src/routes/chats.rs`): `GET /api/sessions/history` with pages, filters and search; pins and archive per person (`session_marks`, live event `mark`); renaming. `sessions.origin` says who started a chat; task chats carry the task's title. A new turn takes a chat out of everyone's archive.
+- **Worker and model per chat:** `model` on a new chat, `worker_id` and `model` for the CEO Manager's, `GET /api/sessions/options` for the pickers, `PATCH /api/sessions/{id}` to change the model midway. The Product Owner and the Scrum Master take neither.
+- **Resuming names the model:** Claude Code and Codex keep a resumed chat's last model when none is named, so an agent set back to the default stayed on the old one. The worker now names the default (`claude::default_model`: the project's settings, else `default`; `Codex::default_model`: its config, else its default).
+- **Older workers** say nothing in `Hello.can` (`workers.can`): their Codex chats can't change model until they update.
+- **Plans and company changes:** by chat (`session_id`), paged (`before`), and waiting ones no longer cut at 50.
+
+Checked: API tests from `history_pages_and_searches` to `pin_events_reach_only_their_person` in `tests/api.rs` (`the_picker_and_the_start_agree` starts a chat for every row the pickers list); worker tests `codex_resumes_with_the_chosen_model`, `claude_goes_back_to_its_default_model`; a separate review, its findings fixed. Live on a throwaway server with real Claude Code (haiku, sonnet, default) and Codex (gpt-5.6-luna, gpt-6-luna, default): each remembered the chat, and the tools' own logs show each model.
+
+Not checked live: the CEO Manager on a picked second machine, local models, Gemini CLI and Antigravity in a Scraptron chat with a changed model, the migration on a copy of real data, Linux and Windows workers.
+
+Known limits: a Codex that can't say its default goes on with the chat's last model (a warning in the worker's log). A model name nobody lists is let through, as in "Other model…". `scripts/throwaway-server.sh` in a worktree needs `COMPOSE_PROJECT_NAME` set to the main checkout's.
+
+Next: step 2, the chat home, sidebar history and pickers.
+
 ## Latest (2026-12-23): a fuller starter library, browsers that start on a Mac, MCP servers on Antigravity
 
 Branch `feat/fuller-library`. No migration, no new dependency.

@@ -717,6 +717,9 @@ async fn pick_worker(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentS
 /// Where a chat would start now, or why it can't: what the pickers show, by the start's own rules.
 pub async fn could_start(s: &AppState, actor: &Actor, agent_id: Uuid, agent: &AgentSpec, project_id: Option<Uuid>, wanted: Option<Uuid>) -> ApiResult<Picked> {
     let picked = pick_worker(s, actor, agent_id, agent, &agent.provider, project_id, wanted).await?;
+    if let Some(tool) = picked.tool {
+        model_fits(s, agent, picked.worker_id, tool).await?;
+    }
     if let (Some(l), "agent") = (&picked.limits, agent.kind.as_str()) {
         within_caps(&mut *s.db.acquire().await?, picked.worker_id, Some(actor.id), l).await?;
     }
@@ -939,6 +942,21 @@ pub fn models_in(tools: &serde_json::Value, tool: crate::tools::Tool, local: &st
 pub async fn models_on(s: &AppState, worker: Uuid, tool: crate::tools::Tool, local: &str) -> Result<Vec<String>, sqlx::Error> {
     let tools: serde_json::Value = sqlx::query_scalar("SELECT tools FROM workers WHERE id = $1").bind(worker).fetch_one(&s.db).await?;
     Ok(models_in(&tools, tool, local))
+}
+
+/// An assistant whose tool Scraptron picks (`provider` empty) may be given a model of another tool: refused here,
+/// rather than failing in the chat. A name nobody lists goes through, as in the agent form's "Other model".
+pub async fn model_fits(s: &AppState, agent: &AgentSpec, worker: Uuid, tool: crate::tools::Tool) -> ApiResult<()> {
+    let m = agent.model.as_str();
+    if !agent.provider.is_empty() || m.is_empty() || !agent.local.is_empty() {
+        return Ok(());
+    }
+    let tools: serde_json::Value = sqlx::query_scalar("SELECT tools FROM workers WHERE id = $1").bind(worker).fetch_one(&s.db).await?;
+    let has = |t: crate::tools::Tool| models_in(&tools, t, "").iter().any(|x| x == m) || (t == crate::tools::Tool::Claude && m.starts_with("claude-"));
+    if !has(tool) && crate::tools::Tool::ALL.iter().any(|t| *t != tool && has(*t)) {
+        return Err(AppError::Conflict(format!("Your manager runs on {} there, and {m} isn't one of its models. Pick another model, or Default.", tool.name())));
+    }
+    Ok(())
 }
 
 /// The local model an agent runs on, as people know it: "qwen3:8b on Ollama".
@@ -1414,12 +1432,8 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     let own_model = c.model.map(|_| (agent.model.clone(), agent.local.clone()));
     let picked = pick_worker(s, actor, agent_id, &agent, &provider, project_id, c.worker).await?;
     let worker_id = picked.worker_id;
-    // Scraptron picked the tool: is the model one of that tool's?
-    if let (Some(m), Some(tool), true) = (c.model, picked.tool, provider.is_empty()) {
-        let models = models_on(s, worker_id, tool, "").await?;
-        if !models.is_empty() && !models.iter().any(|x| x == m.trim()) {
-            return Err(AppError::Conflict(format!("Your manager runs on {} there, which has no model called {}. Pick one of its models, or Default.", tool.name(), m.trim())));
-        }
+    if let Some(tool) = picked.tool {
+        model_fits(s, &agent, worker_id, tool).await?;
     }
     let provider = picked.tool.map(|t| t.id().to_string()).unwrap_or(provider);
     agent.provider = provider.clone();
@@ -1671,7 +1685,7 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
     };
     log_turn(&mut tx, id, number).await?;
     // Work goes on in it: it comes back to the lists of those who archived it.
-    sqlx::query("UPDATE session_marks SET archived_at = NULL WHERE session_id = $1 AND archived_at IS NOT NULL").bind(id).execute(&mut *tx).await?;
+    let back: Vec<(Uuid, bool)> = sqlx::query_as("UPDATE session_marks SET archived_at = NULL WHERE session_id = $1 AND archived_at IS NOT NULL RETURNING user_id, pinned_at IS NOT NULL").bind(id).fetch_all(&mut *tx).await?;
     if let Some(m) = turn.asked {
         sqlx::query("UPDATE agent_messages SET to_session = $2, awaiting = true, turn = $3 WHERE id = $1").bind(m).bind(id).bind(number).execute(&mut *tx).await?;
     }
@@ -1684,6 +1698,9 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
         sqlx::query("UPDATE chat_uploads SET session_id = $2, sent_at = now() WHERE id = ANY($1)").bind(&files).bind(id).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    for (user_id, pinned) in back {
+        s.hub.emit(UiEvent::Mark { user_id, session_id: id, pinned, archived: false });
+    }
     for (role, text, data) in turn.shown {
         if let Err(e) = add_message_data(s, id, &role, &text, data).await {
             interrupt(s, &[id], LOST).await;
@@ -1718,7 +1735,9 @@ async fn create(
     Json(b): Json<NewSession>,
 ) -> ApiResult<(StatusCode, Json<Session>)> {
     if b.worker_id.is_some() || b.model.is_some() {
-        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM agents WHERE id = $1").bind(b.agent_id).fetch_optional(&s.db).await?;
+        // Someone else's assistant stays "not found" (`start_chat`).
+        let mine = access::visible_agents(&s.db, &actor).await?;
+        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM agents WHERE id = $1 AND id = ANY($2)").bind(b.agent_id).bind(&mine).fetch_optional(&s.db).await?;
         if let Some(k) = kind.filter(|k| matches!(k.as_str(), "product_owner" | "scrum_master")) {
             return Err(AppError::bad(format!("The {} runs where its project does, on the model in its settings. Start it without a worker or a model.", assistant_name(&k))));
         }

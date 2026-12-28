@@ -15,6 +15,7 @@
 | `agents.rs` | Agents CRUD, import from `~/.claude/agents` / `~/.codex/agents` on one of the person's own workers (`ReadAgents`). Managers (`kind = 'manager'`, one per person) are not listed here. |
 | `tasks.rs` | Tasks, assignment, start a task on a chosen worker. |
 | `sessions.rs` | Chats: start (`start_chat`, `start_task`), continue (`continue_inner`), queue (`send_or_queue`, `flush_queue`), stop, diff, merge and pull request (`branch_target`, `ServerMsg::Branch` → `worker/git.rs` `merge_branch` / `open_pull_request`), `specs` (what a worker needs to run an agent), task and memory briefs. |
+| `chats.rs` | What people do with their chats: `/sessions/history` (pages, filters, search), `/sessions/{id}/mark` (your own pin and archive, `session_marks`), `PATCH /sessions/{id}` (name, model; `model_lock` says why not), `/sessions/options` (where a new chat can start: it asks `sessions::could_start`, the start's own rules, so a new rule goes in `pick_worker` or there, never in the list alone). |
 | `workers.rs` | Workers CRUD, shares, the network listener, the worker WebSocket (`run_socket`, heartbeat, self-update: `offer_update`, `watch_binaries`), the SSE stream `/events` (with its per-person filter), `check_repo_on`, folder browsing. |
 | `manager.rs` | CEO Manager: chat, plans (propose, decide), `/pm/company`, `/pm/plans`, `/pm/tasks`, `/pm/projects`, settings, `on_session_settled` (what happens when any turn ends). |
 | `team.rs` | Agents messaging agents: `/pm/team`, `/pm/ask`, delivery, the inbox, `after_turn`. |
@@ -100,6 +101,9 @@ Both lists have an `ask_agent`. When you edit by search-and-replace, anchor on t
   - Every `mcp__scraptron__*` tool must be in the worker's `--allowedTools` list (`worker/mod.rs`). Nobody can answer a permission prompt, so a tool missing from the list is refused.
   - The "Plan only" mode blocks MCP tools.
 - **Codex** asks before any MCP tool, and approvals are off, which means "no". The `scraptron` server is passed with `default_tools_approval_mode: "approve"`.
+- **A resumed chat keeps its last model** in Claude Code and Codex when none is named, so the worker always names one on resume, the default too (`claude::default_model`, `Codex::default_model`).
+- **What an older worker can't do** is told by `workers.can` (`WorkerMsg::Hello.can`, `protocol::CHANGE_MODEL`): every build calls itself 0.1.0.
+- **Where a chat came from** is `sessions.origin` (`person`, `task`, `agent`, `auto`), set in `start_chat`. A chat Scraptron starts by itself passes `NewChat.auto`, so it stays out of people's own lists.
 - **A running agent process is reused between turns,** so changed instructions don't reach it. To tell an agent something changed (tasks, notes), prefix its next prompt. See `sessions.task_digest` / `memory_digest` in `continue_inner`.
 - **Every new `UiEvent` variant** needs a line in the SSE filter in `routes/workers.rs` (`events`): either map it to a session (then visibility is checked) or to a person. Otherwise it may reach everyone.
 - **New `Hub` fields** must be initialised in `impl Default for Hub` (`hub.rs`).

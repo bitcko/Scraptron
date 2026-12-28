@@ -537,7 +537,7 @@ async fn list_plans(
              (SELECT id FROM plans WHERE status = 'pending' AND $4::uuid IS NULL AND ($1::text IS NULL OR status = $1) AND project_id = ANY($2) AND ($3::uuid IS NULL OR pm_session_id = $3))
              UNION ALL
              (SELECT id FROM plans WHERE status <> 'pending' AND ($1::text IS NULL OR status = $1) AND project_id = ANY($2) AND ($3::uuid IS NULL OR pm_session_id = $3)
-                AND ($4::uuid IS NULL OR (created_at, id) < (SELECT b.created_at, b.id FROM plans b WHERE b.id = $4))
+                AND ($4::uuid IS NULL OR (created_at, id) < (SELECT b.created_at, b.id FROM plans b WHERE b.id = $4 AND b.project_id = ANY($2)))
               ORDER BY created_at DESC, id DESC LIMIT 50))
          ORDER BY pl.created_at DESC, pl.id DESC"
     ))

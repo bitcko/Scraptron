@@ -1499,3 +1499,21 @@ async fn codex_resumes_with_the_chosen_model(db: PgPool) {
     o.until("resumed on the default", 10, || async { named().len() == 3 }).await;
     assert_eq!(named()[2], resume("gpt-best"));
 }
+
+/// Claude Code too goes on with a resumed chat's last model unless one is named.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn claude_goes_back_to_its_default_model(db: PgPool) {
+    let o = Office::new(db).await;
+    sqlx::query("UPDATE agents SET model = ''").execute(&o.db).await.unwrap();
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    assert!(!starts(chat)[0].1.contains("--model="), "{:?}", starts(chat));
+    for (model, want) in [(Some("haiku"), "--model=haiku "), (None, "--model=default ")] {
+        let before = starts(chat).len();
+        sqlx::query("UPDATE sessions SET model = $2, local_server = CASE WHEN $2::text IS NULL THEN NULL ELSE '' END WHERE id = $1").bind(chat).bind(model).execute(&o.db).await.unwrap();
+        o.say(chat, "go on").await;
+        o.until("started again on it", 10, || async { starts(chat).len() == before + 1 }).await;
+        assert!(starts(chat)[before].1.contains(want), "{:?}", starts(chat));
+        o.becomes(chat, "idle").await;
+    }
+}

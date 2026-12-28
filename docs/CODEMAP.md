@@ -12,7 +12,8 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
                         scraptron worker (this Mac: started by scraptron serve; others: install.sh on macOS/Linux, install.ps1 on Windows)
                            │ spawns per chat
                            ├─ claude -p … --mcp-config ~/.scraptron/mcp/agent-<session>.json
-                           └─ codex app-server (thread config: mcp_servers.scraptron)
+                           ├─ codex app-server (thread config: mcp_servers.scraptron)
+                           └─ gemini / agy, stream-json, one run per turn
                                   │ both start
                                   ▼
                                scraptron mcp (stdio MCP server) ──HTTP /api/pm/* with the chat's token──▶ scraptron serve
@@ -25,6 +26,7 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
 2. It identifies the caller:
    - the `scraptron_session` cookie (a person);
    - the local token `x-scraptron-token` from `~/.scraptron/token` (the first admin, on this machine only, for everyday work);
+   - a personal access token (`Authorization: Bearer scr_…`; `read` or `write`);
    - a worker token (the worker socket and downloads only);
    - a pm token (`x-scraptron-pm-token` + `x-scraptron-pm-session`, for `/api/pm/*` only).
 3. The handler then checks access through `src/access.rs` and answers 404 for anything the caller may not see.
@@ -32,12 +34,12 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
 ## A chat (session) from start to finish
 
 1. **Start.** `POST /api/sessions` (or a task start, or the manager) calls `sessions::start_chat` (a task: `start_task`):
-   - `pick_worker` picks an online worker the person may use that has the agent's tool (Claude Code or Codex) and room. It prefers the project's preferred worker, then this Mac's. A worker the person picked is binding, for the manager too.
+   - `pick_worker` picks an online worker the person may use that has the agent's tool and room. It prefers the project's preferred worker, then this Mac's. A worker the person picked is binding, for the manager too.
    - `specs` builds the `AgentSpec`: the instructions, plus the person's custom instructions for the manager, the model, the permission mode (capped by a worker share) and git access. A model picked for the chat (`sessions.model`, with its `local_server`) comes before the agent's (`use_model`). Then `task_brief` (open tasks) and `memory_brief` (notes) are appended.
    - It inserts the `sessions` row (and claims its task) in one transaction, adds the first user message, then sends `ServerMsg::Run { new: true }`.
-2. **Worker** (`src/worker/mod.rs`):
+2. **Worker** (`src/worker/sessions.rs`):
    - It prepares the workspace: a clone or folder under `~/.scraptron/workspaces/<slug>`, then a worktree on branch `scraptron/<agent>/<n>`. For a local folder linked to a remote, the clone's `origin` is that remote and the folder is `folder` (`git::settle_remotes`); the worktree starts from `origin/<branch>`, or from work merged into the folder with Scraptron that the remote hasn't got yet (`git::start_point`, `merged_start`).
-   - It writes the MCP config and starts Claude Code (`claude.rs`) or Codex (`codex.rs`).
+   - It writes the MCP config and starts the agent's tool (`claude.rs`, `codex.rs`, `gemini.rs`, `antigravity.rs`).
    - It reports `Status` (`starting` → `running`) and streams `Event`s: TextDelta, TextDone, Tool, Todos, Question, Result.
 3. **Server** (`routes/workers.rs` `handle`):
    - Saves messages in `session_messages`, with roles `user`, `assistant`, `tool`, `todos`, `question`, `agent`, `meta` and `error`.
@@ -61,9 +63,10 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
 
 ## Scraptron's tools (MCP)
 
-`scraptron mcp` (`src/mcp.rs`) serves one of two tool lists:
-- **CEO Manager:** company, plans, tasks, sessions, memory, create_project, ask_agent.
-- **Agents** (`SCRAPTRON_MCP_MODE=agent`): update_plan, ask_user, memory, list_teammates, ask_agent.
+`scraptron mcp` (`src/mcp.rs`) serves one of five tool lists:
+- **CEO Manager:** company, plans, tasks, sessions, memory, create_project, ask_agent, and the tools for the company's structure, for tasks and plans, and for seeing results (`org_tools`, `work_tools`, `watch_tools`).
+- **Agents** (`SCRAPTRON_MCP_MODE=agent`): update_plan, ask_user, memory, list_teammates, ask_agent, review_task, list_attachments, read_attachment.
+- **Product Owner, Scrum Master, a person's own apps** (`product_owner`, `scrum_master`, `person`): a list each.
 
 Every call is an HTTP request to `/api/pm/...` with the chat's own token (`Security::pm_token_for(session)`), so it can only act as that chat's person.
 
@@ -79,7 +82,7 @@ Every call is an HTTP request to `/api/pm/...` with the chat's own token (`Secur
 Each person has their own manager: the `agents` row with `kind = 'manager'` and `owner_id` = them (unique, `agents_manager_per_person`). `manager_for` finds it, and makes it the first time a new account needs it. Its built-in instructions are rewritten at every start (`ensure_manager`, which also makes one for any account without). It runs in the `_manager` workspace on the tool its person picks (`/api/manager/settings`; the Product Owner and Scrum Master have `/api/product-owner/settings` and `/api/scrum-master/settings`). With `auto_tool`, `pick_worker` takes the first of Claude Code, Codex and Gemini CLI the machine has; the session keeps that tool. On every tool it has only Scraptron's tools: Claude Code `--strict-mcp-config --allowedTools mcp__scraptron`; Codex with its own tool features and the person's MCP servers off and a read-only sandbox (`codex::assistant_args`, `others_off`); Gemini CLI under an admin policy that allows only `scraptron` (`gemini::ASSISTANT_POLICY`).
 
 1. `propose_plan` creates a `plans` row with tasks in `proposed`, and notifies the person.
-2. The CEO approves the plan or picks tasks (`/plans/{id}/decide`). Approved tasks start sessions on their agents, or wait as `queued` until a worker has room.
+2. The CEO approves the plan or picks tasks (`/plans/{id}/decide`), or the manager's **Plan approval** setting (`agents.plan_approval`) starts them at once. Approved tasks start sessions on their agents, or wait as `queued` until a worker has room.
 3. When each task session ends, the task moves to review and an update goes to the manager's chat. The manager reads it with get_plan / get_session and reports.
 
 ### The company's structure (`routes/manager_org.rs`, `/api/pm/org/*`)
@@ -94,13 +97,13 @@ Skills and MCP servers: `create_skill` / `update_skill` call `skills::create_ski
 
 `update_project` calls `projects::update_project` (the Projects page's own update, which now logs changed fields with `detail = {before, after}`). A new repository is checked on the project's machine first (`workers::check_repo_on`, as `create_project` does) and then waits as a `manager_changes` row of kind `update_project`; the other fields change at once. `archive_project` (kind `archive_project`) is refused while tasks run; approved, it sets `status = 'archived'`: `get_company` leaves it out unless `include_archived`, and `pm_propose` / `create_task` refuse it (`manager::open_for_plans`). `add_to_project` / `remove_from_project` use the same `projects::add_project_agent` / `add_project_team` functions as `assign_agents`, which only takes agents. `list_plans` works out a plan's state from its tasks (proposed, approved, running, done, failed, rejected). `create_task` is a plan of one through `manager::save_plan`, the same insert as `propose_plan`.
 
-Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `sessions::start_task` puts into the next brief; a running task only with `force`, which queues it again, stops the old chat (`settle` then leaves it alone, since it is no longer `running`) and starts it for the new agent. `cancel_task` sets `status = 'rejected'` with a `cancel_reason` (so everything that treats rejected tasks as closed keeps working; the tools show it as `cancelled`) and stops a running chat. `retry_task` takes a failed or cancelled task, appends its old `session_id` to `tasks.previous_sessions`, queues it and starts it (`start_task`, or the scheduler later). `get_plan` shows `task_id`, `previous_sessions` and `cancel_reason`. Migration 0051.
+Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `sessions::start_task` puts into the next brief; a running task only with `force`, which queues it again, stops the old chat (`settle` then leaves it alone, since it is no longer `running`) and starts it for the new agent. `cancel_task` sets `status = 'rejected'` with a `cancel_reason` (so everything that treats rejected tasks as closed keeps working; the tools show it as `cancelled`) and stops a running chat. `retry_task` takes a failed, cancelled or finished task, appends its old `session_id` to `tasks.previous_sessions`, queues it and starts it (`start_task`, or the scheduler later). `get_plan` shows `task_id`, `previous_sessions` and `cancel_reason`. Migration 0051.
 
 ### Seeing the work (`routes/manager_watch.rs`, `/api/pm/watch/*`)
 
 `get_session_artifacts` takes the chat's diff (`sessions::diff_of`, the worker's `GetDiff`) for the paths and what happened to them, then lists their folders on the chat's machine for size and time (`ProjectFiles` with the chat's worktree as a `folder` workspace, so `project_files::inside` keeps every read in that folder and refuses `..`, absolute paths and links out). `read_session_file` reads one file the same way and turns it into text with `extract::text_of`, in parts like `read_attachment`. `get_repo_status` sends the new `ServerMsg::RepoStatus` to the project's machine (`files::files_machine`), which answers with `git::repo_status` (branch, `status --porcelain`, ahead/behind its upstream without fetching, the last 10 commits, open pull requests through `gh`); projects without git or a repository get a plain answer and never reach the worker. `get_usage` sums the person's own `turns` by project and agent. `notify_ceo` is a notification of kind `manager_note` (a device kind people can turn on), at most 5 an hour and never the same text twice in a day. `ask_agent` from the manager may leave out the project: it goes to the agent's latest chat, or a new one on the only project it works on.
 
-**Approval-gated, Phase 2:** `archive_project` and a repository change in `update_project` join the list above: one hides a project and stops its planning, the other changes where every new chat on it works. `create_task` waits for approval as a plan does.
+**Approval-gated, Phase 2:** `archive_project` and a repository change in `update_project` join the list above: one hides a project and stops its planning, the other changes where every new chat on it works. `create_task` waits for approval, or starts at once, as a plan does.
 
 ## Workers
 
@@ -116,31 +119,34 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
 - **Other machines on your network:** off by default. The network listener (`src/network.rs`, :4781) serves only the worker socket, `install.sh`, `install.ps1`, `/download/scraptron`, and `/api/pm/*` for sessions that run on other machines (`auth::worker_tools`).
 - **Hosted** (`SCRAPTRON_PUBLIC_URL`, `docs/HOSTING.md`): workers connect to the public address, and the server runs no local worker.
 - **More tool accounts** (`routes/accounts.rs`, `worker/accounts.rs`, tables `worker_accounts` and `project_accounts`):
-  - The owner adds one on their worker (`POST /api/workers/{id}/accounts`). The server sends `ServerMsg::AccountLogin`; the worker runs the tool's own sign-in (`claude auth login`, `codex login --device-auth`; Gemini writes its key) with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME` set to `<home>/accounts/<id>/`, and answers `WorkerMsg::AccountPrompt` (the link, Codex's code), kept in `Hub::account_prompts` for `GET /api/accounts/{id}/prompt`. Claude's code goes back as `AccountCode` to the waiting process's stdin. `AccountStatus` (at the end, and at every tool check) sets `ready` with the email, or `signed_out`. Codes and keys travel as `protocol::Secret`, which never prints.
+  - The owner adds one on their worker (`POST /api/workers/{id}/accounts`). The server sends `ServerMsg::AccountLogin`; the worker runs the tool's own sign-in (`claude auth login`, `codex login --device-auth`; Gemini writes its key; Antigravity CLI gets the folder as its `HOME`) with `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME` set to `<home>/accounts/<id>/`, and answers `WorkerMsg::AccountPrompt` (the link, Codex's code), kept in `Hub::account_prompts` for `GET /api/accounts/{id}/prompt`. Claude's code goes back as `AccountCode` to the waiting process's stdin. `AccountStatus` (at the end, and at every tool check) sets `ready` with the email, or `signed_out`. Codes and keys travel as `protocol::Secret`, which never prints.
   - A project picks one per tool (`PUT /api/projects/{id}/accounts`, manager role). `sessions::pick_worker` asks `accounts::for_chat`: the account's worker must be online (409, so queued tasks wait), the account `ready` and the chat's person its machine's owner (400 otherwise); the chat is pinned there and `AgentSpec.account` names it. Later turns check the same in `continue_inner`. The worker starts the tool with the account's variable (`Sessions::account`, `Launch.account`), and `guard::command` denies `<home>/accounts/` except that one.
   - Removing waits for the worker (`removing` → `AccountLogout { remove }` → `AccountStatus { removed }`); a project's account can't be removed (`ON DELETE RESTRICT`, 409). Only the owner sees accounts; the local token can't touch them (`token_may`).
 
-## Tables (migrations 0001–0016)
+## Tables (migrations 0001–0063)
 
 | Area | Tables |
 | --- | --- |
 | Projects | `projects`, `project_teams`, `project_agents` |
-| Teams and agents | `teams`, `team_members`, `agents` (with `kind`, `git_access`, `custom_instructions`) |
-| Work | `tasks`, `plans`, `activity` |
-| Chats | `sessions`, `session_marks` (each person's pins and archive), `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories` |
-| People and access | `users`, `auth_sessions`, `invites`, `password_resets`, `project_members`, `team_people`, `workspace_members` |
+| Teams and agents | `teams`, `team_members`, `agents` (with `kind`, `git_access`, `custom_instructions`), `skills` and `mcp_servers` with their `agent_`, `team_` and `project_` links |
+| Work | `tasks`, `plans`, `manager_changes`, `sprints`, `schedules`, `retrospectives`, `turns`, `activity` |
+| Chats | `sessions`, `session_marks` (each person's pins and archive), `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories`, `chat_uploads` |
+| People and access | `users`, `auth_sessions`, `invites`, `password_resets`, `project_members`, `team_people`, `workspace_members`, `access_tokens` |
 | Workers | `workers`, `worker_shares`, `worker_accounts`, `project_accounts` |
-| Other | `notifications`, `settings` |
+| Other | `notifications`, `settings`, `contact_requests`, `server_errors` |
 
 ## Files in `SCRAPTRON_HOME` (`~/.scraptron`)
 
 | File or folder | What |
 | --- | --- |
 | `token` | The local token (mode 0600). Created at every start. |
-| `secret.key` | Encrypts 2FA secrets. |
+| `secret.key` | Encrypts 2FA secrets and the keys of people's MCP servers. |
 | `setup-code` | Hosted mode only: the code for the first account. |
-| `workspaces/` | Clones and worktrees. |
+| `workspaces/` | Clones and worktrees; the assistants' own folders are `_manager`, `_product_owner` and `_scrum_master`. |
 | `mcp/` | The MCP config per chat (owner-only). |
-| `codex-threads/` | Codex thread ids per session. |
+| `codex-threads/` | Codex thread ids per session (`antigravity-conversations/` for Antigravity CLI). |
+| `postgres/` | Scraptron's own database, when no `DATABASE_URL` is set. |
+| `skills/` | People's skills, as Claude Code plugins for a chat. |
+| `speech/` | The model for voice to text. |
+| `access-token` | The token `scraptron connect` keeps for your own apps (owner-only). |
 | `accounts/<id>/` | A worker's extra tool account: the tool's own config folder (owner-only; agents may use only theirs). |
-| `manager/` | The manager's workspace (its MCP configs are in `mcp/`). |

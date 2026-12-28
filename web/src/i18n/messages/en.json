@@ -2039,9 +2039,9 @@
       },
       "projects": {
         "title": "Projects",
-        "tip": "A project is where agents work: a git repository, a folder, or no files.",
+        "tip": "A project is where agents work: a git repository or a folder.",
         "steps": [
-          "Press New project and pick a git repository, a folder on one of your machines, or Blank for no files.",
+          "Press New project and pick a git repository, a folder on one of your machines, or a new folder Scraptron makes.",
           "Pick which machine runs it. With git, each chat gets its own worktree and branch, so your checkout stays as it is.",
           "Open a project to add agents and teams, see its board, and choose its accounts."
         ]
@@ -2083,7 +2083,7 @@
           "Pick a project and write what you want. The agent works in its own branch on a worker.",
           "While it works you can queue more messages; they go together when it finishes.",
           "When it is done, look at the changes, then merge them or open a pull request.",
-          "Edit changes its tool, model, permissions and instructions. A running chat keeps what it started with."
+          "Edit changes its tool, model, permissions and instructions. In open chats a new model or permissions count from the next message; a new tool or new instructions are for new chats."
         ]
       },
       "tasks": {
@@ -2176,10 +2176,10 @@
       },
       "account": {
         "title": "Your account",
-        "tip": "Your name, picture and password.",
+        "tip": "Your name, the notifications your machines show, and the people in your workspace.",
         "steps": [
-          "Your name and picture are what others see in chats and the office.",
-          "Changing your password signs you out on your other browsers."
+          "Your name is what others see in chats and the office.",
+          "Your password and two-factor sign-in are on the Security page."
         ]
       },
       "security": {

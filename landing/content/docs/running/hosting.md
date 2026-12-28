@@ -50,5 +50,5 @@ Then invite the people who work with you: see [people and roles](/docs/running/p
 
 ## Updates and backups
 
-- **Update:** on the server, `git pull` and run the `up -d --build` line again.
-- **Backups:** `scraptron backup --out FILE` writes everything to one file, and `scraptron restore FILE --replace` brings it back over a database that has accounts. On this setup the server runs in a container, so run them there: `docker compose exec scraptron scraptron backup --out …`. The Terraform setup also keeps 7 daily disk snapshots.
+- **Update:** with Terraform, run `AWS_PROFILE=<your profile> ../../scripts/deploy.sh app` from `deploy/terraform` on your own machine. By hand, `git pull` on the server and run the `up -d --build` line again.
+- **Backups:** `scraptron backup --out FILE` writes everything to one file, and `scraptron restore FILE --replace` brings it back over a database that has accounts. On this setup the server runs in a container, so run them there: `sudo docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env exec scraptron scraptron backup --out /data/scraptron.backup`. The file is then in `/srv/scraptron/scraptron` on the server. The Terraform setup also keeps 7 daily disk snapshots.

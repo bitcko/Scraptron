@@ -25,13 +25,16 @@ make docs-flows          # hero, sprint-flow, board, second-machine: real Claude
 ```
 
 When the dev database runs under another Compose project name (an older checkout), set
-`COMPOSE_PROJECT_NAME` for `throwaway-server.sh` (for example `COMPOSE_PROJECT_NAME=agent-hq`).
+`COMPOSE_PROJECT_NAME` for `throwaway-server.sh` (for example `COMPOSE_PROJECT_NAME=agent-hq`). If a
+`scraptron_docs` database is left from another time, use another name than `docs` (for example `docs1228`):
+"setup failed" means the old one already has an owner.
 
 **The install flow** needs a server started by the real installer, so it shows a first run:
 
 1. A binary with the web app inside, where the installer can "download" it:
    `SCRAPTRON_EMBED_WEB=1 cargo build && mkdir -p /tmp/scraptron-test/rel/latest/download && cp target/debug/scraptron /tmp/scraptron-test/rel/latest/download/scraptron-$(uname -s)-$(uname -m)`
-2. A database of its own (`CREATE DATABASE scraptron_install` on the dev Postgres), then
+2. An empty database of its own (`CREATE DATABASE scraptron_install` on the dev Postgres; for another name,
+   set `SCRAPTRON_INSTALL_DB`), then
    `python3 -I scripts/docs-media/install-run.py <port>`. It runs `scripts/install.sh` with
    `SCRAPTRON_HOME=/tmp/scraptron-test/install/home/.scraptron`, `SCRAPTRON_DOWNLOAD=file:///tmp/scraptron-test/rel`,
    `DATABASE_URL=…/scraptron_install` and that `SCRAPTRON_PORT`, and saves each output line as `{"t": seconds, "line": …}`

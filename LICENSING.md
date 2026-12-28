@@ -19,7 +19,7 @@ Files under Apache-2.0 carry the line `SPDX-License-Identifier: Apache-2.0` at t
 
 ## A commercial licence
 
-Organizations that can't accept the AGPL's terms can ask for the server and web app under a commercial licence: use the landing page's Contact form with the reason "Plan a private install" (`/contact?reason=install`).
+Organizations that can't accept the AGPL's terms can ask for the server and web app under a commercial licence: use the landing page's Contact form with the reason "Private install or support" (`/contact?reason=install`).
 
 ## Contributions
 
@@ -31,4 +31,4 @@ The licences cover the code, not the name "Scraptron" or its logo. A changed ver
 
 ## Third-party code
 
-Dependencies keep their own licences (Rust crates, npm packages); none of them conflict with AGPL-3.0 or Apache-2.0 (checked 2026-12-06, see [docs/research/open-source-enterprise-plan.md](docs/research/open-source-enterprise-plan.md), A2).
+Dependencies keep their own licences (Rust crates, npm packages); none of them conflict with AGPL-3.0 or Apache-2.0 (checked 2026-12-06).

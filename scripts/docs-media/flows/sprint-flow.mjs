@@ -6,10 +6,12 @@ const FEATURE =
 
 export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   const project = `/projects/${seed.tip}`
+  // The project page opens on its Board; the Product Owner, sprints and retrospectives are on Planning.
+  const planning = `${project}?tab=planning`
   const plansBefore = new Set((await api('GET', '/plans')).map((p) => p.id))
   const sprintsBefore = new Set((await api('GET', `${project}/sprints`)).map((s) => s.id))
 
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Product Owner', 'start')
   await rec.start()
   await tab.caption('Describe a feature to the Product Owner.')
@@ -25,7 +27,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   log('waiting for stories')
   await until(async () => (await api('GET', '/plans')).find((p) => !plansBefore.has(p.id) && p.kind === 'stories' && p.status === 'pending'), 20, 'the stories')
   await sleep(3000)
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Product Owner', 'start')
   rec.resume()
   await tab.caption('It writes user stories, with what "done" means and subtasks for your agents.')
@@ -48,7 +50,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   log('waiting for the sprint')
   const sprint = await until(async () => (await api('GET', `${project}/sprints`)).find((s) => !sprintsBefore.has(s.id) && s.status === 'proposed'), 20, 'the sprint')
   await sleep(3000)
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Scrum Master', 'start')
   rec.resume()
   await tab.caption('Each item has an agent. Start the sprint when it looks right.')
@@ -65,6 +67,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     .filter((t) => (inSprint.has(t.id) || inSprint.has(t.parent_id)) && t.children === 0 && t.status === 'approved')
     .sort((x, y) => x.waiting_for.length - y.waiting_for.length)
   await tab.caption('Queue the sprint on the board. Each item starts when its agent has room.')
+  await tab.goto(project, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await sleep(1500)
   const lead = leaves.find((t) => !t.waiting_for.length)
@@ -90,7 +93,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   rec.pause()
   log('waiting for work to start')
   await sleep(30000)
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Scrum Master', 'start')
   await shot('sprint-card')
   await tab.goto('/office', 7000)
@@ -139,7 +142,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     await api('POST', `/tasks/${t.id}/accept`, { merge: true }).catch((e) => log(`not merged: ${e.message}`))
   }
   await sleep(4000)
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Scrum Master', 'start')
   rec.resume()
   await tab.caption('Everything is in main. Close the sprint…')
@@ -153,7 +156,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   log('waiting for the retrospective')
   await until(async () => (await api('GET', `${project}/sprints`)).find((s) => s.id === sprint.id && s.retro?.status === 'done'), 20, 'the retrospective')
   await sleep(2000)
-  await tab.goto(project, 3500)
+  await tab.goto(planning, 3500)
   await tab.scrollTo('Retrospective', 'start')
   rec.resume()
   await tab.caption('…and the Scrum Master runs a retrospective with the agents, then proposes the next sprint.')

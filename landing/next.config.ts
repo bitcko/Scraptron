@@ -7,7 +7,7 @@ import type { NextConfig } from 'next'
  */
 const config: NextConfig = {
   // A static site (out/), published to S3 behind CloudFront (scripts/deploy.sh landing). Old addresses
-  // (/board, /tools, /status) and www. are redirected by the CloudFront function (deploy/terraform/landing-site.js).
+  // (/board, /tools, /status) and www. are redirected by the CloudFront function (landing/cloudfront/site-function.js).
   output: 'export',
   poweredByHeader: false,
   turbopack: {

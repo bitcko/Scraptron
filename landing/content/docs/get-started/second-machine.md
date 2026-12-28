@@ -26,14 +26,14 @@ Put `SCRAPTRON_SERVICE=1` before `bash` to start it at login (a LaunchAgent on m
 
 ## 3. It shows Online
 
-In a few seconds the machine shows **Online**. If it lacks a tool, its card says "Install these on that machine so agents can run there:" with the command for that system, and the tool shows **not installed**.
+In a few seconds the machine shows **Online**. If it lacks git or has no agent tool, its card says "Install these on that machine so agents can run there:" with the command for that system. Other tools you could add are under "Also available for this machine:".
 
 ## Which machine runs a chat
 
 - It must be online, have the agent's tool, and have room (fewer running chats than its limit).
 - The project's **preferred worker** comes first, then the server's own machine, then the least busy. The project's Product Owner and Scrum Master prefer it too, when it is one of your own machines.
-- The CEO Manager starts on the worker picked in its settings (**Worker**) when that one is online and has the tool; on **Automatic**, or when it can't, on your least busy machine.
-- The chat's footer says where it runs.
+- The CEO Manager starts on the worker picked in its settings (**Worker**) when that one is online and has the tool; on **Automatic**, or when it can't, on the server's own machine (on a hosted server, your least busy one).
+- The line under the chat's top bar says where it runs.
 
 ## Sharing a machine
 

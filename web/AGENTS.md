@@ -9,7 +9,7 @@ npx vitest run           # tests (jsdom, in-memory repositories)
 npx vite build           # dist/, which `scraptron serve` serves on :4780
 npm run dev              # Vite on :5173 against the API on :4780 (`scraptron serve --dev`)
 VITE_DATA_MODE=local npm run dev   # UI on in-memory data, no API
-VITE_DATA_MODE=local VITE_DEMO=1 npm run dev   # the same, with sample projects, agents, tasks and a chat, and the demo-only Usage page
+VITE_DATA_MODE=local VITE_DEMO=1 npm run dev   # the same, with sample projects, agents, tasks and a chat, and made-up numbers on the Usage page
 ```
 
 The public landing page is its own Next.js app in `../landing/`. It imports the office scene's modules (`features/office/scene/*`) from here, so keep them free of React and of this app's other code.
@@ -17,7 +17,7 @@ The public landing page is its own Next.js app in `../landing/`. It imports the 
 ## Layers (dependencies point down only)
 
 ```
-src/app/app.tsx          routes → one feature screen each (the 3D office is lazy-loaded)
+src/app/app.tsx          routes → one feature screen each (every screen but the dashboard is lazy-loaded)
 src/features/<x>/        use-<x>-view-model.ts (queries, commands) + components/ (presentational)
 src/composition/         container.ts (in-memory repositories: tests, demo), container.remote.ts (the server's), providers.tsx (Query, i18n, confirm, toasts, live events)
 src/domain/              models/ (zod schemas + types), repositories/ (interfaces), services/ (pure functions), result.ts

@@ -7,7 +7,7 @@ Make a project from a repository, add an agent, and have it change something you
 **Projects → New project.** Give it a name and where the work lives:
 
 - **A git repository:** a folder on this machine (`~/code/shop`) or a URL (`git@github.com:you/shop.git`). **Check** makes sure the machine can reach it.
-- **A folder without git:** designs, documents, anything. Agents work in the folder itself, one at a time, and every turn can be undone.
+- **A folder without git:** designs, documents, anything. Agents work in the folder itself, one at a time, and [the last turn can be undone](/docs/guides/chat).
 - **A new folder:** no files yet. Scraptron makes an empty folder for the project, worked the same way.
 
 **Start from** a template (Software, Design, Writing, Research, Marketing) to get agents with instructions for that kind of work, or start blank.
@@ -16,9 +16,11 @@ Make a project from a repository, add an agent, and have it change something you
 
 ## 2. An agent
 
-**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands.
+**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands (on Gemini CLI it works like Accept edits for now).
 
-Put it on the project (**Projects → the project → Agents → Manage**), or in a team that is.
+**Git and GitHub** lets a Claude Code or Antigravity CLI agent commit, push its branch and open pull requests. Codex and Gemini CLI agents can't: use **Commit changes** in the chat.
+
+Put it on the project (**Projects → the project → People → Agents → Manage**), or in a team that is.
 
 ## 3. A chat
 
@@ -32,12 +34,13 @@ Open the agent and write what you want, for example: "Add a README section that 
 - When the folder is linked to GitHub (or another remote), the agent's branch starts from the remote's main branch, and `git push origin` goes to that remote. Commits you haven't pushed yet stay out of its branch and pull requests, so push them first if the agent should build on them. Once you **Merge into main** in Scraptron, later chats start from that merge, pushed or not, with the commits it was merged onto. Your folder is the `folder` remote, which agents read but never push to.
 - Every chat stays on its own branch: chats of one project share a repository, and git won't check out one branch twice. An agent that needs another branch names it after its own.
 - **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back). Every chat has them.
+- Send files, talk instead of typing, or have replies read aloud: see [chat with agents](/docs/guides/chat).
 
 ::shot chat-diff | A chat with the agent's reply and the Changes view of its branch
 
 ## 4. Merge
 
-When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. Work it didn't commit is committed first, as you, and the task moves to **Done**. (**Commit changes** commits it without merging, for a pull request.)
+When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. A pull request needs **Git and GitHub** turned on for the agent (**Agents → Edit**) and its work committed first. Work a merge finds that it didn't commit is committed, as you, and the task moves to **Done**. (**Commit changes** commits it without merging, for a pull request.)
 
 ## 5. Tasks instead of chats
 

@@ -21,13 +21,18 @@
 | `team.rs` | Agents messaging agents: `/pm/team`, `/pm/ask`, delivery, the inbox, `after_turn`. |
 | `memory.rs` | Notes: `/memory` (people) and `/pm/memory` (agent tools). |
 | `product_owner.rs` | The Product Owner: `/product-owner`, its instructions, and its tools `/pm/po/context`, `/pm/po/backlog`, `/pm/po/stories` (a plan of kind `stories`, decided in `manager::decide_stories`). |
-| `issues.rs` | GitHub issue import: `/projects/{id}/issues` (a worker lists them, `ServerMsg::ListIssues`) and `/projects/{id}/issues/import` (as they are, or to the Product Owner). |
+| `issues.rs` | GitHub issues: `/projects/{id}/issues` (GET: a worker lists them, `ServerMsg::ListIssues`; POST: opens one) and `/projects/{id}/issues/import` (as they are, or to the Product Owner). |
+| `accounts.rs` | More than one account per tool on a worker (`/workers/{id}/accounts`, `/accounts/*`), and which one a project uses. |
+| `manager_org.rs`, `manager_work.rs`, `manager_watch.rs` | The CEO Manager's other tools: teams, agents and what is linked to them (`/pm/org/*`, and `/manager/changes`, what waits for the CEO), projects, plans and tasks (`/pm/work/*`), seeing results (`/pm/watch/*`). |
+| `backups.rs`, `health.rs` | For admins: daily backups (`/backups`), recent errors (`/admin/health`); `/health` for a monitor. |
+| `contact.rs`, `demo_requests.rs` | The website's contact form (`/contact`), and demo accounts made from it (`/users/demo-requests`). |
+| `speech.rs` | Voice in chats: a recording becomes text on one of the person's own workers. |
 | `usage.rs` | `/usage`: turns, hours and reported cost from the `turns` log; shares' use against their caps (`sessions::within_caps` refuses past them). |
 | `uploads.rs` | Files attached in a chat: `/uploads` (people), `/worker/uploads/{id}` (the chat's worker), `/pm/attachments` and `/pm/attachments/read` (the chat's own Scraptron tools; text from `crate::extract`, in parts of 40 000 characters). Assistants' prompts name the files and the tool; agents' prompts name the paths. |
 | `files.rs` | A project's Files tab: `/projects/{id}/files` (a worker lists or reads, `ServerMsg::ProjectFiles`, `worker/project_files.rs`). |
 | `scrum.rs` | The Scrum Master (`/scrum-master`, tools `/pm/sm/*`), sprints (`/projects/{id}/sprints`, `/sprints/{id}/decide`, `/close`), schedules and `run_due` (called by the scheduler each minute), stand-ups. |
 | `retro.rs` | Sprint retrospectives: started in the Scrum Master's chat when a sprint closes (`begin`; `tick` from the scheduler closes ended sprints and retries waiting ones), `/sprints/{id}/retro`, tools `/pm/sm/retro` (GET the facts and the discussion so far, POST the outcome, new stories through `product_owner::save_stories`, the next sprint). |
-| `review.rs` | The review step: `/tasks/{id}/accept`, `/tasks/{id}/changes`, the reviewer agent (`start_review`, after a task's turn ends in review) and its tool `/pm/review`. |
+| `review.rs` | The review step: `/tasks/{id}/accept`, `/tasks/{id}/changes`, `/tasks/{id}/review` (ask again), the reviewer agent (`start_review`, after a task's turn ends in review) and its tool `/pm/review`. |
 | `workspace.rs` | Your workspace's people (`/workspace`, invites, roles, removing, leaving): one role over all the owner's projects. |
 | `notifications.rs` | `/notifications` list and mark read. |
 | `../scheduler.rs` | Not a route: starts queued tasks when a turn ends, a worker connects, or a minute passes. |
@@ -37,7 +42,7 @@
 
 1. `auth::guard` (middleware) runs first:
    - It checks Host and Origin (blocks other websites and cross-site writes).
-   - It identifies the caller: the `scraptron_session` cookie, the local token (`x-scraptron-token`, loopback only when hosted; everyday work only, see `token_may`), or a pm token (`x-scraptron-pm-token` + `x-scraptron-pm-session`, `/api/pm/*` only).
+   - It identifies the caller: the `scraptron_session` cookie, the local token (`x-scraptron-token`, loopback only when hosted; everyday work only, see `token_may`), a personal access token (`Authorization: Bearer scr_…`), or a pm token (`x-scraptron-pm-token` + `x-scraptron-pm-session`, `/api/pm/*` only).
 2. The handler takes `actor: Actor` (a person) or `Extension(pm): Extension<PmSession>` (an agent's tool call).
 3. The handler checks access:
    - `access::require_project(&db, &actor, project, Role::Editor)`;
@@ -51,12 +56,12 @@ Errors: `AppError` (`src/error.rs`) maps to the status and a JSON `{error}` body
 
 ## Agent tools (`src/tools.rs`)
 
-`Tool` (`Claude`, `Codex`, `Gemini`) is the one list of tools an agent runs on: ids (`agents.provider`, share tools, a worker's tool keys), names, the missing-tool message, the import source. Wherever tools differ, `match` on it with no catch-all arm, so a new tool won't compile until each place handles it (`worker::find`, `Sessions::start`, `import::agents_dir`). `validate::PROVIDERS`, `access::PROVIDERS` and `import::TOOLS` are `Tool::IDS`. A worker's `Tools` keeps each tool's version in a flattened map, so the message looks as it always did.
+`Tool` (`Claude`, `Codex`, `Gemini`, `Antigravity`) is the one list of tools an agent runs on: ids (`agents.provider`, share tools, a worker's tool keys), names, the missing-tool message, the import source. Wherever tools differ, `match` on it with no catch-all arm, so a new tool won't compile until each place handles it (`worker::find`, `Sessions::start`, `import::agents_dir`). `validate::PROVIDERS`, `access::PROVIDERS` and `import::TOOLS` are `Tool::IDS`. A worker's `Tools` keeps each tool's version in a flattened map, so the message looks as it always did.
 
 ## The worker (`src/worker/`)
 
 - **`mod.rs`:** the connection: connect, `Hello` (with the sessions in a turn), reconnect with backoff, stop everything when refused or away too long. Handles `ServerMsg`.
-- **`sessions.rs`:** the agents. One Claude process, or one Codex app-server, per session; setting up, stopping, restarting under other settings, and how an end is reported. Closes processes idle longer than the worker's `idle_minutes` (`sleep_idle`, `WorkerMsg::Asleep`); a closed one is `replaced`, so its end is no news and the next prompt resumes it. Writes the MCP config files under `~/.scraptron/mcp/`.
+- **`sessions.rs`:** the agents. One Claude process, or one Codex app-server, per session (Gemini CLI and Antigravity CLI: one process per turn); setting up, stopping, restarting under other settings, and how an end is reported. Closes processes idle longer than the worker's `idle_minutes` (`sleep_idle`, `WorkerMsg::Asleep`); a closed one is `replaced`, so its end is no news and the next prompt resumes it. Writes the MCP config files under `~/.scraptron/mcp/`.
 - **`outbox.rs`:** what the server hasn't confirmed yet.
 - **`guard.rs`:** the macOS sandbox and the environment agents get. A new rule needs a test that shows the way is open without it, and the folders of a guarded path pinned (`pinned`).
 - **`left.rs`:** agents a killed worker left behind.
@@ -70,6 +75,8 @@ Errors: `AppError` (`src/error.rs`) maps to the status and a JSON `{error}` body
 - **`git.rs`:** workspaces (clones and worktrees under `~/.scraptron/workspaces/<slug>/`, with a per-repo lock and clone-to-temp-then-rename; or, with `WorkspaceSpec.worktrees_in_folder`, worktrees in the project's own folder at `.claude/worktrees/scraptron-<id>`. `clone_of` tells the two layouts apart by the path and returns a `Home`: `base_ref`, `refresh` and `scratch` differ), `clean_worktree` / `restore_worktree`, `check_repo`, `guide` (git instructions for agents with git access), `link_repo`, and `gh` helpers (`SCRAPTRON_GH` overrides the binary).
 - **`repo_guard.rs`:** on every system, a turn's `Watch` of the project folder's `.git/config`, `hooks` and `info` (`git::protected`): what the turn changed is put back when its status ends (`Sessions::put_back_git`, from `status_at`) and the chat gets a Tool line. On macOS `guard::profile` (`repo`) refuses those writes too; Claude Code gets `Edit` deny rules for them.
 - **`files.rs`:** `list_dir` for the folder picker.
+- **`antigravity.rs`:** Antigravity CLI, one `agy` run per turn; its conversation ids are kept in `~/.scraptron/antigravity-conversations`.
+- **`accounts.rs`:** signing a tool in to more accounts, each in its own config folder. **`models.rs`:** the models each tool offers. **`speech.rs`:** voice to text. **`uploads.rs`:** a chat's files into its folder. **`project_files.rs`:** the Files tab.
 - **`local.rs`:** local models (Ollama, LM Studio): `detect` (tool-capable models only, reported in `Tools.local`), `claude_env` (Claude Code at the server's Anthropic-compatible API) and `codex_args` (`-c model_provider=…`). An agent's `local` is in `Launch`.
 - **`notifier.rs`:** shows `ServerMsg::Notify` as the system's notification (osascript with the text as arguments, `notify-send --`, a PowerShell toast reading the environment; `SCRAPTRON_NOTIFIER` for tests). Sent by `notify::to_devices` to the person's own online workers with `notify` on, for the kinds in `users.device_kinds`.
 - **`folder.rs`:** projects without git (`WorkspaceSpec.kind` `folder` / `scratch`): the folder, one editing turn at a time (`lock`), snapshots before each turn in `<workspaces>/<slug>/snapshots.git` (outside the folder), `diff` and `undo` of the last turn.
@@ -82,13 +89,13 @@ Errors: `AppError` (`src/error.rs`) maps to the status and a JSON `{error}` body
 A third list is for a person's own apps (`SCRAPTRON_MCP_MODE=person`, `src/person_mcp.rs`): list_projects, list_agents, list_tasks, get_task, add_task, move_task, list_chats, read_chat, start_chat, message_chat, ask_manager, list_plans, decide_plan. They call the ordinary `/api` with the person's access token (`SCRAPTRON_ACCESS_TOKEN`, or the file in `SCRAPTRON_ACCESS_TOKEN_FILE`), so access is checked as for the browser. `scraptron connect` (`src/connect.rs`) puts them, and the skill in `src/skills/scraptron/SKILL.md`, into an app.
 
 
-`scraptron mcp` serves one of two tool lists:
-- **Manager** (`tools()` / `call()`): get_company, propose_plan, get_plan, get_session, get_tasks, remember, recall, forget, create_project, ask_agent.
+`scraptron mcp` serves one of five tool lists, by `SCRAPTRON_MCP_MODE`: manager (default), `agent`, `product_owner`, `scrum_master`, `person`.
+- **Manager** (`tools()` / `call()`; `tools()` joins `base_tools` with `org_tools`, `work_tools` and `watch_tools`): get_company, propose_plan, get_plan, get_session, get_tasks, remember, recall, forget, create_project, ask_agent.
 - **Agents** (`SCRAPTRON_MCP_MODE=agent`; `agent_tools()` + `team_tools()` / `agent_call()`): update_plan, ask_user, remember, recall, forget, list_teammates, ask_agent, review_task.
 - **The CEO Manager, the Product Owner and the Scrum Master** also get `ask_user` (`with_ask_user`, the same `ask_user_tool()` agents have; answered by `ask_user_call` in `answer` before any list's own call, offline). The worker turns the call into a `Question` event for every chat kind.
 - **Everyone with a chat token** also gets `attachment_tools()` (`with_attachments`, answered by `attachment_call` before the list's own call): list_attachments and read_attachment, over `/api/pm/attachments` (`routes/uploads.rs`), the text of the chat's own files read by `crate::extract` (PDF, Word, Excel, PowerPoint, OpenDocument, text) and kept in `chat_uploads.text`. They are not named `read_file`, which Gemini CLI has already.
 
-Both lists have an `ask_agent`. When you edit by search-and-replace, anchor on text unique to the list you mean. The unit test `mcp::tool_lists` checks which side has which tool. The `agent-tool` skill has the full recipe.
+The manager's and the agents' lists both have an `ask_agent`. When you edit by search-and-replace, anchor on text unique to the list you mean. The unit test `mcp::tool_lists` checks which side has which tool. The `agent-tool` skill has the full recipe.
 
 ## Gotchas learned the hard way
 
@@ -98,7 +105,7 @@ Both lists have an `ask_agent`. When you edit by search-and-replace, anchor on t
 - **Old names** (from before the rename: `HQ_*`, `~/.hq`, `x-hq-*`, `/download/hq`, `hq/` branches) are understood in `src/compat.rs` and the places it names. Use only the new ones; read headers of agents and scripts with `compat::header`.
 - **Claude headless (`-p`):**
   - TodoWrite and AskUserQuestion don't work, which is why Scraptron has `update_plan` and `ask_user`.
-  - Every `mcp__scraptron__*` tool must be in the worker's `--allowedTools` list (`worker/mod.rs`). Nobody can answer a permission prompt, so a tool missing from the list is refused.
+  - Every `mcp__scraptron__*` tool must be in the worker's `--allowedTools` list (`run_claude` in `worker/sessions.rs`). Nobody can answer a permission prompt, so a tool missing from the list is refused.
   - The "Plan only" mode blocks MCP tools.
 - **Codex** asks before any MCP tool, and approvals are off, which means "no". The `scraptron` server is passed with `default_tools_approval_mode: "approve"`.
 - **A resumed chat keeps its last model** in Claude Code and Codex when none is named, so the worker always names one on resume, the default too (`claude::default_model`, `Codex::default_model`).

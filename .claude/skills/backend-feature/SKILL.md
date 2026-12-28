@@ -42,7 +42,7 @@ async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn things_do_what_people_expect(db: PgPool) {
     let state = AppState { db: db.clone(), security: Arc::new(Security::new(TOKEN.into(), 4780, false)), hub: Default::default(),
-        net: Default::default(), app_net: Default::default(), web_dir: None, claude_agents_dir: no_agents() };
+        net: Default::default(), app_net: Default::default(), web_dir: None };
     let app = scraptron::app(state.clone());
     setup(&app).await;
     let (s, v) = Call::new("POST", "/api/things").json(json!({"name": "A"})).send(&app).await;

@@ -11,7 +11,7 @@ export interface DocSection {
 export const DOC_SECTIONS: readonly DocSection[] = [
   { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine', 'get-started/more-accounts'] },
   { title: 'Planning and review', pages: ['guides/ceo-manager', 'guides/sprints', 'guides/board', 'guides/review'] },
-  { title: 'Working with agents', pages: ['guides/office', 'guides/memory', 'guides/notifications'] },
+  { title: 'Working with agents', pages: ['guides/chat', 'guides/office', 'guides/memory', 'guides/notifications'] },
   { title: 'Agents’ tools', pages: ['guides/tools', 'guides/local-models', 'guides/your-apps'] },
   { title: 'Running it for a team', pages: ['running/hosting', 'running/people', 'running/backups'] },
   { title: 'Security', pages: ['security/overview', 'security/sign-in'] },
@@ -46,12 +46,12 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   'get-started/more-accounts': {
     name: 'Work and personal accounts',
     title: 'Use a work and a personal tool account · Scraptron docs',
-    description: 'Sign a worker in to more Claude Code, Codex or Gemini CLI accounts from the app, a work one and a personal one, and pick per project which one its agents use.',
+    description: 'Sign a worker in to more Claude Code, Codex, Gemini CLI or Antigravity CLI accounts, a work one and a personal one, and pick per project which its agents use.',
   },
   'guides/ceo-manager': {
     name: 'The CEO Manager and plans',
     title: 'The CEO Manager and plans · Scraptron docs',
-    description: 'Tell the CEO Manager a goal and it proposes tasks and who does each. Nothing starts until you approve, and queued tasks start when a machine has room.',
+    description: 'Tell the CEO Manager a goal and it proposes tasks and who does each. By default nothing starts until you approve; queued tasks start when there is room.',
   },
   'guides/sprints': {
     name: 'Stories, sprints and retrospectives',
@@ -67,6 +67,11 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
     name: 'Review and merge',
     title: 'Review and merge agents’ work · Scraptron docs',
     description: 'A finished task waits in Review. Accept it and merge its branch, send it back with what to change, or let a reviewer agent look first. You decide last.',
+  },
+  'guides/chat': {
+    name: 'Chat with agents',
+    title: 'Chat with agents: files, voice, undo · Scraptron docs',
+    description: 'Send files and plans in a chat, talk instead of typing, hear replies read aloud, undo a turn, browse a project’s files, and see how agents ask each other.',
   },
   'guides/office': {
     name: 'The office and Running now',
@@ -86,7 +91,7 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   'guides/tools': {
     name: 'Skills and MCP servers',
     title: 'Skills and MCP servers for agents · Scraptron docs',
-    description: 'Give agents skills and MCP servers once and use them on Claude Code, Codex or Gemini CLI. Start from a library of well-known ones, keys kept encrypted.',
+    description: 'Give agents skills and MCP servers once and use them on Claude Code, Codex, Gemini CLI or Antigravity CLI. Start from a library of well-known ones.',
   },
   'guides/local-models': {
     name: 'Local models',
@@ -101,7 +106,7 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   'running/hosting': {
     name: 'One server, workers anywhere',
     title: 'One server, workers anywhere · Scraptron docs',
-    description: 'Run the Scraptron server in the cloud in hosted mode while each person’s machines connect out over wss://. Terraform on one EC2 instance, or Docker Compose.',
+    description: 'Run the Scraptron server in the cloud in hosted mode while people’s machines connect out over wss://. Terraform on one Lightsail machine, or Docker Compose.',
   },
   'running/people': {
     name: 'People and roles',

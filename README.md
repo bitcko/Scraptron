@@ -4,7 +4,7 @@
 
 Scraptron is open-source, self-hosted software for running AI coding agents (Claude Code, Codex, Gemini CLI, Antigravity CLI and local models) on your own machines, with a CEO Manager that plans the work, a Kanban board and a 3D office.
 
-You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code and Codex sessions, each in its own git worktree.
+You are the CEO: you create projects, group agents into teams, give them tasks, chat with any of them, watch them work in a 3D office, and let an AI project manager plan the work for you to approve. The agents are real Claude Code, Codex, Gemini CLI or Antigravity CLI sessions, each in its own git worktree (or, in a project without git, in its folder).
 
 **Help on every page:** the ? beside each page's title shows what the page is for when you point at it, and opens a short quick guide (the steps for that page and a link to its docs) when you press it.
 
@@ -23,7 +23,7 @@ Everything runs on your machines. A hosted server is supported too: one server, 
 | 5 | Codex agents (`codex app-server`) | **done** |
 | 6 | Many workers (more machines, joined with a token) | **done** |
 | 7 | Users and sharing: project members with roles, workers shared with permissions | **done** |
-| 8 | Hosted server (e.g. one EC2 instance) with workers connecting over `wss://` | **done** |
+| 8 | Hosted server (e.g. one Lightsail instance) with workers connecting over `wss://` | **done** |
 
 How it works now is in [docs/CODEMAP.md](docs/CODEMAP.md), what was built and checked in [HANDOFF.md](HANDOFF.md), and the original design in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -44,7 +44,7 @@ irm https://github.com/bitcko/Scraptron/releases/latest/download/install.ps1 | i
 Then open <http://localhost:4780> and create your account.
 - **What it does:** downloads one `scraptron` file (server, web app and this machine's worker) to `~/.scraptron/bin`, installs Postgres with Homebrew, apt, dnf, apk, pacman or winget when the machine has none, and starts `scraptron serve`.
 - **Its own database:** with no `DATABASE_URL`, `scraptron serve` makes a Postgres database of its own in `~/.scraptron/postgres` (on `127.0.0.1` only, with a password only you can read, agents kept away from it) and starts and stops it with the server. Set `DATABASE_URL` to use another one.
-- **Options:** `SCRAPTRON_NO_START=1` installs only; `SCRAPTRON_VERSION=v1.2.3` picks a release; `SCRAPTRON_DOWNLOAD` points at another place for the files (the repository is private for now, so the release links need it public, or the files hosted elsewhere).
+- **Options:** set them just before `sh` (`… | SCRAPTRON_NO_START=1 sh`; in PowerShell, `$env:SCRAPTRON_NO_START='1'` first): `SCRAPTRON_NO_START=1` installs only; `SCRAPTRON_VERSION=v1.2.3` picks a release; `SCRAPTRON_DOWNLOAD` points at another place for the files (the release links work once a release is published on GitHub).
 - **Making the files:** `make release` builds one file with the web app inside; for a release, build it on each platform, name the files as the installers expect (`scraptron-Darwin-arm64`, `scraptron-Darwin-x86_64`, `scraptron-Linux-x86_64`, `scraptron-Linux-aarch64`, `scraptron-Windows-x86_64.exe`) and attach them with `scripts/install.sh` and `scripts/install.ps1` to a GitHub release (`gh release create v1.2.3 <files>`). Nothing builds them on GitHub: the repository has no workflows. `make one-step-test` checks the whole install in a clean container.
 
 ## Run it from the source
@@ -88,7 +88,7 @@ What changed for people on the way: those you share a worker with have no git th
 
 ## CEO Manager
 
-**What it runs on:** always Claude Code (Scraptron serves its planning tools to Claude Code). The agents it directs can run on Claude Code or Codex.
+**What it runs on:** Claude Code, Codex or Gemini CLI, whichever you pick in its settings (by default the first of these its machine has). The agents it directs can run on any of the four tools.
 
 **Settings** (button on the CEO Manager page): its name, the **Worker** and **Tool** it runs on, its **Model**, and your own instructions, added to its built-in ones in every new chat.
 - **Worker:** *Automatic* (the default) is this Mac, or on a hosted server the least busy of your own workers. Or pick one of your own machines: new manager chats start there when it is online and has the tool, and otherwise where Automatic would start them. Someone else's or a shared machine can't be picked, since the manager acts as you.
@@ -104,18 +104,18 @@ Open **CEO Manager** and tell the AI project manager what you want, e.g. "Start 
 
 **Plain words:** the CEO Manager, the Product Owner and the Scrum Master are told that many people are new to software: they write short, everyday sentences, explain a technical word the first time, and end with the one thing to do next. The task briefs and stories they write for agents stay exact.
 
-- **The manager:** a Claude Code session on this Mac that can use only these Scraptron tools, served by `scraptron mcp`:
+- **The manager:** a session on this Mac, or on another of your own workers, that can use only these Scraptron tools, served by `scraptron mcp`:
   - `get_company`: projects, teams and agents;
   - `propose_plan`;
   - `get_plan`;
   - `get_session`;
   - `get_tasks`: every task of a project (or all), with its status and agent;
-  - `ask_agent`: message an agent (Claude Code or Codex) to follow up, unblock or check status. Name a project, or leave it out for a general question ("are you set up for Flutter?"): it goes to the agent's latest chat. The reply comes back to the manager's chat;
+  - `ask_agent`: message an agent (on any tool) to follow up, unblock or check status. Name a project, or leave it out for a general question ("are you set up for Flutter?"): it goes to the agent's latest chat. The reply comes back to the manager's chat;
   - `create_project`: a project for a folder on your worker (e.g. "make a project for ~/Documents/projects/shop with Sara on it") or a git URL. The repository is checked first; nothing is created if it isn't there. A missing `main` uses the repository's own branch. You get a notification with a link.
 
   - `create_team`, `update_team`: make a team (with agents on it right away) or rename one;
   - `assign_agents`, `unassign_agents`: put agents on a team, a project, or both, or take them off (refused while the agent runs a task on that project);
-  - `update_agent`: change an agent's role, when to use it, person name, tool or model (its running chats go on as they started);
+  - `update_agent`: change an agent's role, when to use it, person name, tool or model (a new model counts from an open chat's next message, a new tool for new chats);
   - `create_agent`, `delete_agent`, `delete_team` (and `create_mcp_server`, below): hire an agent, remove one, delete a team. **These wait for you** under **Waiting for you**, like a plan: **Approve** applies it (after checking again), **Reject** changes nothing, and the manager hears which;
   - `list_workers`: the machines agents run on, online or not;
   - `list_skills`, `create_skill`, `update_skill`, `link_skill`, `unlink_skill`: write skills and give them to agents, teams or projects (or take them back);
@@ -239,7 +239,7 @@ Every machine that runs agents is a **worker**. This Mac's worker starts with `s
      ```
      It downloads `scraptron.exe` into `%USERPROFILE%\.scraptron\bin`, limits that folder to you, writes `worker.env` and a `start-worker.ps1` that starts the worker (again after an update or a crash). Add `$env:SCRAPTRON_SERVICE='1';` to start it at sign-in in the background instead (log: `.scraptron\worker.log`); `$env:SCRAPTRON_NO_START='1';` installs only. Install Claude Code with its own installer (`irm https://claude.ai/install.ps1 | iex`): npm's `claude.cmd` can't take an agent's instructions on Windows. A Windows PC can also run the Linux worker inside WSL.
    - The server hands out a build for the other machine's system and CPU. This Mac's own build is always there; `make worker-binaries` adds Intel Macs, Linux (x86_64 and ARM, static, built in Docker) and Windows (x86_64, needs `brew install mingw-w64` and `rustup target add x86_64-pc-windows-gnu`) into `dist/workers/`. The dialog lists the builds the server has and warns when the chosen system has none.
-3. The other machine needs Claude Code and/or Codex and git, signed in there. What's missing is listed three ways, each with the install command for that machine's system:
+3. The other machine needs git and at least one of Claude Code, Codex, Gemini CLI or Antigravity CLI, signed in there. What's missing is listed three ways, each with the install command for that machine's system:
    - the install line prints it (`missing codex: install with  npm install -g @openai/codex`);
    - when the worker connects, its owner (the admins, for this Mac's own worker) gets a notification such as "Linux box is missing Claude Code and Codex", linking to Workers;
    - the worker's card shows a **To install** box with a copyable command per tool (Claude Code's own installer, `npm install -g @openai/codex`, and git through `xcode-select`, `apt` or `winget`). Only the owner sees it.
@@ -247,7 +247,7 @@ Every machine that runs agents is a **worker**. This Mac's worker starts with `s
    The worker looks again every minute, so a tool installed afterwards shows up (and can be used) without a restart. A tool that goes missing later is told again; the same list on every reconnect isn't.
 
 **Which worker runs a session:**
-- It must be online and have the agent's tool (Claude Code or Codex).
+- It must be online and have the agent's tool.
 - It must have room: fewer running sessions than its **sessions at once**.
 - Among those, the project's **preferred worker** (Projects → Edit) comes first, then this Mac, then the least busy.
 - The CEO Manager runs on this Mac, or on the worker picked in its settings when that one is online and has the tool. The Product Owner and the Scrum Master prefer the project's preferred worker (one of your own).
@@ -293,7 +293,7 @@ A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to kee
 
   Managers change roles or remove people; members can leave.
 - **Workers → Share:** let someone run agents on your machine, with limits:
-  - which tools they may use (Claude Code, Codex);
+  - which tools they may use (Claude Code, Codex, Gemini CLI, Antigravity CLI; the last two only when you tick them);
   - the most an agent may do there (the stricter of the agent's mode and this wins);
   - which projects;
   - how many of their sessions may run at once.
@@ -314,7 +314,7 @@ A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to kee
 
 ## Hosting it (one server, workers anywhere)
 
-Run the server in the cloud and let every worker connect out to it over `wss://`, like Hive. The step-by-step guide for one EC2 instance (Docker: Postgres, `scraptron`, Caddy with automatic HTTPS) is [docs/HOSTING.md](docs/HOSTING.md).
+Run the server in the cloud and let every worker connect out to it over `wss://`, like Hive. The step-by-step guide for one server (Docker: Postgres, `scraptron`, Caddy with automatic HTTPS) is [docs/HOSTING.md](docs/HOSTING.md).
 To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md) creates a Lightsail `micro_3_0` (about $7 a month with its static IP and disk) with only 80 and 443 open, Session Manager access and daily snapshots; it joins Session Manager as a hybrid node, so it stores no AWS key, and `scripts/deploy.sh app` builds the image on your machine and starts it there.
 - **Hosted mode** (`SCRAPTRON_PUBLIC_URL`):
   - no local worker;
@@ -335,8 +335,8 @@ To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md
 - **Forgot password:** "Forgot your password?" on the sign-in page. A hosted server with email on (Amazon SES, `SCRAPTRON_MAIL_FROM`) mails a one-hour reset link, and invites go by email too. Without email, the request waits on the People page, where admins make the link to send yourself. Using the link signs that person out everywhere.
 - **Contact form:** a hosted server with email on and `SCRAPTRON_CONTACT_TO` (e.g. info@example.com) mails the website's contact form there, with the visitor as Reply-To (`POST /api/contact`). Terraform's `mail_inbox` and `mail_forward_to` receive that address through SES and forward it to your own inbox. Optional reCAPTCHA v3 keeps bots out (`SCRAPTRON_RECAPTCHA_SECRET` on the server, `SCRAPTRON_RECAPTCHA_SITE_KEY` on the landing page). The landing page is static, so the visitor's browser posts the form; the server accepts that only from its website (`SCRAPTRON_SITE_URL` and its `www.`). See [docs/HOSTING.md](docs/HOSTING.md).
 - **Demo accounts:** with `SCRAPTRON_DEMO_DAYS` (hosted, with email and the contact form on), every contact form message is kept on the server (90 days), and admins open **Demo requests** to make a demo account from a request with one click, or decline it. The account lives on the same server as everyone else's and lasts that many days (3 on app.scraptron.com); a day before the end it gets a reminder, then it closes and is deleted with everything it made. Only demo accounts close: invited people's never do. A demo account can't invite anyone or share a machine. There is no public sign-up. The visitor gets an email with a link to choose their password and sign in; it works once, as long as the account is open. The admin sees whether that email went out, and the account's first random password once, with a ready message to copy in case it doesn't arrive; no password is emailed, and only its hash is kept. See [docs/HOSTING.md](docs/HOSTING.md).
-  - A locked-out owner can run `scraptron reset-link you@example.com`, which needs the database.
-  - Admins can also turn off someone's two-factor sign-in when they lost both phone and codes.
+- **Locked out:** the owner can run `scraptron reset-link you@example.com`, which needs the database.
+- Admins can also turn off someone's two-factor sign-in when they lost both phone and codes.
 - **Teams and roles:** Teams → People and roles.
   - People in a team get their team role (viewer, editor, manager) on every project the team works on, or their own role there if it is higher.
   - Agents can have a role in a team (e.g. "Lead"); it shows on the team card.
@@ -379,7 +379,7 @@ If the repository isn't found, Scraptron warns you before saving. The project pa
 - Workspaces made before this change are renamed in place (`origin` → `folder`, `upstream` → `origin`) the next time any chat of the project starts its agent or opens a pull request; their worktrees and branches stay as they are.
 - Every chat of a project shares one repository, and git won't check out one branch in two worktrees. Agents are told to stay on their own `scraptron/<agent>/<n>` branch (Merge and Pull request use it) and to name any other branch after it (`scraptron/<agent>/<n>-<what>`).
 - Agents with **Git and GitHub** turned on (Agents → Edit) may run `git` and `gh` without asking: pull, merge, push their branch, and `gh pr create`. They never force-push or push to the base branch.
-- Codex agents can commit, but their sandbox blocks the network, so they can't push.
+- Codex agents can read the history but can't commit, pull or push: their sandbox keeps git's data read-only and has no network. Their changes wait in the chat for **Commit changes** (or a merge, which commits them first).
 - **For now projects use the local folder**, and agents with git access use `git` and `gh` themselves (push their branch, `gh pr create`). The **Link to GitHub** flow below is built but hidden in the app until you want it.
 - **Link a local-only folder to GitHub (hidden for now):** on the project page, "Local only" would have a **Link to GitHub** button. You choose:
   - the owner (your GitHub account or one of its organizations, as `gh` on that worker sees them);
@@ -453,9 +453,9 @@ Replies render like Claude's and Codex's own apps:
 - **To-do list:** the agent's plan with progress (done, in progress, pending). It comes from Scraptron's `update_plan` tool for Claude Code agents (or `TodoWrite` where available) and from Codex's plan updates.
 - **Questions:** when an agent, the CEO Manager, the Product Owner or the Scrum Master calls `ask_user`, you get a card: pick one option (radio buttons), several (checkboxes), or write your own answer (for a one-choice question it replaces the option you picked). **Send answers** sends them as your next message; a card you already answered shows as sent, also after a reload.
 - **Copy:** every reply has a copy button under it that copies the reply as written (Markdown).
-- **Tools behind it:** every Claude Code agent gets these two Scraptron tools (`scraptron mcp` in agent mode; they show in the chat and send nothing anywhere). An agent in "Plan only" mode can't call them, so it answers in text.
+- **Tools behind it:** every agent, whatever it runs on, gets these two Scraptron tools (`scraptron mcp` in agent mode; they show in the chat and send nothing anywhere). A Claude Code agent in "Plan only" mode can't call them, so it answers in text.
 
-**Agents talk to each other**, whatever tool they run on (Claude Code or Codex):
+**Agents talk to each other**, whatever tool they run on:
 - Every agent gets `list_teammates` (the other agents on its project, their roles and tools) and `ask_agent`.
 - A message goes into the teammate's chat for that project: their latest one, or a new one titled "From Sara: …". If they're busy, it waits until they finish their turn.
 - When the teammate finishes, their answer goes back to the sender as a message. Both chats show the exchange as teal cards ("To Kai", "From Sara", "Reply from Kai"), and the activity log records it.
@@ -497,9 +497,9 @@ The home page also has a **Your tools** chapter (pick an app to see what `scrapt
 - **Enterprise** (`/enterprise`): for organizations: what exists today (self-hosted server and workers, roles, review before merge, local models, security, backups), the services (private and air-gapped installs, support, custom adapters, training), what is on the roadmap (SSO, audit export, worker-enforced policies, an air-gapped bundle, LTS releases) and the licences. It ends with **Plan a private install**.
 - **Self-hosted** (`/self-hosted`): the direction in [docs/APPROACH.md](docs/APPROACH.md): why run it inside your own network, the plan (an open core, marked as not a promise yet), and what organizations can ask for (private install, support, custom work, a commercial licence).
 - The status page was taken down (old `/status` links go to the home page).
-- **GitHub in the header** on every page: a link to the repository with its contributor count, read from GitHub's API on the server and kept an hour (the plain link when GitHub can't be reached). On phones it shows the mark and the count beside Menu.
+- **GitHub in the header** on every page: a link to the repository with its contributor count, read from GitHub's API when the site is built (the plain link when GitHub can't be reached then). On phones it shows the mark and the count beside Menu.
 - **Docs** (`/docs`): the manual, with a sidebar by section, a search box, an index of each page's sections and previous/next links. Pages are Markdown files in `landing/content/docs/` (listed in `landing/lib/docs/pages.ts`), shown by the site's own renderer as React nodes, never HTML. The pages' screenshots come from real runs with real agents on a throwaway server and are made again with `make docs-shots` and `make docs-flows` ([scripts/docs-media/README.md](scripts/docs-media/README.md)); a missing file shows a labelled placeholder, and a test fails until every file a page names exists. Get started (what it is, install, first project, a second machine, more accounts), planning and review (CEO Manager, sprints, board, review), working with agents (the office and Running now with importing agents, agent notes, notifications), agents' tools (skills and MCP servers, local models, using Scraptron from your own apps), running it for a team (hosting, people and roles, backups) and security (what runs where, signing in safely) so far; [docs/DOCS-SITE-PLAN.md](docs/DOCS-SITE-PLAN.md) has the rest.
-- **Contact** (`/contact`, `?reason=install`, `demo` or `other` picks the reason; a demo when there is none, and older `support`, `licence` and `collaborate` links land on the nearest one): name, email, organization (optional), one of three reasons (private install or support, a demo, something else) and a message. Nothing is sent from the site: the form opens the visitor's own email app with the message filled in, to `SCRAPTRON_CONTACT_EMAIL`. Without that address the form still checks the message and shows it ready to copy.
+- **Contact** (`/contact`, `?reason=install`, `demo` or `other` picks the reason; a demo when there is none, and older `support`, `licence` and `collaborate` links land on the nearest one): name, email, organization (optional), one of three reasons (private install or support, a demo, something else) and a message. The visitor's browser sends the form to the Scraptron server in `SCRAPTRON_CONTACT_API`, which emails it. Without that address, or when sending fails, the form opens the visitor's own email app with the message filled in, to `SCRAPTRON_CONTACT_EMAIL`. Without either, it still checks the message and shows it ready to copy.
 
 ## Finding things, long lists and who is working
 
@@ -525,7 +525,7 @@ The home page also has a **Your tools** chapter (pick an app to see what `scrapt
 **Assign work** (office tool rail, or a project page) goes step by step:
 1. **Project.**
 2. **Worker:** a machine you may use, or "let Scraptron pick".
-3. **Tool:** Claude Code or Codex; only those that worker has (and its share allows).
+3. **Tool:** Claude Code, Codex, Gemini CLI or Antigravity CLI; only those that worker has (and its share allows).
 4. **Agent:** only agents on that tool; this project's first.
 5. **Task:** a new one or an open one (the backlog too, for the project's managers; a story with subtasks isn't offered, start its subtasks). Then assign, or assign and start now. Starting a backlog task takes the manager role, as moving it out of the backlog on the board does.
 
@@ -546,7 +546,7 @@ The task remembers its worker. Starting it there fails with a clear reason (offl
 
 Sessions run with the agent's permission mode. The default is **Accept edits**: chats run headless, so nobody can answer a permission prompt, and in **Ask** anything that would ask is refused (Claude Code can't write a file, Codex is read-only, Gemini CLI stalls, Antigravity CLI is refused what would ask). Agents made before this that were still on Ask moved to Accept edits, except the template's code reviewer, which asks on purpose. Clones and worktrees live in `~/.scraptron/workspaces/` (with **Worktrees in the project folder**, in the project's own `.claude/worktrees/`).
 
-First steps in the app: a new account's **Dashboard** shows a **First steps** checklist that ticks itself: connect a machine, install Claude Code or Codex there, create or import agents, create a project (a git repository, a folder, or no files), start your first chat. It goes away once all five are done.
+First steps in the app: a new account's **Dashboard** shows a **First steps** checklist that ticks itself: connect a machine, install Claude Code, Codex, Gemini CLI or Antigravity CLI there, create or import agents, create a project (a git repository, a folder, or no files), start your first chat. It goes away once all five are done.
 
 The **Dashboard** also shows, for the projects you can see: cards for your projects (and how many are active), teams, agents and the agents working now, each opening its page; a bar of tasks by status (waiting, running, in review, done); and two charts of the last 14 days, agents' turns and tasks finished per day (hover a bar for its day, or read the table a screen reader gets).
 1. **Dashboard → Import**, or **Agents → Import agents**: pick one of your own machines (a connected worker) and Claude Code or Codex. Scraptron reads that machine's `~/.claude/agents/*.md`, or Codex's custom agents (`~/.codex/agents/*.toml`, or `$CODEX_HOME/agents`) as agents that run on Codex (`description` becomes the role and "when to use", `developer_instructions` the instructions, `model` the model). They become your agents. Your own agent of the same name made in the app or imported from the other tool is left alone. Names are unique per person: friends may each have a `backend-dev`. When an agent or the manager names one that several share, the person's own wins; otherwise they're told the ids and ask again by id. Only your own machines are offered: a machine shared with you, or someone else's that you manage as an admin, isn't read. Without a machine of your own, the dialog says to connect a worker first.
@@ -578,7 +578,7 @@ For a full pass by hand through every action in the app, in a real browser with 
 
 ## How it is built
 
-**Server**: Rust, Axum and sqlx, in one binary `scraptron`: `scraptron serve` (API, UI and this Mac's worker), `scraptron worker` (runs agents on a machine), `scraptron mcp` (Scraptron's tools for Claude Code and Codex), `scraptron reset-link`.
+**Server**: Rust, Axum and sqlx, in one binary `scraptron`: `scraptron serve` (API, UI and this Mac's worker), `scraptron worker` (runs agents on a machine), `scraptron mcp` (Scraptron's tools, for the agents and for your own apps), `scraptron connect` (puts them into your own apps), `scraptron backup` / `scraptron restore`, `scraptron reset-link`.
 
 For coding agents working on Scraptron itself: start with [AGENTS.md](AGENTS.md) (Claude Code reads it through [CLAUDE.md](CLAUDE.md)), then [docs/CODEMAP.md](docs/CODEMAP.md). Step-by-step recipes are project skills in [.claude/skills/](.claude/skills/).
 - `src/routes/`: the API, one file per resource.
@@ -598,8 +598,8 @@ For coding agents working on Scraptron itself: start with [AGENTS.md](AGENTS.md)
 src/app/            routes: thin pages that render one feature screen
 src/features/       one view-model hook per feature (use-*-view-model.ts) + presentational components
   shared/           useCommand (idle/running/success/error), useAction (toast + refresh), status badges, QueryState
-  shell/            app shell (sidebar, theme), coming-soon screens
-src/composition/    container.ts (wires data → domain interfaces), providers.tsx (DI, TanStack Query, i18n, toasts, confirm)
+  shell/            app shell (sidebar, theme, Running now)
+src/composition/    container.remote.ts (the server's repositories), container.ts (in-memory ones, for tests and the demo), providers.tsx (DI, TanStack Query, i18n, toasts, confirm)
 src/domain/         plain TypeScript: zod models, Result, AppError, repository interfaces, pure services (+ tests)
 src/data/           http client, remote services (raw JSON), repositories (*.impl.ts remote, *.local.ts in-memory)
 src/ui/             design system: atoms, molecules, organisms, theme, formatters, error-message bridge
@@ -642,7 +642,7 @@ Nothing lives in a cloud, so keep your own copies:
 
 | Variable | Default |
 | --- | --- |
-| `DATABASE_URL` | `postgres://scraptron:scraptron@127.0.0.1:5445/scraptron` (in `.env`) |
+| `DATABASE_URL` | unset: Scraptron's own Postgres in `~/.scraptron/postgres` (`.env.example` sets `postgres://scraptron:scraptron@127.0.0.1:5445/scraptron` for running from source) |
 | `SCRAPTRON_PORT` | `4780` |
 | `SCRAPTRON_HOME` | `~/.scraptron`, or an existing `~/.hq` (token, key, MCP configs) |
 | `SCRAPTRON_WORKSPACES` | `~/.scraptron/workspaces`, or in an existing `~/.hq` (clones and worktrees of this machine's worker) |
@@ -671,11 +671,11 @@ Nothing lives in a cloud, so keep your own copies:
 - An agent's child that puts itself into a session of its own can outlive it.
 - Worktrees of squash-merged branches count as unmerged, so they stay.
 
-Not tried yet: a hosted server, a real Windows PC, a Linux machine outside Docker, and a second physical machine since the latest changes.
+Not tried yet: a real Windows PC, a Linux machine outside Docker, and a second physical machine since the latest changes.
 
 ## Contributing
 
-Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how a change gets in (fork, pull request, a one-time [CLA](CLA.md), CI, review by a maintainer), [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and [AGENTS.md](AGENTS.md) the project's rules, for people and coding agents alike.
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how a change gets in (fork, pull request, a one-time [CLA](CLA.md), the checks run on your machine, review by a maintainer), [SECURITY.md](SECURITY.md) how to report a vulnerability privately, and [AGENTS.md](AGENTS.md) the project's rules, for people and coding agents alike.
 
 ## Licence
 

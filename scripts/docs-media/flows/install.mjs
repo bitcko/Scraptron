@@ -86,6 +86,8 @@ export default async ({ tab, rec, api, until, shot, log, sleep, base, dir, here,
   await tab.type(repo, { perKey: 8 })
   await tab.click('Check')
   await sleep(2500)
+  // Its answer comes under the field, below the dialog's fold.
+  await tab.scrollTo('Found on', 'center')
   await shot('new-project')
   await tab.click('Create')
   await sleep(3000)

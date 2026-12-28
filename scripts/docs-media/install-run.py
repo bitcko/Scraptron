@@ -2,8 +2,8 @@
 
     python3 -I scripts/docs-media/install-run.py <port>
 
-Needs the binary in /tmp/scraptron-test/rel (README step 1) and an empty `scraptron_install` database on the
-dev Postgres (its address comes from .env, so the password never goes on a command line). The server keeps
+Needs the binary in /tmp/scraptron-test/rel (README step 1) and an empty `scraptron_install` database (or the one
+named in SCRAPTRON_INSTALL_DB) on the dev Postgres (its address comes from .env, so the password never goes on a command line). The server keeps
 running in the background; its pid is in /tmp/scraptron-test/install/pid and its log in server.log. Each line
 of the first 8 seconds goes to out.jsonl as {"t": seconds, "line": …}, which `flows.mjs … install` replays.
 """
@@ -26,7 +26,7 @@ def main():
     env = dict(os.environ,
                SCRAPTRON_HOME=str(OUT / "home" / ".scraptron"),
                SCRAPTRON_DOWNLOAD="file:///tmp/scraptron-test/rel",
-               DATABASE_URL=dev.rsplit("/", 1)[0] + "/scraptron_install",
+               DATABASE_URL=dev.rsplit("/", 1)[0] + "/" + os.environ.get("SCRAPTRON_INSTALL_DB", "scraptron_install"),
                SCRAPTRON_PORT=port)
     if os.fork():
         return  # the child keeps the server and its output

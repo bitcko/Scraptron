@@ -23,7 +23,7 @@ Especially:
 - tokens or passwords ending up on a command line, in a URL or in a log;
 - getting around sign-in, 2FA, invites, or hosted mode's rules.
 
-Out of scope: what an agent does inside its own worktree with the permissions its person gave it, problems in Claude Code, Codex or Gemini CLI themselves, and denial of service by someone who already has an account.
+Out of scope: what an agent does inside its own worktree with the permissions its person gave it, problems in Claude Code, Codex, Gemini CLI or Antigravity CLI themselves, and denial of service by someone who already has an account.
 
 ## Supported versions
 

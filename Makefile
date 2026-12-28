@@ -37,7 +37,7 @@ check:         ## clippy (no warnings), web typecheck and lint (no warnings)
 	cargo clippy --all-targets -- -D warnings
 	cd web && npm run typecheck && npm run lint
 
-landing:       ## the landing page (Next.js, rendered on the server) on http://localhost:3000
+landing:       ## the landing page (Next.js, a static site) on http://localhost:3000
 	cd landing && npm run dev
 
 worker-binaries: ## scraptron for workers into dist/workers/: Macs, Linux (needs Docker), Windows (needs mingw-w64)

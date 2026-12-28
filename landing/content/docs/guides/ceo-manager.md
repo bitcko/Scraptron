@@ -14,6 +14,8 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 - ask an agent on a project how its work is going;
 - send finished work back to its agent with what to fix, or add a follow-up task to the same plan;
 - create a project from a folder or a git URL;
+- set up your company: teams, agents, skills and MCP servers. Hiring or removing an agent, deleting a team, adding an MCP server, changing a project's repository and archiving a project wait for your approval;
+- give a task to another agent, cancel it or start it again;
 - write a GitHub issue on a project's repository (it waits for your approval);
 - remember what you tell it about how you like to work;
 - ask you questions as a card when it needs a decision.
@@ -90,4 +92,4 @@ You can ask for any of these in the chat too: "send the login back, the error sh
 
 **Settings** on the CEO Manager page: its name, its **Plan approval** (above), the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
 
-**Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would (your least busy machine), so the manager is never stuck. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.
+**Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would: the server's own machine, or on a hosted server your least busy one. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.

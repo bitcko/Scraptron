@@ -48,7 +48,7 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 | **Agent** | An AI helper with a name, a role ("Backend developer") and a tool (Claude Code, Codex…). |
 | **Team** | A group of agents. In the office, each team has its own rug. |
 | **Worker** | A computer that runs agents. |
-| **Chat (session)** | One conversation with an agent. Behind it is a real Claude Code or Codex process. |
+| **Chat (session)** | One conversation with an agent. Behind it is a real process of the agent's tool. |
 | **Turn** | One round: you send a message, the agent works and answers. |
 | **Worktree / branch** | A private copy of the code for one chat, so agents don't step on each other. Branch name: `scraptron/<agent>/<number>`. |
 | **Task** | A piece of work on the board, given to one agent. |
@@ -68,8 +68,8 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 
 **A1. Installing**
 1. You run one install command (`scripts/install.sh` on Mac/Linux, `install.ps1` on Windows).
-2. It downloads `scraptron`, which comes with its own database, so you don't need to set one up.
-3. You run `scraptron serve`. The app opens at `http://localhost:4780`.
+2. It downloads `scraptron`, and installs Postgres when the machine has none. Scraptron keeps its own database, so you don't need to set one up.
+3. It starts Scraptron at `http://localhost:4780`. Later you start it with `scraptron serve`.
 
 **A2. The first account (owner)**
 1. The first time you open the app, it asks you to create the **owner account** (email, name, password of 10+ characters).
@@ -93,7 +93,7 @@ All four parts are one program called `scraptron`. It has different modes (`serv
    - **viewer:** can look;
    - **editor:** can also chat with agents and add tasks;
    - **manager:** can also approve plans and change the project.
-3. You can invite someone to **one project**, to **a team**, or to **your whole workspace** (all your projects).
+3. You can invite someone to **one project**, to **a machine**, or to **your whole workspace** (all your projects). People who have an account can be added to a team.
 
 **A6. Demo accounts (cloud server only)**
 1. A visitor fills the contact form on the website.
@@ -116,12 +116,12 @@ All four parts are one program called `scraptron`. It has different modes (`serv
 4. The template suggests agents (for example "developer" and "code reviewer"). Keep the ones you want.
 
 **B2. Making agents**
-1. Go to **Agents → New**. Give it a name, a role, a tool (Claude Code, Codex, Gemini CLI…) and a model.
+1. Go to **Agents → New agent**. Give it a name, a role, a tool (Claude Code, Codex, Gemini CLI…) and a model.
 2. Or **import** agents you already have in `~/.claude/agents` or `~/.codex/agents`.
 3. Give it a person name and an avatar if you like ("Sara").
 
 **B3. Making teams**
-1. Go to **Teams → New**, name it, add agents.
+1. Go to **Teams → New team**, name it, add agents.
 2. Put the team on a project. Now all its agents can work there.
 
 **B4. Tools for agents (MCP servers and skills)**
@@ -378,8 +378,8 @@ You type ──▶ Server saves it ──▶ picks a worker ──▶ Worker sta
 
 ### Group L: Using Scraptron from other apps
 
-1. Run `scraptron connect <app>` (Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code).
-2. It makes a **personal access token** and adds Scraptron's tools to that app.
+1. In **Security → Access tokens**, press **Make token** and copy it. Then run `scraptron connect <app>` on the machine with the app (Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code).
+2. It asks for the token once, shows what it will change, and adds Scraptron's tools to that app.
 3. Now, from that app, you can list tasks, add tasks, read chats, message agents, ask the manager and approve plans.
 4. The token is kept in a file only you can read. It never goes inside the app's settings.
 
@@ -509,17 +509,14 @@ The hosted version (see [HOSTING.md](HOSTING.md) and `deploy/terraform/`) uses:
 
 | AWS service | What for |
 | --- | --- |
-| **EC2** (one small `t4g.small` server) | Runs Postgres, `scraptron` and Caddy in Docker |
-| **Elastic IP** | A fixed internet address for the server |
-| **Security group** | Firewall: only ports 80 and 443 open |
+| **Lightsail** (one small `micro_3_0` server) | Runs Postgres, `scraptron` and Caddy in Docker, with a fixed address, a firewall (only ports 80 and 443 open) and daily snapshots |
 | **Systems Manager (Session Manager)** | Logging in to the server without SSH keys |
-| **EBS snapshots (DLM)** | Daily disk backups |
 | **ECR** | Stores the server's Docker image |
 | **Amazon SES** | Sends emails (invites, password resets, demo accounts) and receives the contact inbox |
 | **Lambda** | Forwards emails that arrive at the contact address to your own inbox |
 | **S3** | Stores the static landing website (and incoming mail) |
 | **CloudFront + ACM** | Serves the landing website fast, over HTTPS |
-| **CloudWatch Logs** | Logs |
+| **CloudWatch Logs** | The email Lambda's logs |
 | **IAM** | Permissions for the server and the Lambda |
 
 Other web services on the hosted website:

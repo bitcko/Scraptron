@@ -21,7 +21,7 @@ export type Thing = z.infer<typeof ThingSchema>
 3. **Remote** (`data/services/remote/*-remote-service.ts`): `things = () => this.http.request('GET', '/things')`. Encode query values (`encodeURIComponent` or `URLSearchParams`).
 4. **Impl** (`data/repositories/*.impl.ts`): `things = async () => parseWith(await this.s.things(), z.array(ThingSchema))`, or `toVoid(...)` for no body.
 5. **Local** (`data/repositories/*.local.ts`): the same behaviour in memory, including the server's main refusals (`invalid(...)`, `notFound(...)`). Tests and `VITE_DATA_MODE=local` run on it.
-6. **Container** (`composition/container.ts`): wire a new repository in both `local` and `remote`, and add it to the `Container` type.
+6. **Container** : wire the in-memory repository in `composition/container.ts`, and the server's one and the `Container` type in `composition/container.remote.ts`.
 
 ## 2. View model and components
 

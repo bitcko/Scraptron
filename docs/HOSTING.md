@@ -1,11 +1,11 @@
-# Hosting Scraptron on one server (EC2), with workers anywhere
+# Hosting Scraptron on one server, with workers anywhere
 
-Like Hive: the server runs in the cloud and every worker **dials out** to it over a secure WebSocket (`wss://`). Offices and laptops need no open ports and no VPN. Agents still run on people's own machines, with their own Claude Code, Codex and git logins. The server never runs an agent.
+Like Hive: the server runs in the cloud and every worker **dials out** to it over a secure WebSocket (`wss://`). Offices and laptops need no open ports and no VPN. Agents still run on people's own machines, with their own tool and git logins. The server never runs an agent.
 
 ```
  people's browsers ──https──┐
                             ▼
- ┌──────────── EC2 (one instance) ─────────────┐
+ ┌──────────── one server ──────────────────────┐
  │ Caddy :443 (Let's Encrypt)  →  scraptron serve      │
  │                               (hosted mode)  │
  │                               Postgres       │
@@ -38,37 +38,23 @@ Workers in both modes:
 ## Before you start
 
 - **Region:** create everything in your project's selected Region (AWS Settings → View all projects → Overview → Additional info → Region, or `region` in `~/.aws/config`). Other Regions are not available in this kind of account.
-- **Spend:** one `t4g.small` (2 vCPU arm64, 2 GiB), a 20 GiB gp3 disk and a public IPv4 address cost roughly $15–20 a month on demand. Check the AWS Pricing Calculator for your Region. If your project has a spend limit, it counts against it, and hitting the limit pauses the project.
+- **Spend:** a Lightsail `micro_3_0` (1 GiB) with its static IP, disk and traffic costs about $7 a month, about $8 with daily snapshots. If your project has a spend limit, it counts against it, and hitting the limit pauses the project.
 - **A DNS name** you control, e.g. `scraptron.example.com`.
 
-## 1. The instance
+## 1. The machine
 
-1. **EC2 → Launch instance:**
-   - Amazon Linux 2023, arm64, `t4g.small`;
-   - 20 GiB gp3;
-   - an IAM instance profile with `AmazonSSMManagedInstanceCore`, so you can use Session Manager instead of SSH.
-2. **Security group:** inbound 443 and 80 from anywhere (80 is only for the certificate check and the redirect to HTTPS). Add 22 from your own IP only if you use SSH.
-3. **Elastic IP:** allocate one and associate it with the instance.
-4. **DNS:** an `A` record for `scraptron.example.com` pointing at the Elastic IP.
+**With Terraform:** `deploy/terraform` makes it in one `apply`: a Lightsail `micro_3_0` (1 GiB) with a static IP, only 80 and 443 open, daily snapshots, and Session Manager for deploys and shells (no SSH). Follow [deploy/terraform/README.md](../deploy/terraform/README.md), then go on at step 4.
+
+**By hand:** any Linux server with Docker, ports 80 and 443 open (80 is only for the certificate check and the redirect to HTTPS). Building the image on it needs more than 1 GiB of memory; 2 GiB or more is safe.
+
+Either way, add an `A` record for `scraptron.example.com` pointing at the machine's fixed address.
 
 ## 2. Docker and the code
 
-On the instance (Session Manager or SSH):
+By hand only (Terraform's machine sets itself up). Install git and [Docker with the Compose plugin](https://docs.docker.com/engine/install/) on the server, then:
 
 ```bash
-sudo dnf install -y docker git
-```
-
-```bash
-sudo systemctl enable --now docker
-```
-
-```bash
-sudo mkdir -p /usr/local/lib/docker/cli-plugins && sudo curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" -o /usr/local/lib/docker/cli-plugins/docker-compose && sudo chmod +x /usr/local/lib/docker/cli-plugins/docker-compose
-```
-
-```bash
-git clone <your scraptron repository> ~/scraptron && cd ~/scraptron
+git clone https://github.com/bitcko/Scraptron.git ~/scraptron && cd ~/scraptron
 ```
 
 ## 3. Settings and start
@@ -101,14 +87,20 @@ Open `https://scraptron.example.com`, enter that code, your email, name and pass
 
 ## 5. Worker binaries (Macs, Linux, Windows)
 
-The server image is Linux, but its own binary needs a database, so workers get theirs from the binaries folder. Build them on a Mac (Linux builds need Docker; Windows needs `brew install mingw-w64` and `rustup target add x86_64-pc-windows-gnu`) and copy them up:
+The server image is Linux, but its own binary needs a database, so workers get theirs from the binaries folder. Build them on a Mac (Linux builds need Docker; Windows needs `brew install mingw-w64` and `rustup target add x86_64-pc-windows-gnu`) and copy them up. With Terraform, one command does both:
+
+```bash
+AWS_PROFILE=<your profile> scripts/deploy.sh workers-all
+```
+
+By hand:
 
 ```bash
 make worker-binaries
 ```
 
 ```bash
-scp dist/workers/scraptron-* ec2-user@scraptron.example.com:/tmp/ && ssh ec2-user@scraptron.example.com 'sudo mv /tmp/scraptron-* /srv/scraptron/scraptron/worker-binaries/ && sudo chown 10001 /srv/scraptron/scraptron/worker-binaries/*'
+scp dist/workers/scraptron-* <user>@scraptron.example.com:/tmp/ && ssh <user>@scraptron.example.com 'sudo mv /tmp/scraptron-* /srv/scraptron/scraptron/worker-binaries/ && sudo chown 10001 /srv/scraptron/scraptron/worker-binaries/*'
 ```
 
 Do the same after each update. Connected workers hear of the new files within 30 seconds and install them between turns; nothing needs a restart. Copy each file in whole (to a temporary name, then `mv`): the server ignores a file changed in the last two seconds, but a copy that takes longer could be offered half written.
@@ -116,7 +108,7 @@ Do the same after each update. Connected workers hear of the new files within 30
 ## 6. Workers
 
 Each person, on their own Mac, Linux machine or Windows PC:
-1. Install Claude Code and/or Codex and git, and sign in to them. Make sure `git clone` works for your repositories (SSH key or credential helper).
+1. Install git and Claude Code, Codex, Gemini CLI or Antigravity CLI, and sign in to them. Make sure `git clone` works for your repositories (SSH key or credential helper).
 2. **Workers → Add a machine** in Scraptron, pick the system, then paste the line it shows into Terminal (macOS, Linux) or PowerShell (Windows). Put `SCRAPTRON_SERVICE=1` before `bash` (or `$env:SCRAPTRON_SERVICE='1';` first on Windows) to start it at login.
 
 The machine shows **Online** in a few seconds. Share it with others from **Workers → Share**.
@@ -125,11 +117,11 @@ The machine shows **Online** in a few seconds. Share it with others from **Worke
 
 Use a git URL (`git@github.com:you/app.git` or `https://…`) for a project any of your workers can run. A folder path works too, for its owner only: pick the machine it is on under Runs on. That machine's worker clones the folder; agents push their branches and open pull requests on the folder's own remote (`origin`), and **Merge** merges into the folder (`folder`). Its agents run only on the owner's machines.
 
-**Bringing your local data:** `pg_dump` the local database (`127.0.0.1:5445`, database `scraptron`) and restore it into the server's Postgres before the first start, then change folder repositories to git URLs. Or start fresh and recreate the projects.
+**Bringing your local data:** `pg_dump` the local database (`127.0.0.1:5445`, database `scraptron`) and restore it into the server's Postgres before the first start (or `scraptron backup` there and `scraptron restore FILE --replace` on the server), then change folder repositories to git URLs. Or start fresh and recreate the projects.
 
 ## Email and demo accounts (optional)
 
-- **Email (Amazon SES):** set `SCRAPTRON_MAIL_FROM="Scraptron <info@example.com>"` in `deploy/ec2/.env`. The domain must be a verified SES identity in your Region (with DKIM), and the instance role needs `ses:SendEmail` from it; the server reads the role's keys through IMDSv2 (hop limit 2). Reset links and invites then go by email. A new SES account is in the sandbox: it only mails verified addresses, and the role's policy must cover the recipient's identity too (the Terraform policy allows `identity/*` and keeps the sender to the domain), until you ask for production access.
+- **Email (Amazon SES):** set `SCRAPTRON_MAIL_FROM="Scraptron <info@example.com>"` in `deploy/ec2/.env`. The domain must be a verified SES identity in your Region (with DKIM), and the machine's role needs `ses:SendEmail` from it (on Lightsail its short-lived keys are kept fresh in `/srv/scraptron/aws/credentials`). Reset links and invites then go by email. A new SES account is in the sandbox: it only mails verified addresses, and the role's policy must cover the recipient's identity too (the Terraform policy allows `identity/*` and keeps the sender to the domain), until you ask for production access.
 - **Contact form:** `SCRAPTRON_CONTACT_TO=info@example.com` in `.env` turns on `POST /api/contact`: the website's form (landing page, built with `SCRAPTRON_CONTACT_API=https://<your server>/api/contact`) is sent from the visitor's browser and mailed there with the visitor as Reply-To. The landing page is a static site, so the server lets exactly that website's origin post to `/api/contact` (CORS, no cookies): `SCRAPTRON_SITE_URL` and its `www.`, nothing else of the API. Only that address is ever mailed, and it is limited per sender and per caller. With `SCRAPTRON_RECAPTCHA_SECRET` (a reCAPTCHA v3 secret key) a message also needs a token Google passes (score at least `SCRAPTRON_RECAPTCHA_MIN_SCORE`, 0.5); give the landing page the matching site key (`SCRAPTRON_RECAPTCHA_SITE_KEY`) first, or every message is refused.
 - **Receiving mail (Terraform):** `mail_inbox = "info@example.com"` makes SES receive that address (kept 90 days in a private S3 bucket), and `mail_forward_to` forwards it to your own inbox from the inbox's address with the sender as Reply-To. Point the domain's MX at `inbound-smtp.<region>.amazonaws.com` (in `dns_records`): it replaces any other mail host of the domain.
 - **Demo accounts on the same server:** `SCRAPTRON_DEMO_DAYS=3` in `.env` (with email and `SCRAPTRON_CONTACT_TO` on). A visitor asks through the website's contact form; an admin makes the account from the **Demo requests** page (`/demo-requests`), and the visitor gets an email with a one-time link to choose a password (the page also shows the sign-in details once, to send by hand if the email doesn't arrive). The account sits next to everyone else's on the one server, closes after the set days, gets a reminder a day before, and is then deleted with everything it made. Only those accounts close: invited people's never do. A demo account can't invite anyone or share a machine. There is no public sign-up. At most `SCRAPTRON_DEMO_MAX` (200) are open at once.
@@ -152,8 +144,8 @@ AWS_PROFILE=<your profile> scripts/deploy.sh app
 
 ## Updates, backups, logs
 
-- **Update the server:** `git pull`, then rerun the `up -d --build` command. Rebuild and copy the worker binaries (step 5).
-- **Backups:** the data lives in `/srv/scraptron` (Postgres, the setup code, worker binaries, Caddy's certificates). Take a nightly `pg_dump` from the `db` container, or EBS snapshots with Data Lifecycle Manager.
+- **Update the server:** `AWS_PROFILE=<your profile> scripts/deploy.sh app` (by hand: `git pull`, then rerun the `up -d --build` command). Rebuild and copy the worker binaries (step 5).
+- **Backups:** the data lives in `/srv/scraptron` (Postgres, the setup code, worker binaries, Caddy's certificates). Terraform's machine keeps 7 daily snapshots. For one file with everything, run `scraptron backup --out /data/scraptron.backup` in the `scraptron` container (it lands in `/srv/scraptron/scraptron`), or take a nightly `pg_dump` from the `db` container.
 - **Logs:** `sudo docker compose -f deploy/ec2/compose.yml logs -f scraptron`.
 
 ## Security notes

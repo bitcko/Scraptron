@@ -196,7 +196,7 @@ Each step ends with a working app, tests and a commit.
 - Ports: UI/API 4780, worker listener 4781 (off by default), Postgres 5445 (5432–5434 are used by other projects here), so they don't clash with Hive or Agent Office.
 - Agent Office keeps running until Scraptron's office view replaces it.
 
-## Steps 6–8: many workers (done), users and sharing (done), hosted server (done in code)
+## Steps 6–8: many workers (done), users and sharing (done), hosted server (done, running)
 
 Based on Hive (`hive/docs/WORKER_GUIDE.md`, migrations `0020_worker_sharing`, `0021_project_sharing`). Scraptron adds per-share permissions, which Hive does not have (a Hive share covers the whole worker).
 

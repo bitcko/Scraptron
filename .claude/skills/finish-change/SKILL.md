@@ -10,7 +10,7 @@ description: Close out a Scraptron change - full checks (Rust build and tests, w
 ```bash
 cargo build 2>&1 | grep -E "^(warning|error)"     # nothing
 cargo clippy --all-targets -- -D warnings          # no warnings
-cargo test 2>&1 | grep -E "^test result|FAILED|panicked"
+cargo test -- --test-threads=3 2>&1 | grep -E "^test result|FAILED|panicked"
 cd web && npx tsc -b --noEmit && npm run lint && npx vitest run && npx vite build
 cd landing && npm run typecheck && npm test && npm run build   # when landing/ changed (docs pages too)
 ```

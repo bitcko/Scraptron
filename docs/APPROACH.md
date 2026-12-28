@@ -1,10 +1,10 @@
 # Scraptron's approach: open core, private installs for organizations
 
-Status: decided by the owner on 2026-12-06. The licences are in the repository ([LICENSING.md](../LICENSING.md)); the CLA, `CONTRIBUTING.md` and the steps to a public repository are prepared; publishing and the rest of section 5 are not done yet.
+Status: decided by the owner on 2026-12-06. The licences are in the repository ([LICENSING.md](../LICENSING.md)); the CLA, `CONTRIBUTING.md` and the steps to a public repository are in place, and the repository is public since 2026-12-07. The rest of section 5 is not done yet.
 
 ## 1. In one paragraph
 
-Scraptron runs AI coding agents (Claude Code, Codex, Gemini CLI, local models) on machines you own, for a team of people who plan, approve and review the work before it merges. The plan is an **open core** anyone can install and run, and **paid work for organizations**: private installs (on their servers, in their cloud account, on a private network or with no internet), support, custom work and a commercial licence. A public hosted service (SaaS) is **not** the first goal.
+Scraptron runs AI coding agents (Claude Code, Codex, Gemini CLI, Antigravity CLI, local models) on machines you own, for a team of people who plan, approve and review the work before it merges. The plan is an **open core** anyone can install and run, and **paid work for organizations**: private installs (on their servers, in their cloud account, on a private network or with no internet), support, custom work and a commercial licence. A public hosted service (SaaS) is **not** the first goal.
 
 ## 2. Why this direction
 
@@ -15,7 +15,7 @@ A strategy review found:
   - **Self-hosted:** the server, the database and the agents run on your machines, with your logins.
   - **Many machines:** workers dial out to the server over `wss://`; no open ports, no VPN. Macs, Linux and Windows.
   - **Many people:** roles per project or per workspace, sharing a machine within limits (tools, modes, projects, hours).
-  - **A person in the loop:** plans wait for approval, permission modes default to asking, `bypassPermissions` is never offered, and work goes to review before it merges.
+  - **A person in the loop:** plans wait for approval, permission modes default to Accept edits (files in the agent's own worktree), `bypassPermissions` is never offered, and work goes to review before it merges.
 - **Who needs exactly that:** organizations that may not send their code to someone else's agent platform, or that want agents inside their own network: regulated industries, agencies with client code, companies with private git hosts, teams with on-prem GPUs or local models.
 
 ## 3. What is offered
@@ -28,7 +28,7 @@ A strategy review found:
 | **Custom work** | Organizations with special needs | Integrations (git host, SSO, ticket system, model gateway), workflow changes | Time and materials, or fixed price |
 | **Commercial licence** | Organizations that can't accept copyleft | The server and web app under ordinary commercial terms | Yearly fee |
 
-## 4. Licensing plan (not done yet)
+## 4. Licensing plan (licences done, see [LICENSING.md](../LICENSING.md))
 
 | Part | Planned licence | Why |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ A strategy review found:
 
 1. ~~**Licences in the repository**~~ (done 2026-12-06): `LICENSE` (AGPL-3.0-only), `LICENSE-APACHE`, `NOTICE`, [LICENSING.md](../LICENSING.md), SPDX headers on the Apache-2.0 files and `license` fields in `Cargo.toml` and both `package.json`. Still to do: split the worker into its own crate if it should ship apart.
 2. **CLA:** pick one (e.g. a CLA assistant on GitHub), and add `CONTRIBUTING.md`.
-3. **Public repository:** the repository is private today. Before it goes public: secret scan of the whole history, remove internal notes that shouldn't be public, check the README and docs.
+3. **Public repository:** done on 2026-12-07. Before it went public: secret scan of the whole history, remove internal notes that shouldn't be public, check the README and docs.
 4. **Public downloads:** release binaries hosted (GitHub Releases), so the one-line install works for strangers.
 5. **A hosted demo:** one small server (see `deploy/terraform/`) to show it running; not a product.
 6. **A way to be contacted:** `SCRAPTRON_CONTACT_EMAIL` set on the landing page; the contact form has a "Plan a private install" reason.
@@ -63,7 +63,7 @@ A strategy review found:
 
 - A **Self-hosted** page (`/self-hosted`): why self-hosted, the plan (marked "not a promise yet"), and what organizations can ask for.
 - The **Status** page says "Early access": open source under AGPL-3.0 and Apache-2.0, what works today and what hasn't been tried yet, and links to the self-hosted page. The header note and the footer say the same; "a personal project" is gone.
-- The **Contact** form has a "Plan a private install" reason (`/contact?reason=install`).
+- The **Contact** form has a "Private install or support" reason (`/contact?reason=install`).
 - The home page's install chapter points teams to the self-hosted page.
 
 Nothing on the site claims a licence, a price or a support promise that doesn't exist yet.

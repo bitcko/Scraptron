@@ -39,4 +39,4 @@ Without `--replace` it refuses a database that already has accounts. The databas
 
 The workers' clones, worktrees and folder snapshots. Your code is in git, and a project's folder is on its machine.
 
-On a server that runs in Docker, run the commands inside its container, for example `docker compose exec scraptron scraptron backup --out …`. See [one server, workers anywhere](/docs/running/hosting).
+On a server that runs in Docker, run the commands inside its container, for example `sudo docker compose -f deploy/ec2/compose.yml --env-file deploy/ec2/.env exec scraptron scraptron backup --out /data/scraptron.backup`. The file is then in `/srv/scraptron/scraptron` on the server. See [one server, workers anywhere](/docs/running/hosting).

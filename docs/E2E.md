@@ -26,7 +26,7 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 ## 2. Workers
 
-1. **Workers:** the local worker is Online, with its tools (Claude Code, Codex, Gemini) and versions.
+1. **Workers:** the local worker is Online, with its tools (Claude Code, Codex, Gemini CLI, Antigravity CLI) and versions.
 2. **Add a machine:** the dialog shows the one-line install for each system (don't run it unless you have a second machine).
 3. Edit the local worker: name, idle minutes, notifications; save.
 4. **Share** the worker with a second test person (after step 3.2): `run` with a tool limit; then `view`; cancel the share.
@@ -41,7 +41,7 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 ## 4. Tools (MCP servers and skills)
 
-1. **Tools → Add:** an MCP server with one secret; the secret shows by name only after saving.
+1. **Tools → Add MCP server:** an MCP server with one secret; the secret shows by name only after saving.
 2. **Add from library:** one skill and one MCP server.
 3. Give the MCP server to an agent (step 5); delete one skill.
 
@@ -91,7 +91,7 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 1. **CEO Manager:** ask for a plan on the project. It proposes; approve one task, change another, reject one. Approved tasks start (or queue).
 2. Manager settings: tool, model, extra instructions; save.
-3. Import GitHub issues from `bitcko/scraptron-e2e-demo` (**Issues** on the project): as tasks, and to the Product Owner.
+3. Import GitHub issues from `bitcko/scraptron-e2e-demo` (**Import from GitHub** on the project's **Board** tab): as tasks, and to the Product Owner.
 4. **Write an issue** on the project's page: title, body, a label; it opens on `bitcko/scraptron-e2e-demo`. Then ask the CEO Manager to write one: it uses its `create_issue` tool and replies with the link.
 5. **Product Owner** in the project's chat: proposes stories; approve them: they go to the backlog.
 6. **Scrum Master:** propose a sprint, start it, add a stand-up schedule; close the sprint: the retro starts; save its outcome.
@@ -99,14 +99,14 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 ## 10. Office, dashboard, usage, notes, files, notifications
 
 1. **Office:** the 3D office loads; agents at desks; start a task from an agent there; add teams.
-2. **Dashboard:** counts match; the Running now tree shows working chats.
+2. **Dashboard:** counts match; the Running now tree in the sidebar shows working chats.
 3. **Usage:** turns and hours per project and agent; a share's use against its caps.
 4. **Notes (memory):** add, edit and delete a note for the agent; a new chat mentions it.
-5. **Files** tab on the project: browse and open a file.
+5. **Files** in the project's **Notes and files** tab: browse and open a file.
 6. **Notifications:** the bell has the turn-ended and review notices; mark read.
 
 ## 11. Backup, clean-up
 
-1. **Backups:** make one, download it.
+1. **Backups:** press **Back up now** and find the file in the backup folder.
 2. Delete the second agent, the team, then the project: each asks first; chats and worktrees go.
 3. Stop the throwaway server and delete its database and home (the `live-check` skill's clean-up). Close the test PRs on GitHub and delete their branches.

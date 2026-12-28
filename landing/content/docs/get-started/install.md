@@ -31,7 +31,7 @@ Install Claude Code with its own installer on Windows (`irm https://claude.ai/in
 - Installs Postgres when the machine has none (Homebrew, apt, dnf, apk, pacman or winget). With no `DATABASE_URL`, Scraptron keeps its own database in `~/.scraptron/postgres`, on `127.0.0.1` only.
 - Starts `scraptron serve` on <http://localhost:4780>.
 
-Options, set before the command: `SCRAPTRON_NO_START=1` installs only, `SCRAPTRON_VERSION=v1.2.3` picks a release.
+Options go just before `sh`: `… | SCRAPTRON_NO_START=1 sh` installs only, and `… | SCRAPTRON_VERSION=v1.2.3 sh` picks a release. On Windows, run `$env:SCRAPTRON_NO_START='1'` or `$env:SCRAPTRON_VERSION='v1.2.3'` first.
 
 ## Create your account
 

@@ -1,6 +1,19 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-28): the server part of the chat-first app (step 1 of 5)
+## Latest (2026-12-28): documentation checked against the app, new screenshots
+
+Branch `docs/refresh-docs-and-shots`. Words and pictures only: no migration, no server or worker change.
+
+- **Docs site:** every page compared with the code and corrected; a new page, `guides/chat` (files, voice, undo, project files, agents asking each other, asleep). The in-app quick guides (`Guides.pages`) say what the forms do today, and their "Read more" links open the matching page (`features/shared/guides.ts`).
+- **Repository docs:** README, the AGENTS files, CODEMAP, E2E, APP-FLOWS-GUIDE, APPROACH, SECURITY and the project skills name all four tools and today's files. `docs/HOSTING.md` describes the Lightsail machine instead of EC2.
+- **Screenshots:** retaken with real agents on throwaway servers (`scripts/docs-media`). `sprint-flow.mjs` opens the project's Planning tab, `install.mjs` scrolls to the repository check's answer, and `install-run.py` takes another database name (`SCRAPTRON_INSTALL_DB`).
+- **Capture scripts:** `cdp.mjs` counts a button past a scrolling panel's edge as hidden (clicks used to miss it); `board.mjs` types in the rich text note; `sprint-flow.mjs` asks for a feature the demo board lacks and stops when the Product Owner asks something back.
+
+Checked: two reviews of every page against the code; web (335) and landing (159) tests, typechecks, lint and both builds; every picture looked at. The `review-verdict` picture comes from the board's footer task, so the sprint script wasn't run to its end this time (reviews, closing, retrospective). No Rust code changed, so `cargo test` wasn't run again.
+
+Known, not changed: no GitHub release is published yet, so the one-line installers in the README and the docs answer 404. The manager's `update_agent` tool text (`src/mcp.rs`) still says running chats go on as they started; a new model counts from the next message. `LICENSING.md` says the CLA isn't set up while `CONTRIBUTING.md` describes a bot that asks for it.
+
+## Previous (2026-12-28): the server part of the chat-first app (step 1 of 5)
 
 Branch `feat/chat-server`. Migration `0063_chat_history.sql`, no new dependency, no web change. Design: `docs/superpowers/specs/2026-12-28-chat-first-shell-design.md`; plan: `docs/superpowers/plans/2026-12-28-chat-first-server.md`.
 
@@ -18,7 +31,7 @@ Known limits: a Codex that can't say its default goes on with the chat's last mo
 
 Next: step 2, the chat home, sidebar history and pickers.
 
-## Latest (2026-12-23): a fuller starter library, browsers that start on a Mac, MCP servers on Antigravity
+## Previous (2026-12-23): a fuller starter library, browsers that start on a Mac, MCP servers on Antigravity
 
 Branch `feat/fuller-library`. No migration, no new dependency.
 

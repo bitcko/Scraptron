@@ -30,7 +30,7 @@ On a Mac they carry the browser's icon. To have them come from Scraptron with it
 Your own workers can show notifications as the system's own (Notification Center on macOS, `notify-send` on Linux, a toast on Windows), even with Scraptron closed.
 
 - Choose which kinds under your account menu → **Account settings** → **On your machines**. At first: an agent needs your choice, a task is ready for review, a task failed or was stopped, a plan waits for your approval, a card is past its due date, a monthly cap is reached.
-- To silence one machine, **Edit** it on **Workers** and untick **Show notifications on this machine**.
+- To silence one machine, **Edit** it on **Workers** and turn off **Show notifications on this machine**.
 - `SCRAPTRON_NOTIFIER` on a worker names a program of your own to call instead, with the title and the text.
 
 See also [the CEO Manager and plans](/docs/guides/ceo-manager) and [review and merge](/docs/guides/review).

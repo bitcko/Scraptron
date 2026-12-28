@@ -1,6 +1,6 @@
 # Scraptron: guide for coding agents
 
-Scraptron is a web app where one person (the "CEO") runs a company of AI coding agents. Agents are Claude Code or Codex sessions running on **workers** (machines running `scraptron worker`). People manage projects, teams, agents and tasks, chat with agents, watch them in a 3D office, and talk to a **CEO Manager** agent that plans work and assigns it.
+Scraptron is a web app where one person (the "CEO") runs a company of AI coding agents. Agents are Claude Code, Codex, Gemini CLI or Antigravity CLI sessions running on **workers** (machines running `scraptron worker`). People manage projects, teams, agents and tasks, chat with agents, watch them in a 3D office, and talk to a **CEO Manager** agent that plans work and assigns it.
 
 Read this file first. Folder guides add detail: [src/AGENTS.md](src/AGENTS.md) (server and worker), [web/AGENTS.md](web/AGENTS.md) (web app). [docs/CODEMAP.md](docs/CODEMAP.md) explains how the main flows work end to end. [HANDOFF.md](HANDOFF.md) records what was built, what was checked live, and what is next.
 
@@ -16,15 +16,15 @@ Read this file first. Folder guides add detail: [src/AGENTS.md](src/AGENTS.md) (
   - With no `DATABASE_URL`, these and `serve` use Scraptron's own Postgres in `<home>/postgres` (`src/pg.rs`). Release builds carry the web app (`SCRAPTRON_EMBED_WEB=1`, `build.rs`); `scripts/install.sh` / `install.ps1` install in one step.
 - **Database:** Postgres 17 in Docker on `127.0.0.1:5445` (`docker-compose.yml`). Migrations live in `migrations/NNNN_name.sql` and are applied at start.
 - **Web:** React 19, Vite, TypeScript, Tailwind 4, TanStack Query, react-hook-form, zod 4, use-intl, Radix Dialog, sonner, three.js. The code follows Clean Architecture + MVVM.
-- **Landing page:** its own Next.js app in `landing/` (App Router, rendered on the server for every request). It reuses the web app's 3D office modules (`web/src/features/office/scene`, alias `@office`).
-- **Agents:** Claude Code (`claude -p`, stream-json), Codex (`codex app-server`, JSON-RPC) and Gemini CLI (`gemini -o stream-json`, one run per turn) run on the workers. Scraptron's own tools reach them as an MCP server (`scraptron mcp`).
+- **Landing page:** its own Next.js app in `landing/` (App Router, exported as a static site). It reuses the web app's 3D office modules (`web/src/features/office/scene`, alias `@office`).
+- **Agents:** Claude Code (`claude -p`, stream-json), Codex (`codex app-server`, JSON-RPC) Gemini CLI (`gemini -o stream-json`) and Antigravity CLI (`agy`, stream-json), both one run per turn, run on the workers. Scraptron's own tools reach them as an MCP server (`scraptron mcp`).
 
 ## Commands
 
 ```bash
 make db        # Postgres in Docker (127.0.0.1:5445)
 make dev       # API on :4780 + Vite on :5173 (open http://localhost:5173)
-make test      # cargo test (unit + API tests on real Postgres) and web tests (vitest)
+make test      # cargo test (unit + API tests on real Postgres), web and landing tests (vitest)
 make check     # clippy, web typecheck and lint (no warnings allowed)
 make landing   # the landing page (Next.js) on :3000
 cargo build    # server; the dev server runs target/debug/scraptron
@@ -60,7 +60,7 @@ cd web && npx tsc -b --noEmit && npx vitest run && npx vite build
   - **Web:** a vitest test on the in-memory repositories (`renderApp`).
   - **Pure logic:** unit tests next to the code.
 - User-facing text goes in `web/src/i18n/messages/en.json`. Write plain, sentence-case words that say what happens ("Send now", not "Submit"). Server error messages are shown to people as they are, so write them the same way: say what is wrong and what to do.
-- Never edit a migration that has shipped; add a new one. Number them in order (`0014_…`).
+- Never edit a migration that has shipped; add a new one. Number them in order (`0064_…` is next).
 - Doc comments (`///`, `/** */`) say why or what for, in plain words.
 - No new dependency without a clear need. Ask before adding one.
 
@@ -81,8 +81,8 @@ src/access.rs          roles: project_role, visible_*, worker_access, strictest 
 src/hub.rs             in-memory live state: worker connections, UiEvent broadcast (SSE), reply channels, queues
 src/protocol.rs        worker <-> server WebSocket messages (ServerMsg, WorkerMsg, SessionEvent)
 src/routes/            one file per resource (see src/AGENTS.md)
-src/worker/            the worker: mod.rs (connection), sessions.rs, outbox.rs, guard.rs, claude.rs, codex.rs, git.rs, files.rs, update.rs
-src/mcp.rs             `scraptron mcp`: manager tools and agent tools (two lists)
+src/worker/            the worker: mod.rs (connection), sessions.rs, outbox.rs, guard.rs, claude.rs, codex.rs, gemini.rs, antigravity.rs, accounts.rs, mcp_servers.rs, skills.rs, git.rs, files.rs, update.rs
+src/mcp.rs             `scraptron mcp`: a tool list each for the manager, agents, Product Owner, Scrum Master and a person's own apps
 src/notify.rs          in-app notifications
 src/scheduler.rs       starts queued tasks when a worker has room
 src/memory.rs          agent memory (notes put into chats)
@@ -90,16 +90,16 @@ migrations/            SQL, applied in order at start
 tests/api.rs           API tests (real Postgres, fake workers via mpsc channels)
 tests/worker.rs        the real worker against the real server (stand-in claude, cut connections)
 web/src/               the web app (see web/AGENTS.md)
-landing/               the public landing page (Next.js, server-rendered; app/ markup, lib/ scene and demos)
-deploy/ec2, Dockerfile hosted deployment (docs/HOSTING.md), not deployed yet
+landing/               the public landing page (Next.js, static export; app/ markup, lib/ scene and demos)
+deploy/, Dockerfile     hosted deployment (docs/HOSTING.md): terraform/ (Lightsail, website, email), ec2/ (the server's compose file)
 docs/                  ARCHITECTURE.md (original design and plans), CODEMAP.md (how it works now), HOSTING.md
-scripts/               throwaway-server.sh and shot.mjs for live checks
+scripts/               deploy.sh, install.sh / install.ps1, docs-media/ (docs screenshots), throwaway-server.sh and shot.mjs for live checks
 ```
 
 ## Words used in the code
 
 - **Worker:** a machine running `scraptron worker`. The **local worker** is the one `scraptron serve` starts. Workers can be shared with other people (`worker_shares`: `run` or `view`, limits on tools and modes).
-- **Session:** one chat with an agent, which is a real Claude Code or Codex process in a git worktree on branch `scraptron/<agent>/<n>`. Statuses: `starting`, `running`, `idle`, `stopped`, `failed`.
+- **Session:** one chat with an agent, which is a real process of the agent's tool in a git worktree on branch `scraptron/<agent>/<n>`. Statuses: `starting`, `running`, `idle`, `stopped`, `failed`.
 - **CEO Manager:** the agent with `kind = 'manager'`, one per person (`owner_id`; `manager::manager_for` finds it, or makes it for a new account). It runs on the tool its person picks (`agents.auto_tool`: by default Claude Code when the machine has it, then Codex, then Gemini CLI), on every tool with the Scraptron tools only (no files, no shell), in the `_manager` workspace. Its built-in instructions are reset at every start (`MANAGER_INSTRUCTIONS`); people's extra instructions live in `agents.custom_instructions`.
 - **Plan:** tasks the manager proposes; they wait for the CEO's approval. A plan of kind `stories` is the Product Owner's: approved, its stories go to the backlog instead of starting.
 - **Scrum Master:** the agent with `kind = 'scrum_master'`, one per person (`scrum::scrum_master_for`), like the Product Owner; it proposes sprints (`/api/pm/sm/*`, `SCRAPTRON_MCP_MODE=scrum_master`).

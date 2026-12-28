@@ -1,6 +1,6 @@
 // Raw API calls (JSON in, unknown out). Repositories parse the results.
 import type { HttpClient } from '@/data/http/http-client'
-import type { ChatMarks, ChatPicks, HistoryFilter, ActivityFilter, AssistantKind, AgentInput, NewSession, PlanDecision, ProjectInput, SessionFilter, TaskFilter, TaskInput, TaskMove, TeamInput, WorkerInput } from '@/domain/models'
+import type { ChatMarks, ChatPicks, HistoryFilter, PlanFilter, ActivityFilter, AssistantKind, AgentInput, NewSession, PlanDecision, ProjectInput, SessionFilter, TaskFilter, TaskInput, TaskMove, TeamInput, WorkerInput } from '@/domain/models'
 
 const query = (q: object) => {
   const p = new URLSearchParams()
@@ -160,9 +160,9 @@ export class ManagerRemoteService {
   info = () => this.http.request('GET', '/manager')
   chat = (prompt: string, session_id?: string, uploads: readonly string[] = [], picks: ChatPicks = {}) =>
     this.http.request('POST', '/manager/chat', { prompt, ...(session_id ? { session_id } : picks), ...(uploads.length ? { uploads } : {}) })
-  plans = (status?: string) => this.http.request('GET', `/plans${status ? `?status=${status}` : ''}`)
+  plans = (f: PlanFilter = {}) => this.http.request('GET', `/plans${query(f)}`)
   decide = (id: string, tasks: PlanDecision[]) => this.http.request('POST', `/plans/${id}/decide`, { tasks })
-  changes = (status?: string) => this.http.request('GET', `/manager/changes${status ? `?status=${encodeURIComponent(status)}` : ''}`)
+  changes = (f: PlanFilter = {}) => this.http.request('GET', `/manager/changes${query(f)}`)
   decideChange = (id: string, approve: boolean) => this.http.request('POST', `/manager/changes/${encodeURIComponent(id)}/decide`, { approve })
   settings = (who: AssistantKind = 'manager') => this.http.request('GET', SETTINGS[who])
   productOwner = () => this.http.request('GET', '/product-owner')

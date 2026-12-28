@@ -30,15 +30,18 @@ Everyone has their own manager. Its chats, settings and [notes](/docs/guides/mem
 
 It talks in plain words, because many people using Scraptron are new to software: short sentences, a technical word explained the first time it comes up, and the one thing to do next first. The task briefs it writes for agents stay exact.
 
-## The page
+## Its chats and plans
 
-The chat is on the left and the plans are on the right, in their own column that scrolls by itself, so a long list never squeezes the chat.
+**CEO Manager** in the sidebar opens your chat with it that has something waiting for you, or else your latest one. **New chat** starts another, with the CEO Manager picked under the box.
 
-- **Minimize** folds the chat down to its top bar; click the line under it, or **Show chat**, to bring it back. **Full screen** gives it the whole window; **Exit full screen** or **Esc** goes back. What you typed stays.
-- **Search plans** finds a plan by its summary, what you asked, the project, who asked, or any task's title, brief or agent. It searches the changes the manager asked for too.
-- **Waiting for you**, **Earlier plans** and **Earlier changes** fold away with a click on their name.
-- Each plan opens and closes on its title. The first waiting plan is open; the others say how many tasks are picked. An earlier plan shows how many of its tasks are done. A search opens the plans it finds.
-- Earlier plans come 8 at a time: **Show 8 more** for the next ones.
+A plan, or a change to your company, shows **in the chat, where it was asked**. Decide there; after that it folds to how it went, and its title opens it again.
+
+**Plans**, at the top of its chats, opens a panel beside the chat (over it on a phone):
+
+- **Waiting for you** lists everything that waits, from all of your chats and from the projects you manage. The number on the button counts it.
+- **Earlier plans** and **Earlier changes** are the past ones; **Show more** loads older ones.
+- **Search plans** finds a plan by its summary, what you asked, the project, who asked, or any task's title, brief or agent. It searches the ones loaded so far, and the changes the manager asked for too.
+- Each plan opens and closes on its title. An earlier plan shows how many of its tasks are done.
 
 ## How it plans
 
@@ -50,7 +53,7 @@ When an agent should plan an app itself, add **plan-by-feature** from the [Tools
 
 ## Approve a plan
 
-A plan waits under **Waiting for you**. Untick tasks you don't want, change who does them, then **Approve and start 3 tasks** (the count follows what you ticked), or **Reject plan**.
+A plan waits in its chat, and in the **Plans** panel. **Read all of it** shows a task's whole brief. Untick tasks you don't want, change who does them, then **Approve and start 3 tasks** (the count follows what you ticked), or **Reject plan**.
 
 - Each approved task starts as a chat of its agent, in its own worktree, and moves to **Running**.
 - When every machine is busy or offline, the rest wait as **Queued** and start on their own when there is room.
@@ -70,7 +73,7 @@ What the setting approves starts exactly as if you had pressed **Approve**: same
 
 ## GitHub issues
 
-Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits under **Waiting for you** with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
+Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits in the chat with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
 
 You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub**. Labels must already exist in the repository.
 
@@ -90,6 +93,6 @@ You can ask for any of these in the chat too: "send the login back, the error sh
 
 ## Settings
 
-**Settings** on the CEO Manager page: its name, its **Plan approval** (above), the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
+**Settings**, at the top of its chats: its name, its **Plan approval** (above), the worker and tool it runs on (by default Claude Code when the machine has it, then Codex, then Gemini CLI; Antigravity CLI can't run it), its model, and your own instructions, added to its built-in ones in every new chat. **Account** runs it on one of [your other accounts](/docs/get-started/more-accounts) instead of the tool's usual login; that account then decides its tool and machine.
 
-**Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool; when it is offline or lacks the tool, they start where **Automatic** would: the server's own machine, or on a hosted server your least busy one. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.
+**Worker** picks one of your own machines for it. New manager chats start there when it is online and has the tool, unless you pick another under the box; when it is offline or lacks the tool, they start where **Automatic** would: the server's own machine, or on a hosted server your least busy one. A chat keeps the machine it started on. The Product Owner and the Scrum Master have no worker setting: on each project they prefer the project's preferred worker.

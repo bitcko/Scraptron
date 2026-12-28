@@ -579,7 +579,7 @@ fn org_tools() -> Value {
         },
         {
             "name": "delete_team",
-            "description": "Ask the CEO to delete a team. It waits for their approval on the CEO Manager page; nothing changes before that. Refused while agents or projects are on it, unless force is true (then they are taken off with it). Agents and projects themselves stay.",
+            "description": "Ask the CEO to delete a team. It waits for their approval in this chat; nothing changes before that. Refused while agents or projects are on it, unless force is true (then they are taken off with it). Agents and projects themselves stay.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -592,7 +592,7 @@ fn org_tools() -> Value {
         },
         {
             "name": "create_agent",
-            "description": "Ask the CEO to hire a new agent. It waits for their approval on the CEO Manager page; nothing changes before that. when_to_use is how you pick agents later, so write the domain first, then the concrete work to hand it.",
+            "description": "Ask the CEO to hire a new agent. It waits for their approval in this chat; nothing changes before that. when_to_use is how you pick agents later, so write the domain first, then the concrete work to hand it.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -627,7 +627,7 @@ fn org_tools() -> Value {
         },
         {
             "name": "delete_agent",
-            "description": "Ask the CEO to remove an agent. It waits for their approval on the CEO Manager page. Refused while the agent has open tasks or running chats; the answer names them.",
+            "description": "Ask the CEO to remove an agent. It waits for their approval in this chat. Refused while the agent has open tasks or running chats; the answer names them.",
             "inputSchema": {
                 "type": "object",
                 "properties": { "agent": { "type": "string", "description": "Agent name or person name, or its id." } },
@@ -740,7 +740,7 @@ fn org_tools() -> Value {
         },
         {
             "name": "create_mcp_server",
-            "description": "Ask the CEO to add an MCP server: a program run on their machines (stdio: command and args) or an address (http: url). It waits for their approval on the CEO Manager page. Never put keys or tokens here: the CEO adds them on the MCP servers page.",
+            "description": "Ask the CEO to add an MCP server: a program run on their machines (stdio: command and args) or an address (http: url). It waits for their approval in this chat. Never put keys or tokens here: the CEO adds them on the MCP servers page.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -877,7 +877,7 @@ fn work_tools() -> Value {
         },
         {
             "name": "create_issue",
-            "description": "Ask the CEO to open a GitHub issue on a project's repository (a bug, an idea, follow-up work for later). It waits for their approval on the CEO Manager page, then goes out under their own GitHub name; you hear the issue's number and address. The project must have a GitHub repository.",
+            "description": "Ask the CEO to open a GitHub issue on a project's repository (a bug, an idea, follow-up work for later). It waits for their approval in this chat, then goes out under their own GitHub name; you hear the issue's number and address. The project must have a GitHub repository.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

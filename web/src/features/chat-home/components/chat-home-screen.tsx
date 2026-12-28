@@ -20,8 +20,9 @@ export function ChatHomeScreen() {
   return <ChatHome key={search} />
 }
 
-function ChatHome() {
-  const home = useChatHome()
+/** The new chat itself; `agentId` picks who it starts with (the CEO Manager's own page). */
+export function ChatHome({ agentId }: { agentId?: string }) {
+  const home = useChatHome(agentId)
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-4 py-8">

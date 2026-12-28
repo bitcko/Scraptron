@@ -10,9 +10,8 @@ import { LocalNotificationRepository, LocalPeople } from '@/data/repositories/pe
 /** Renders a screen with in-memory repositories (no API), like the app at `route`. */
 export function renderApp(
   ui: ReactElement,
-  { db = new LocalDb(), route = '/', people = new LocalPeople(), notifications = new LocalNotificationRepository(), demo = false }: { db?: LocalDb; route?: string; people?: LocalPeople; notifications?: LocalNotificationRepository; demo?: boolean } = {},
+  { db = new LocalDb(), route = '/', people = new LocalPeople(), notifications = new LocalNotificationRepository(), demo = false, container = createContainer({ mode: 'local', db, people, notifications, demo }) }: { db?: LocalDb; route?: string; people?: LocalPeople; notifications?: LocalNotificationRepository; demo?: boolean; container?: ReturnType<typeof createContainer> } = {},
 ) {
-  const container = createContainer({ mode: 'local', db, people, notifications, demo })
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 } } })
   const utils = render(
     <AppProviders container={container} queryClient={queryClient}>

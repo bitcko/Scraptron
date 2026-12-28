@@ -76,7 +76,7 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
   'guides/office': {
     name: 'The office',
     title: 'The 3D office · Scraptron docs',
-    description: 'See who is working in the 3D office, assign work from its tool rail, and import agents from ~/.claude/agents or ~/.codex/agents.',
+    description: 'See who is working in the 3D office, talk to any agent, assign work from its tool rail, and import agents from ~/.claude/agents or ~/.codex/agents.',
   },
   'guides/memory': {
     name: 'Agent notes (memory)',

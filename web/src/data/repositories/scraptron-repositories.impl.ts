@@ -42,8 +42,7 @@ import {
   ManagerInfoSchema,
   PlanSchema,
   ManagerChangeSchema,
-  type ManagerChange,
-  type Plan,
+  type PlanFilter,
   type PlanDecision,
   type NewSession,
   type SessionFilter,
@@ -222,9 +221,9 @@ export class ManagerRepositoryImpl implements ManagerRepository {
   }
   info = async () => parseWith(await this.s.info(), ManagerInfoSchema)
   chat = async (prompt: string, sessionId?: string, uploads?: readonly string[], picks?: ChatPicks) => parseWith(await this.s.chat(prompt, sessionId, uploads, picks), SessionSchema)
-  plans = async (status?: Plan['status']) => parseWith(await this.s.plans(status), z.array(PlanSchema))
+  plans = async (f?: PlanFilter) => parseWith(await this.s.plans(f), z.array(PlanSchema))
   decide = async (id: string, d: PlanDecision[]) => parseWith(await this.s.decide(id, d), PlanSchema)
-  changes = async (status?: ManagerChange['status']) => parseWith(await this.s.changes(status), z.array(ManagerChangeSchema))
+  changes = async (f?: PlanFilter) => parseWith(await this.s.changes(f), z.array(ManagerChangeSchema))
   decideChange = async (id: string, approve: boolean) => parseWith(await this.s.decideChange(id, approve), ManagerChangeSchema)
   settings = async (who?: AssistantKind) => parseWith(await this.s.settings(who), ManagerSettingsSchema)
   scrumMaster = async () => parseWith(await this.s.scrumMaster(), z.object({ agent_id: z.string() }))

@@ -864,12 +864,24 @@ export const PlanSchema = z.object({
 })
 export type Plan = z.infer<typeof PlanSchema>
 
+/** Which plans, or which of the manager's changes: every waiting one and the last `PLAN_PAGE` decided. */
+export interface PlanFilter {
+  status?: Plan['status']
+  /** Only those asked for in this chat. */
+  session_id?: string
+  /** The last decided one of the page before: only the decided ones after it. */
+  before?: string
+}
+export const PLAN_PAGE = 50
+
 export const ManagerInfoSchema = z.object({ agent_id: z.string(), sessions: z.array(SessionSchema).default([]) })
 export type ManagerInfo = z.infer<typeof ManagerInfoSchema>
 
 /** A change to the company the manager asked for (hire or remove an agent, delete a team, add an MCP server): it waits for your approval. */
 export const ManagerChangeSchema = z.object({
   id: z.string(),
+  /** The chat it was asked in (null: that chat is gone). */
+  pm_session_id: z.string().nullable().default(null),
   kind: z.enum(['create_agent', 'delete_agent', 'delete_team', 'create_mcp_server', 'archive_project', 'update_project', 'create_issue']).or(z.string()),
   summary: z.string(),
   /** What it would do: for `create_agent`, `agent` holds the new agent's fields. */

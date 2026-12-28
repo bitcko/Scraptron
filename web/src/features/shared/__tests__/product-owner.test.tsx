@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { createContainer } from '@/composition/container'
 import { LocalDb } from '@/data/repositories/scraptron-repositories.local'
 import { PlanSchema, type Project } from '@/domain/models'
-import { ManagerScreen } from '@/features/manager/components/manager-screen'
+import { PlansPanel } from '@/features/manager/components/plans-panel'
 import { ProductOwnerCard } from '@/features/product-owner/product-owner-card'
 import { renderApp } from '@/test/render-app'
 
@@ -65,7 +65,7 @@ describe('The Product Owner', () => {
 
   it('keeps its stories off the CEO Manager page', async () => {
     const { db } = await company()
-    renderApp(<ManagerScreen />, { db })
+    renderApp(<PlansPanel onClose={() => {}} />, { db })
     await screen.findByRole('region', { name: /Waiting for you|Plans/ }).catch(() => undefined)
     expect(screen.queryByText('Sign up')).not.toBeInTheDocument()
   })

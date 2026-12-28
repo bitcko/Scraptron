@@ -2500,7 +2500,7 @@ async fn a_worker_missing_tools_tells_its_person(db: PgPool) {
     let n = mine().await;
     assert_eq!(n.len(), 1, "{n:?}");
     assert_eq!(n[0]["title"], "Linux box is missing Claude Code and Codex");
-    assert_eq!(n[0]["link"], "/workers");
+    assert_eq!(n[0]["link"], "/settings/workers");
     // Reconnecting with the same tools says nothing new.
     scraptron::routes::workers::handle(&w.state, wid, hello(only_git.clone())).await.unwrap();
     assert_eq!(mine().await.len(), 1);
@@ -4729,7 +4729,7 @@ async fn a_new_share_starts_its_caps_afresh_and_tells_its_owner(db: PgPool) {
     // The owner hears that Bob accepted.
     let (_, n) = by(&w.cookie, "GET", "/api/notifications").send(&w.app).await;
     let told = n["items"].as_array().unwrap().iter().find(|x| x["kind"] == "invite_accepted").cloned().unwrap_or_default();
-    assert_eq!((told["title"].as_str(), told["link"].as_str()), (Some("bob accepted your share of Mac"), Some("/workers")), "{n}");
+    assert_eq!((told["title"].as_str(), told["link"].as_str()), (Some("bob accepted your share of Mac"), Some("/settings/workers")), "{n}");
 
     // Bob uses a turn, the share is taken away, and a new one with a cap of one turn is given.
     let start = json!({"agent_id": agent, "project_id": w.project, "prompt": "hi"});

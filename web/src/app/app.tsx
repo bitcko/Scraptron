@@ -1,10 +1,10 @@
 // Routes: thin pages that render one feature screen inside the shell.
 import { lazy, Suspense, type ComponentType } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { ChatHomeScreen } from '@/features/chat-home/components/chat-home-screen'
 import { AppShell } from '@/features/shell/app-shell'
-import { routes } from '@/lib/routes'
+import { MOVED_TO_SETTINGS, movedTo, routes } from '@/lib/routes'
 import { AuthGate } from '@/features/auth/auth-gate'
 import { ForgotScreen, InviteScreen, ResetScreen } from '@/features/auth/auth-screens'
 import { useHoldFirstLoad } from '@/features/shared/first-load-context'
@@ -34,6 +34,7 @@ const PeopleScreen = screen(() => import('@/features/people/people-screen'), 'Pe
 const DemoRequestsScreen = screen(() => import('@/features/people/demo-requests-screen'), 'DemoRequestsScreen')
 const NotificationsScreen = screen(() => import('@/features/notifications/components/notifications-screen'), 'NotificationsScreen')
 const AccountScreen = screen(() => import('@/features/people/account-screen'), 'AccountScreen')
+const AppearanceScreen = screen(() => import('@/features/settings/appearance-screen'), 'AppearanceScreen')
 const SecurityScreen = screen(() => import('@/features/people/security-screen'), 'SecurityScreen')
 
 /** The shape of a page while its code loads (the app's loading screen covers it on the first page). */
@@ -53,9 +54,15 @@ function Lazy({ screen: Screen, skeleton }: { screen: ComponentType; skeleton: S
 }
 
 /** Links to a chat on its agent's page (`?chat=`), from before chats had their own, open the chat. */
-function AgentOrChat() {
+function OldAgentLink() {
   const chat = useSearchParams()[0].get('chat')
-  return chat ? <Navigate to={routes.chat(chat)} replace /> : <Lazy screen={AgentScreen} skeleton="detail" />
+  return chat ? <Navigate to={routes.chat(chat)} replace /> : <Moved />
+}
+
+/** An address from before the page moved under Settings, with the rest of its link. */
+function Moved() {
+  const { pathname, search, hash } = useLocation()
+  return <Navigate to={`${movedTo(pathname)}${search}${hash}`} replace />
 }
 
 export function AppRoutes() {
@@ -71,7 +78,7 @@ export function AppRoutes() {
         <Route path="/projects/:id" element={<Lazy screen={ProjectScreen} skeleton="detail" />} />
         <Route path={routes.teams} element={<Lazy screen={TeamsScreen} skeleton="cards" />} />
         <Route path={routes.agents} element={<Lazy screen={AgentsScreen} skeleton="cards" />} />
-        <Route path="/agents/:id" element={<AgentOrChat />} />
+        <Route path="/settings/agents/:id" element={<Lazy screen={AgentScreen} skeleton="detail" />} />
         <Route path={routes.tasks} element={<Lazy screen={TasksScreen} skeleton="board" />} />
         <Route path={routes.ceo} element={<Lazy screen={ManagerScreen} skeleton="chat" />} />
         <Route path={routes.office} element={<Lazy screen={OfficeScreen} skeleton="block" />} />
@@ -83,6 +90,10 @@ export function AppRoutes() {
         <Route path={routes.notifications} element={<Lazy screen={NotificationsScreen} skeleton="list" />} />
         <Route path={routes.account} element={<Lazy screen={AccountScreen} skeleton="detail" />} />
         <Route path={routes.security} element={<Lazy screen={SecurityScreen} skeleton="list" />} />
+        <Route path={routes.appearance} element={<Lazy screen={AppearanceScreen} skeleton="form" />} />
+        <Route path="/settings/*" element={<Navigate to={routes.account} replace />} />
+        <Route path="/agents/:id" element={<OldAgentLink />} />
+        {MOVED_TO_SETTINGS.map((page) => <Route key={page} path={`/${page}/*`} element={<Moved />} />)}
         <Route path="*" element={<Navigate to={routes.home} replace />} />
       </Routes>
     </AppShell>

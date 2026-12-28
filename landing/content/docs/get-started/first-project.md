@@ -16,7 +16,7 @@ Make a project from a repository, add an agent, and have it change something you
 
 ## 2. An agent
 
-**Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands (on Gemini CLI it works like Accept edits for now).
+**Settings → Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands (on Gemini CLI it works like Accept edits for now).
 
 **Git and GitHub** lets a Claude Code or Antigravity CLI agent commit, push its branch and open pull requests. Codex and Gemini CLI agents can't: use **Commit changes** in the chat.
 
@@ -33,7 +33,6 @@ Press **New chat**, pick the agent and the project under the box, and write what
 - **Changes** shows the diff of its branch.
 - When the folder is linked to GitHub (or another remote), the agent's branch starts from the remote's main branch, and `git push origin` goes to that remote. Commits you haven't pushed yet stay out of its branch and pull requests, so push them first if the agent should build on them. Once you **Merge into main** in Scraptron, later chats start from that merge, pushed or not, with the commits it was merged onto. Your folder is the `folder` remote, which agents read but never push to.
 - Every chat stays on its own branch: chats of one project share a repository, and git won't check out one branch twice. An agent that needs another branch names it after its own.
-- On an agent's page, **Minimize** and **Full screen**, at the right of the chat's top bar, fold the chat away or give it the whole window (**Esc** to go back).
 - Send files, talk instead of typing, or have replies read aloud: see [chat with agents](/docs/guides/chat).
 
 ::shot chat-diff | A chat with the agent's reply and the Changes view of its branch

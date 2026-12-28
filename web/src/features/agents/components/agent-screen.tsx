@@ -10,7 +10,8 @@ import { Badge, Button } from '@/ui/atoms'
 import { Card, CardHeader, Empty, LoadMore } from '@/ui/molecules'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { useAgentViewModel } from '../use-agents-view-model'
-import { ChatPanel } from '@/features/chat/components/chat-panel'
+import { buttonLook } from '@/ui/atoms/button-look'
+import { AgentChats } from './agent-chats'
 import { displayName, ownsAgent } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
 import { PROVIDERS, TOOL_INFO, type Provider } from '@/domain/models'
@@ -82,12 +83,15 @@ export function AgentScreen() {
                 ))}
               </div>
             </div>
-            {ownsAgent(a, me) && (
-              <div className="flex gap-2">
-                <Button onClick={() => setEditing(true)}><Pencil size={15} /> {t('Common.edit')}</Button>
-                <Button variant="ghost" aria-label={t('Common.delete')} onClick={del}><Trash2 size={15} /></Button>
-              </div>
-            )}
+            <div className="flex gap-2">
+              <Link to={routes.newChat(a.id)} className={buttonLook({ variant: 'primary' })}><MessageSquare size={15} aria-hidden /> {t('Agents.chat')}</Link>
+              {ownsAgent(a, me) && (
+                <>
+                  <Button onClick={() => setEditing(true)}><Pencil size={15} /> {t('Common.edit')}</Button>
+                  <Button variant="ghost" aria-label={t('Common.delete')} onClick={del}><Trash2 size={15} /></Button>
+                </>
+              )}
+            </div>
           </div>
 
           <div className="grid gap-4 lg:grid-cols-5">
@@ -103,10 +107,7 @@ export function AgentScreen() {
               <AgentMemoryCard agent={a} projects={vm.projects} preferred={vm.agentProjects[0]?.id} />
             </div>
             <div className="flex min-w-0 flex-col gap-4 lg:col-span-2">
-              <Card className="overflow-hidden">
-                <CardHeader title={<span className="flex items-center gap-2"><MessageSquare size={15} /> {t('Agents.chatTitle', { name: displayName(a) })}</span>} />
-                <ChatPanel agent={a} projects={vm.projects} className="h-[calc(100dvh-230px)] max-h-[760px] min-h-[420px] max-sm:h-[calc(100dvh-140px)]" />
-              </Card>
+              <AgentChats agent={a} />
               <Card>
                 <CardHeader
                   title={t('Agents.tasksTitle')}

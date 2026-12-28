@@ -1,53 +1,34 @@
 import { useQuery } from '@tanstack/react-query'
 import { DemoBanner } from '@/features/auth/demo-banner'
-import { Bot, ChartColumn, CheckSquare, ChevronRight, ChevronsLeft, ChevronsRight, Contact, Crown, Ellipsis, FolderKanban, Inbox, LayoutDashboard, LogOut, Menu, Monitor, Moon, Orbit, Plug, Plus, Server, ShieldCheck, Sun, UserRound, Users, X } from 'lucide-react'
+import { CheckSquare, ChevronsLeft, ChevronsRight, Crown, FolderKanban, LogOut, Menu, Orbit, Plus, Settings, X } from 'lucide-react'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import { unwrap } from '@/domain/result'
-import { useAuthActions, useAuthStatus, useMe } from '@/features/auth/use-auth'
+import { useAuthActions, useMe } from '@/features/auth/use-auth'
 import { useLiveConnected } from '@/features/shared/live-context'
 import { NotificationAlerts } from '@/features/notifications/components/notification-alerts'
 import { NotificationBell } from '@/features/notifications/components/notification-bell'
 import { routes } from '@/lib/routes'
-import { useUsageAvailable } from '@/features/usage/use-usage-view-model'
 import { cn } from '@/lib/utils'
 import { Mark, Wordmark } from '@/ui/logo'
 import { personInitials } from '@/domain/services'
-import { useTheme, type ThemeChoice } from '@/ui/theme'
+import { buttonLook } from '@/ui/atoms/button-look'
 import { SidebarHistory } from '@/features/history/components/sidebar-history'
+import { NavRow, type NavItem } from './nav-row'
+import { SettingsNav } from './settings-nav'
 
 /** The floating agent: its own chunk, so the first page doesn't wait for it (it loads three.js later still). */
 const AgentCompanion = lazy(() => import('@/features/office/components/agent-companion').then((m) => ({ default: m.AgentCompanion })))
 
-/** `demoServer`: only on a demo server (`SCRAPTRON_DEMO_DAYS`). */
-type Item = { to: string; key: string; icon: ReactNode; admin?: boolean; demo?: boolean; demoServer?: boolean; count?: 'running' | 'plans' }
 /** The daily work, always there. */
-const MAIN: Item[] = [
+const MAIN: NavItem[] = [
   { to: routes.ceo, key: 'ceo', icon: <Crown size={16} />, count: 'plans' },
   { to: routes.projects, key: 'projects', icon: <FolderKanban size={16} /> },
   { to: routes.tasks, key: 'tasks', icon: <CheckSquare size={16} /> },
   { to: routes.office, key: 'office', icon: <Orbit size={16} />, count: 'running' },
 ]
-/** The company and its machines, folded away until you need them. */
-const MORE: Item[] = [
-  { to: routes.overview, key: 'overview', icon: <LayoutDashboard size={16} /> },
-  { to: routes.agents, key: 'agents', icon: <Bot size={16} /> },
-  { to: routes.teams, key: 'teams', icon: <Users size={16} /> },
-  { to: routes.tools, key: 'tools', icon: <Plug size={16} /> },
-  { to: routes.workers, key: 'workers', icon: <Server size={16} /> },
-  { to: routes.usage, key: 'usage', icon: <ChartColumn size={16} />, demo: true },
-  { to: routes.people, key: 'people', icon: <Contact size={16} />, admin: true },
-  { to: routes.demoRequests, key: 'demoRequests', icon: <Inbox size={16} />, admin: true, demoServer: true },
-]
-
-const THEMES: { id: ThemeChoice; icon: ReactNode; key: string }[] = [
-  { id: 'light', icon: <Sun size={15} />, key: 'themeLight' },
-  { id: 'system', icon: <Monitor size={15} />, key: 'themeSystem' },
-  { id: 'dark', icon: <Moon size={15} />, key: 'themeDark' },
-]
-
 const COLLAPSE_KEY = 'scraptron.sidebar.collapsed'
 
 /** Agents working now and plans waiting for your approval: shown next to Office and CEO Manager. */
@@ -61,16 +42,12 @@ function useCounts() {
 export function AppShell({ children }: { children: ReactNode }) {
   const t = useTranslations()
   const [open, setOpen] = useState(false)
-  const [moreOpen, setMoreOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => typeof localStorage !== 'undefined' && localStorage.getItem(COLLAPSE_KEY) === '1')
   const location = useLocation()
   const chatting = location.pathname === routes.home || location.pathname === routes.ceo || location.pathname.startsWith('/chat/')
   const fullBleed = chatting || location.pathname.startsWith(routes.office)
   // Pages with a Kanban board use the whole width, so its columns fit side by side.
   const wide = location.pathname === routes.tasks || /^\/projects\/[^/]+$/.test(location.pathname)
-  const me = useMe()
-  const usage = useUsageAvailable()
-  const demoServer = !!useAuthStatus().data?.demo_days
   const counts = useCounts()
   const connected = useLiveConnected()
   // Going to another page closes the menu.
@@ -79,54 +56,15 @@ export function AppShell({ children }: { children: ReactNode }) {
     setMenuPath(location.pathname)
     setOpen(false)
   }
+  // Settings has a menu of its own; leaving it goes back to where you were.
+  const inSettings = location.pathname.startsWith(routes.settings)
+  const here = `${location.pathname}${location.search}`
+  const [back, setBack] = useState<string>(inSettings ? routes.home : here)
+  if (!inSettings && back !== here) setBack(here)
   const toggle = () => {
     setCollapsed(!collapsed)
     localStorage.setItem(COLLAPSE_KEY, collapsed ? '0' : '1')
   }
-
-  const link = (n: Item, mini: boolean) => {
-    const count = n.count ? counts[n.count] : 0
-    const label = t(`Nav.${n.key}`)
-    return (
-      <NavLink
-        key={n.to}
-        to={n.to}
-        title={mini ? label : undefined}
-        aria-label={mini ? label : undefined}
-        className={({ isActive }) =>
-          cn(
-            'group relative flex h-8 shrink-0 items-center gap-2.5 rounded-lg text-[13px] font-medium tracking-[-0.005em] transition-colors duration-150',
-            mini ? 'justify-center px-0' : 'px-2.5',
-            isActive ? 'bg-fg/[0.07] text-fg' : 'text-muted hover:bg-fg/[0.04] hover:text-fg',
-          )
-        }
-      >
-        {({ isActive }) => (
-          <>
-            <span className={cn('relative', isActive && 'text-accent')}>
-              {n.icon}
-              {mini && count > 0 && <span aria-hidden className={cn('absolute -top-1 -right-1.5 h-2 w-2 rounded-full', n.count === 'running' ? 'scraptron-live bg-ok' : 'bg-warn')} />}
-            </span>
-            {!mini && <span className="flex-1">{label}</span>}
-            {!mini && count > 0 && (
-              <span
-                className={cn(
-                  'inline-flex h-[18px] min-w-5 items-center justify-center gap-1 rounded-md px-1.5 font-mono text-[10.5px] font-medium tabular-nums',
-                  n.count === 'running' ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn',
-                )}
-                aria-label={n.count === 'running' ? t('Nav.running', { n: count }) : t('Nav.waiting', { n: count })}
-              >
-                {n.count === 'running' && <span aria-hidden className="scraptron-live h-1.5 w-1.5 rounded-full bg-ok" />}
-                {count}
-              </span>
-            )}
-          </>
-        )}
-      </NavLink>
-    )
-  }
-  const more = MORE.filter((n) => (!n.admin || me?.role === 'admin') && (!n.demo || usage) && (!n.demoServer || demoServer))
-  const inMore = more.some((n) => location.pathname.startsWith(n.to))
 
   const nav = (mini: boolean) => (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 py-3">
@@ -135,16 +73,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           className={cn('mb-1.5 flex h-8 shrink-0 items-center gap-2.5 rounded-lg border border-line bg-surface text-[13px] font-medium shadow-sm hover:border-accent/50', mini ? 'justify-center' : 'px-2.5')}>
           <Plus size={16} aria-hidden className="text-accent" /> {!mini && t('Chat.newChat')}
         </Link>
-        {MAIN.map((n) => link(n, mini))}
-        {mini ? more.map((n) => link(n, mini)) : (
-          <>
-            <button type="button" aria-expanded={moreOpen || inMore} onClick={() => setMoreOpen(!moreOpen)} className="flex h-8 cursor-pointer items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium text-muted hover:bg-fg/[0.04] hover:text-fg">
-              <Ellipsis size={16} aria-hidden /> <span className="flex-1 text-left">{t('Nav.more')}</span>
-              <ChevronRight size={13} aria-hidden className={cn('transition-transform duration-150 motion-reduce:transition-none', (moreOpen || inMore) && 'rotate-90')} />
-            </button>
-            {(moreOpen || inMore) && <div className="flex flex-col gap-0.5 pl-3">{more.map((n) => link(n, mini))}</div>}
-          </>
-        )}
+        {MAIN.map((n) => <NavRow key={n.to} item={n} mini={mini} count={n.count ? counts[n.count] : 0} />)}
       </nav>
       {!mini && <SidebarHistory />}
     </div>
@@ -164,7 +93,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NotificationBell />
         </div>
       )}
-      {nav(mini)}
+      {inSettings ? <SettingsNav mini={mini} back={back} /> : nav(mini)}
       <div className="border-t border-line p-2">
         <UserMenu mini={mini} />
       </div>
@@ -204,8 +133,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main className={cn('min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto')}>
           {fullBleed ? <div className="h-full">{children}</div> : <div className={cn('mx-auto px-4 py-6 pb-28 sm:px-6 sm:pb-32 lg:px-8', wide ? 'max-w-[120rem]' : 'max-w-7xl')}>{children}</div>}
         </main>
-        {/* Everywhere but the office, which shows every robot already, and the chats, where it would cover Send. The page ends with room for it (pb-28). */}
-        {!fullBleed && (
+        {/* Everywhere but the office, which shows every robot already, the chats, where it would cover Send, and Settings. The page ends with room for it (pb-28). */}
+        {!fullBleed && !inSettings && (
           <Suspense fallback={null}>
             <AgentCompanion />
           </Suspense>
@@ -215,12 +144,11 @@ export function AppShell({ children }: { children: ReactNode }) {
   )
 }
 
-/** You: account, security, theme and sign out, in one menu at the bottom of the sidebar. */
+/** You at the bottom of the sidebar: Settings and sign out, and a gear that goes straight to Settings. */
 function UserMenu({ mini }: { mini: boolean }) {
   const t = useTranslations()
   const me = useMe()
   const { logout } = useAuthActions()
-  const [theme, setTheme] = useTheme()
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -237,7 +165,7 @@ function UserMenu({ mini }: { mini: boolean }) {
   }, [open])
   const name = me?.name ?? t('Common.appName')
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className={cn('relative flex items-center gap-1', mini && 'flex-col')}>
       {open && (
         <div role="menu" aria-label={t('Account.menu')} className={cn('absolute bottom-full z-30 mb-2 rounded-xl border border-line bg-surface-3 p-1 shadow-lg', mini ? 'left-0 w-60' : 'inset-x-0')}>
           {me && (
@@ -246,29 +174,9 @@ function UserMenu({ mini }: { mini: boolean }) {
               <p className="truncate text-[12px] text-muted">{me.email}</p>
             </div>
           )}
-          <Link role="menuitem" to={routes.account} onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] hover:bg-fg/[0.06]">
-            <UserRound size={15} className="text-muted" /> {t('Account.settings')}
+          <Link role="menuitem" to={routes.settings} onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] hover:bg-fg/[0.06]">
+            <Settings size={15} className="text-muted" /> {t('Settings.title')}
           </Link>
-          <Link role="menuitem" to={routes.security} onClick={() => setOpen(false)} className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] hover:bg-fg/[0.06]">
-            <ShieldCheck size={15} className="text-muted" /> {t('Account.security')}
-            {me && !me.two_factor && <span className="ml-auto rounded-full bg-warn/15 px-1.5 text-[11px] font-medium text-warn">{t('Account.twoFactorOff')}</span>}
-          </Link>
-          <div className="my-1.5 flex rounded-lg bg-surface-2 p-1" role="radiogroup" aria-label={t('Common.theme')}>
-            {THEMES.map((th) => (
-              <button
-                key={th.id}
-                type="button"
-                role="radio"
-                aria-checked={theme === th.id}
-                aria-label={t(`Common.${th.key}`)}
-                title={t(`Common.${th.key}`)}
-                onClick={() => setTheme(th.id)}
-                className={cn('flex flex-1 cursor-pointer items-center justify-center rounded-md py-1.5 text-muted', theme === th.id && 'bg-surface text-fg shadow-sm')}
-              >
-                {th.icon}
-              </button>
-            ))}
-          </div>
           <button role="menuitem" type="button" onClick={() => logout.execute()} className="flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] text-danger hover:bg-danger/10">
             <LogOut size={15} /> {t('Auth.signOut')}
           </button>
@@ -280,7 +188,7 @@ function UserMenu({ mini }: { mini: boolean }) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t('Account.menuFor', { name })}
-        className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-fg/[0.05]', mini && 'justify-center')}
+        className={cn('flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-lg p-1.5 text-left hover:bg-fg/[0.05]', mini && 'justify-center')}
       >
         <span aria-hidden className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-accent-soft text-[11px] font-semibold text-accent">{personInitials(name)}</span>
         {!mini && (
@@ -290,6 +198,7 @@ function UserMenu({ mini }: { mini: boolean }) {
           </span>
         )}
       </button>
+      <Link to={routes.settings} aria-label={t('Settings.title')} title={t('Settings.title')} className={buttonLook({ variant: 'ghost', size: 'icon', className: mini ? 'order-first' : undefined })}><Settings size={16} aria-hidden /></Link>
     </div>
   )
 }

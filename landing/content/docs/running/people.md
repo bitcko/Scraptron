@@ -22,7 +22,7 @@ On the project's page, the **People** tab says who works on this project. **Invi
 
 ## Your whole workspace
 
-To give someone the same role on every project you have, now and later: your account menu → **Account settings** → **People in my workspace** → **Invite**.
+To give someone the same role on every project you have, now and later: **Settings** (the gear next to your name) → **Account** → **People in my workspace** → **Invite**.
 
 - They see your agents and teams too, but not your CEO Manager.
 - Change their role or **Remove** them on the same card. They find "Workspaces you're in" on their own account page, and can **Leave**.

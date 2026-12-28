@@ -130,7 +130,7 @@ describe('Floating agent', () => {
     expect(scene.pokes).toBe(1)
     const card = screen.getByRole('dialog', { name: 'What Linus is doing' })
     expect(within(card).getByText('Working on Review the release')).toBeInTheDocument()
-    expect(within(card).getByRole('link', { name: 'Agent page' })).toHaveAttribute('href', '/agents/a2')
+    expect(within(card).getByRole('link', { name: 'Agent page' })).toHaveAttribute('href', '/settings/agents/a2')
 
     // Grace waits with a chat open: pick her, and it keeps showing her.
     await user.click(within(card).getByRole('button', { name: 'Show Grace' }))

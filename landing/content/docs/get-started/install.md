@@ -35,9 +35,11 @@ Options go just before `sh`: `… | SCRAPTRON_NO_START=1 sh` installs only, and 
 
 ## Create your account
 
-Open <http://localhost:4780>. The first account is the owner (an admin). The app opens on a new chat, with **First steps** under the box to walk you through the rest. Later, **More → Overview** in the sidebar shows cards for your projects, teams, agents and the agents working now, your tasks by status, and charts of the last 14 days: agents' turns and tasks finished per day.
+Open <http://localhost:4780>. The first account is the owner (an admin). The app opens on a new chat, with **First steps** under the box to walk you through the rest. Later, **Settings → Overview** shows cards for your projects, teams, agents and the agents working now, your tasks by status, and charts of the last 14 days: agents' turns and tasks finished per day.
 
 ::shot first-steps | A new chat with the First steps checklist under it
+
+The gear next to your name opens **Settings**: your account, security, notifications and appearance; the company's agents, teams, tools and people; and your workers. **Back to chats** leaves it. When these docs name one of those pages, it is there.
 
 ## Run it from the source
 

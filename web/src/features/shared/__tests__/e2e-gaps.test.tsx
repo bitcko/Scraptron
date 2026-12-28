@@ -43,7 +43,7 @@ describe('Runs on', () => {
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('radio', { name: /^Writing/ }))
     expect(await within(dialog).findByText(/You have no machine to run its agents on yet/)).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: 'Connect a worker' })).toHaveAttribute('href', '/workers')
+    expect(within(dialog).getByRole('link', { name: 'Connect a worker' })).toHaveAttribute('href', '/settings/workers')
     await user.click(within(dialog).getByRole('combobox', { name: 'Runs on' }))
     expect(screen.queryByRole('option', { name: /Bob PC/ })).not.toBeInTheDocument()
   })

@@ -640,11 +640,11 @@ async fn tell_inviter(s: &AppState, i: &InviteRow, user: Uuid) {
         "worker" => (
             format!("{name} accepted your share of {target}"),
             "They may now use it within the share's limits. Change or remove the share under Workers → Share.".to_string(),
-            "/workers".to_string(),
+            "/settings/workers".to_string(),
             None,
         ),
         "project" => (format!("{name} joined {target}"), "Change their role on the project's People card.".into(), format!("/projects/{}?tab=people", i.target_id.unwrap_or_default()), i.target_id),
-        "workspace" => (format!("{name} joined your workspace"), "They have their role on all your projects.".into(), "/account".into(), None),
+        "workspace" => (format!("{name} joined your workspace"), "They have their role on all your projects.".into(), "/settings/account".into(), None),
         _ => return,
     };
     crate::notify::notify(s, by, crate::notify::New { kind: "invite_accepted", title, body, link, project_id, ..Default::default() }).await;

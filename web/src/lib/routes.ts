@@ -5,24 +5,35 @@ export const routes = {
   /** A new chat with this agent (in this project) picked. */
   newChat: (agentId: string, projectId?: string) => `/?agent=${agentId}${projectId ? `&project=${projectId}` : ''}`,
   chat: (id: string) => `/chat/${id}`,
-  overview: '/overview',
+  settings: '/settings',
+  overview: '/settings/overview',
   projects: '/projects',
   project: (id: string) => `/projects/${id}`,
-  teams: '/teams',
-  agents: '/agents',
-  agent: (id: string) => `/agents/${id}`,
+  teams: '/settings/teams',
+  agents: '/settings/agents',
+  agent: (id: string) => `/settings/agents/${id}`,
   tasks: '/tasks',
   ceo: '/ceo',
   office: '/office',
   projectOffice: (id: string) => `/office?project=${id}`,
-  workers: '/workers',
-  tools: '/tools',
-  usage: '/usage',
-  people: '/people',
-  demoRequests: '/demo-requests',
-  notifications: '/notifications',
-  account: '/account',
-  security: '/account/security',
+  workers: '/settings/workers',
+  tools: '/settings/tools',
+  usage: '/settings/usage',
+  people: '/settings/people',
+  demoRequests: '/settings/demo-requests',
+  notifications: '/settings/notifications',
+  account: '/settings/account',
+  security: '/settings/security',
+  appearance: '/settings/appearance',
   forgot: '/forgot',
   invite: (token: string) => `/invite/${token}`,
 } as const
+
+/**
+ * Pages that lived at the top before they moved under Settings. Saved notifications, bookmarks and messages keep
+ * those addresses, so they lead on for good.
+ */
+export const MOVED_TO_SETTINGS = ['overview', 'agents', 'teams', 'tools', 'workers', 'people', 'usage', 'demo-requests', 'account', 'notifications'] as const
+
+/** Where such an address leads now. */
+export const movedTo = (path: string) => (path.replace(/\/$/, '') === '/account/security' ? routes.security : `${routes.settings}${path}`)

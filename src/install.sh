@@ -17,11 +17,32 @@ mkdir -p "$DIR/bin"
 chmod 700 "$DIR"
 echo "Downloading scraptron from $SCRAPTRON_SERVER …"
 # The token goes to curl on stdin, not its command line (other users could read that with ps).
-if ! printf 'header = "Authorization: Bearer %s"\n' "$SCRAPTRON_WORKER_TOKEN" | curl -fsSL -K - "$SCRAPTRON_SERVER/download/scraptron?platform=$here" -o "$DIR/bin/scraptron.tmp"; then
-  echo "Could not download scraptron for $here from $SCRAPTRON_SERVER (wrong token, or the server has no build for $here yet)." >&2
-  rm -f "$DIR/bin/scraptron.tmp"
-  exit 1
-fi
+# One big file over a slow line: a cut connection is tried again, a refusal isn't.
+tmp="$DIR/bin/scraptron.tmp"
+quiet=-sS
+if [ -t 2 ]; then quiet=--progress-bar; fi
+try=1
+while :; do
+  cut=0
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$SCRAPTRON_WORKER_TOKEN" | curl "$quiet" -L -K - "$SCRAPTRON_SERVER/download/scraptron?platform=$here" -o "$tmp" -w '%{http_code}')" || cut=1
+  if [ "$cut" = 0 ] && [ "$code" = 200 ]; then break; fi
+  rm -f "$tmp"
+  if [ "$cut" = 0 ]; then
+    case "$code" in
+      401) echo "$SCRAPTRON_SERVER doesn't know this token. In Scraptron → Settings → Workers, press New token on this machine and copy the full line again." >&2 ;;
+      404) echo "$SCRAPTRON_SERVER has no scraptron for $here yet. Its admin adds it with: make worker-binaries" >&2 ;;
+      *) echo "$SCRAPTRON_SERVER answered $code instead of the download. Try again in a minute." >&2 ;;
+    esac
+    exit 1
+  fi
+  if [ "$try" = 3 ]; then
+    echo "The download from $SCRAPTRON_SERVER was cut off 3 times. Your token is not the problem: check this machine's connection and run the same line again." >&2
+    exit 1
+  fi
+  try=$((try + 1))
+  echo "The download was cut off. Trying again ($try of 3) …" >&2
+  sleep 3
+done
 chmod 755 "$DIR/bin/scraptron.tmp"
 mv "$DIR/bin/scraptron.tmp" "$DIR/bin/scraptron"
 

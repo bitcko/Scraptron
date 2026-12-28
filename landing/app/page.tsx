@@ -117,7 +117,7 @@ export default function LandingPage() {
               <h2>Tell the manager what you want built.</h2>
               <p>It reads your projects, teams and backlog, then proposes a plan: tasks, each with an agent. Nothing starts until you approve. It runs on the tool you pick (Claude Code, Codex or Gemini CLI) with the model you choose from a list, and has Scraptron&apos;s tools only: no files and no shell. Your Product Owner and Scrum Master work the same way.</p>
               <div className="app" id="chat">
-                <div className="app-bar"><span className="hex" aria-hidden="true"></span><b>CEO Manager</b><span className="muted">Shop · Claude Code · opus</span></div>
+                <div className="app-bar"><span className="hex" aria-hidden="true"></span><b>CEO Manager</b><span className="muted">All projects · Claude Code · opus</span></div>
                 <div className="messages" id="messages" aria-live="polite"></div>
                 <form className="composer" id="composer">
                   <label className="sr" htmlFor="goal">What should the crew build?</label>
@@ -252,7 +252,7 @@ export default function LandingPage() {
                   <button type="button" className="btn btn-ghost btn-small copy-btn" data-copy="connect-cmd">Copy</button>
                 </div>
                 <p className="pick-out connect-out" id="connect-out" aria-live="polite">{CONNECT_APPS[0]!.how}</p>
-                <p className="connect-note">Make a <b>Read only</b> or <b>Read and write</b> token in Security; the app&apos;s settings name its file, never the token. <a className="text-link" href="/tools">More about your tools</a></p>
+                <p className="connect-note">Make a <b>Read only</b> or <b>Read and write</b> token in Settings → Security; the app&apos;s settings name its file, never the token. <a className="text-link" href="/tools">More about your tools</a></p>
               </div>
             </div>
           </div>

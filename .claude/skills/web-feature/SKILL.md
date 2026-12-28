@@ -30,7 +30,7 @@ export type Thing = z.infer<typeof ThingSchema>
   - writes use `useAction(async (...) => unwrap(await repo.x(...)), () => t('saved'))`.
 - **Live updates:** if the server emits an event for it, refresh the key in `features/shared/live.tsx`, or reduce it in place with `useLiveEvent`. Add the event to the `LiveEvent` union.
 - **Components** are built from the UI kit (`ui/atoms`, `ui/molecules`, `ui/organisms`) and the colour tokens. Forms use react-hook-form with `Field` for label, hint and error. Ask before anything destructive with `useConfirm()`.
-- A new page needs a route in `lib/routes.ts` and `app/app.tsx`, plus a sidebar item in `features/shell/app-shell.tsx` (`GROUPS`) if people should find it there.
+- A new page needs a route in `lib/routes.ts` and `app/app.tsx`, plus a menu item: daily work in `features/shell/app-shell.tsx`, everything else in Settings' menu (`GROUPS` in `features/shell/settings-nav.tsx`).
 
 ## 3. Words
 

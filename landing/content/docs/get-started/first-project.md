@@ -39,14 +39,14 @@ Press **New chat**, pick the agent and the project under the box, and write what
 
 ## 4. Merge
 
-When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. A pull request needs **Git and GitHub** turned on for the agent (**Agents → Edit**) and its work committed first. Work a merge finds that it didn't commit is committed, as you, and the task moves to **Done**. (**Commit changes** commits it without merging, for a pull request.)
+When you are happy, **Merge into main** (the project's main branch) puts the branch there, or **Open pull request** opens one on GitHub through the machine's `gh` sign-in. A pull request needs **Git and GitHub** turned on for the agent (**Settings → Agents →** the agent **→ Edit**) and its work committed first. Work a merge finds that it didn't commit is committed, as you, and the task moves to **Done**. (**Commit changes** commits it without merging, for a pull request.)
 
 ## 5. Tasks instead of chats
 
 For work you want to track, make a **task** on the project's board and assign it to the agent. Starting it opens a chat like the one above; when the agent is done the task waits in **Review**. See [the board](/docs/guides/board) and [review](/docs/guides/review).
 
-To give agents more abilities, add skills and MCP servers on the **Tools** page: see [skills and MCP servers](/docs/guides/tools).
+To give agents more abilities, add skills and MCP servers in **Settings → Tools**: see [skills and MCP servers](/docs/guides/tools).
 
-> **Tip:** every page in the app has a **?** beside its title. Point at it for what the page is for; press it for that page's steps and a link back to these docs.
+> **Tip:** almost every page in the app has a **?** beside its title. Point at it for what the page is for; press it for that page's steps and a link back to these docs.
 
 Next: [add a second machine](/docs/get-started/second-machine).

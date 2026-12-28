@@ -24,7 +24,7 @@ src/domain/              models/ (zod schemas + types), repositories/ (interface
 src/data/                http/ (client, event stream), services/remote/ (raw JSON calls), repositories/*.impl.ts (parse with zod) and *.local.ts (in memory)
 src/ui/                  atoms, molecules, organisms, markdown.tsx, format.ts, theme.ts
 src/i18n/messages/en.json  every user-facing string
-src/lib/routes.ts        paths
+src/lib/routes.ts        paths; pages under /settings, and MOVED_TO_SETTINGS (old addresses, kept for good)
 ```
 
 - **A repository** returns `Result<T>` (`ok` / `err`) and never throws. It parses with the zod schema (`parseWith(..., Schema)`).

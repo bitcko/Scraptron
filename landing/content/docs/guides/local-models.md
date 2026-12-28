@@ -9,11 +9,11 @@ The model must be able to use tools: agents read and change files with them, and
 - **Ollama:** with Ollama running, `ollama pull qwen3:8b` (or `gpt-oss:20b`, `qwen3-coder`).
 - **LM Studio:** download a model and start its server.
 
-The worker finds it within a minute. Each machine's card on **Workers** lists its **Local models**.
+The worker finds it within a minute. Each machine's card in **Settings → Workers** lists its **Local models**.
 
 ## 2. Point the agent at it
 
-Edit the agent (it must run on Claude Code or Codex) and set **Model runs on** to **Ollama on the worker** or **LM Studio on the worker**, then pick the **Local model**. **The tool's own account** goes back to the usual model.
+Edit the agent (**Settings → Agents**) (it must run on Claude Code or Codex) and set **Model runs on** to **Ollama on the worker** or **LM Studio on the worker**, then pick the **Local model**. **The tool's own account** goes back to the usual model.
 
 The CEO Manager, the Product Owner and the Scrum Master can use one too: pick Claude Code or Codex and a local model in their **Settings**.
 

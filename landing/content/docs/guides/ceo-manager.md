@@ -32,9 +32,9 @@ It talks in plain words, because many people using Scraptron are new to software
 
 ## Its chats and plans
 
-**CEO Manager** in the sidebar opens your chat with it that has something waiting for you, or else your latest one. **New chat** starts another, with the CEO Manager picked under the box.
+**CEO Manager** in the sidebar opens your chat with it that has something waiting for you, or else your latest one. The **+** at the top of the chat starts another, with the CEO Manager picked under the box. **New chat** in the sidebar opens with the agent you used last.
 
-A plan, or a change to your company, shows **in the chat, where it was asked**. Decide there; after that it folds to how it went, and its title opens it again.
+A plan, or a change to your company, shows **in the chat, where it was asked**. Decide there; after that it folds to how it went, and a plan's title opens it again.
 
 **Plans**, at the top of its chats, opens a panel beside the chat (over it on a phone):
 
@@ -63,7 +63,7 @@ A plan waits in its chat, and in the **Plans** panel. **Read all of it** shows a
 
 ## Let it start work without you
 
-**Settings → Plan approval** decides what happens when the manager plans work:
+**Plan approval**, in the manager's own **Settings** (the button at the top of its chats), decides what happens when the manager plans work:
 
 - **Ask me before anything starts** (the default): every plan waits for you, as above.
 - **Start the recommended tasks, ask me about optional ones**: the tasks it doesn't mark optional start at once; the optional ones wait for you.
@@ -75,7 +75,7 @@ What the setting approves starts exactly as if you had pressed **Approve**: same
 
 Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits in the chat with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
 
-You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub**. Labels must already exist in the repository.
+You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub** on its **Board** tab. Labels must already exist in the repository.
 
 ## Reports
 

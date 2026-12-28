@@ -116,7 +116,7 @@ function PlanScreen() {
             <li key={t.title}><span className="n">{i + 1}</span>{t.title}<small>{t.agent} · {t.tool}</small></li>
           ))}
         </ul>
-        <div className="screen-actions"><span className="b primary">Approve plan</span><span className="b">Send back</span></div>
+        <div className="screen-actions"><span className="b primary">Approve and start 3 tasks</span><span className="b">Reject plan</span></div>
       </div>
     </>
   )
@@ -134,7 +134,7 @@ function ReviewScreen() {
           ))}
         </ul>
         <ul className="screen-checks">{r.checks.map((c) => <li key={c}>{c}</li>)}</ul>
-        <div className="screen-actions"><span className="b primary">Merge</span><span className="b">Send back</span></div>
+        <div className="screen-actions"><span className="b primary">Accept</span><span className="b">Send back</span></div>
       </div>
     </>
   )

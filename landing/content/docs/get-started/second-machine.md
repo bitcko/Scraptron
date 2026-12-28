@@ -4,7 +4,7 @@ Any Mac, Linux machine or Windows PC can run agents for you. It connects out to 
 
 ## 1. Let machines connect
 
-**Workers → Other machines → Turn on.** A second listener starts (default `0.0.0.0:4781`) that serves only the worker connection, the installers and the `scraptron` file. The app and API stay on `127.0.0.1`.
+**Settings → Workers → Other machines → Turn on.** A second listener starts (default `0.0.0.0:4781`) that serves only the worker connection, the installers and the `scraptron` file. The app and API stay on `127.0.0.1`.
 
 > **Tip:** to keep it inside a VPN, set its address to the VPN's, for example Tailscale's `100.x.y.z:4781`.
 
@@ -30,6 +30,7 @@ In a few seconds the machine shows **Online**. If it lacks git or has no agent t
 
 ## Which machine runs a chat
 
+- Pick one yourself with **Worker** under the box of a new chat: it runs there, or you are told why it can't. **Any worker** leaves it to Scraptron, by the rules below.
 - It must be online, have the agent's tool, and have room (fewer running chats than its limit).
 - The project's **preferred worker** comes first, then the server's own machine, then the least busy. The project's Product Owner and Scrum Master prefer it too, when it is one of your own machines.
 - The CEO Manager starts on the worker picked in its settings (**Worker**) when that one is online and has the tool; on **Automatic**, or when it can't, on the server's own machine (on a hosted server, your least busy one).

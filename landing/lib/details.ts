@@ -88,7 +88,7 @@ const TOOLS: DetailPage = {
       title: 'Scraptron in your own agent apps',
       intro: 'Your own app can see your projects, board and agents, add and move tasks, start or read chats, and ask the CEO Manager, as you.',
       items: [
-        { title: 'Make an access token', text: 'In Security, Access tokens. Read only can look; Read and write can also add and move work. It is shown once, and you can revoke it any time.' },
+        { title: 'Make an access token', text: 'In Settings → Security, under Access tokens for your apps. Read only can look; Read and write can also add and move work. It is shown once, and you can revoke it any time.' },
         { title: 'Connect the app', text: 'Works with Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor and VS Code. It keeps the token in one file only you can read; the app’s settings name the file, never the token.', code: 'scraptron connect claude' },
         { title: 'Apps that connect to an address', text: 'Use this address with the header Authorization: Bearer and your token.', code: 'http://127.0.0.1:4780/api/mcp' },
       ],
@@ -118,7 +118,7 @@ const SECURITY: DetailPage = {
       items: [
         { title: 'Only what they need', text: 'Agents never inherit the server’s environment, and on macOS a sandbox keeps them from its secrets, program, settings and database.' },
         { title: 'Output is untrusted', text: 'Replies render as text, never as HTML, and pictures from the web load only after you click.' },
-        { title: 'Permission modes', text: 'Ask first, Plan only, Accept edits or Full auto. The mode that runs nothing unchecked is never offered.' },
+        { title: 'Permission modes', text: 'Ask, Plan only, Accept edits or Auto. The mode that runs nothing unchecked is never offered.' },
         { title: 'Good to know', text: 'Linux and Windows workers have no sandbox yet: run the worker as a user of its own there.' },
       ],
     },
@@ -160,7 +160,7 @@ const INSTALL: DetailPage = {
     },
     {
       title: 'What agents need',
-      intro: 'Each machine that runs agents needs git and at least one of these, signed in. The Workers page shows what is missing, with the command for that machine.',
+      intro: 'Each machine that runs agents needs git and at least one of these, signed in. Settings → Workers shows what is missing, with the command for that machine.',
       items: [
         { title: 'Codex', text: 'Then sign in with codex login.', code: 'npm i -g @openai/codex' },
         { title: 'Gemini CLI', text: 'Then run gemini once to sign in.', code: 'npm i -g @google/gemini-cli' },
@@ -171,7 +171,7 @@ const INSTALL: DetailPage = {
     {
       title: 'More machines, and your data',
       items: [
-        { title: 'Add a machine', text: 'Workers, Other machines, Turn on, then Add a machine. You get a token, shown once, and an install line to paste on the other machine.' },
+        { title: 'Add a machine', text: 'Settings → Workers: turn on Other machines, then Add a machine. You get a token, shown once, and an install line to paste on the other machine.' },
         { title: 'Back up', text: 'Turn on daily backups in the app, or write everything to one file yourself.', code: 'scraptron backup --out scraptron.backup' },
         { title: 'Restore', text: 'Stop the server first. Without --replace it refuses a database that already has accounts.', code: 'scraptron restore scraptron.backup --replace' },
       ],

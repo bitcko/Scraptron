@@ -8,6 +8,7 @@
 // scripts survive class name changes.
 import fs from 'node:fs'
 import os from 'node:os'
+import path from 'node:path'
 
 /**
  * What must not show in public pictures: this computer's name, its network addresses and the home
@@ -23,6 +24,9 @@ export function privateStrings() {
   for (const list of Object.values(os.networkInterfaces())) {
     for (const a of list ?? []) if (!a.internal && a.family === 'IPv4') pairs.push([a.address, '192.168.1.20'])
   }
+  // The throwaway server's repositories, as a person's own folder.
+  const test = process.env.SCRAPTRON_TEST_DIR ?? '/tmp/scraptron-test'
+  for (const n of process.argv.slice(2, 3)) pairs.push([path.join(test, n, 'repos'), '/Users/you/projects'])
   const user = os.userInfo().username
   if (user) pairs.push([`/Users/${user}`, '/Users/you'], [`/home/${user}`, '/home/you'])
   return pairs

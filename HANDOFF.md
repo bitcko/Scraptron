@@ -1,5 +1,13 @@
 # Handoff: Scraptron
 
+## Docs (2026-12-28): every page and picture for the new app
+
+Branch `docs/new-ui-docs`. The README, `docs/APP-FLOWS-GUIDE.md`, `docs/E2E.md`, the website docs, the landing page's examples and the in-app guides name the pages where they are now (Settings → …), and tell of picking a worker, the Chats tab and plans in the chat. The README has pictures. All docs pictures are retaken with real agents, and `chat-home`, `project-chats`, `settings` and `phone-chat` are new (`scripts/docs-media/shots.json`). Pictures show the test server's folders as `/Users/you/projects`.
+
+One fix found on the way: chat lists named an assistant that isn't in your agents with its person's id ("Scrum master c6b1…"); it is left out now (`history/use-history.ts`).
+
+Checked: web and landing tests, typecheck, lint and builds; each picture looked at. The older plan documents in `docs/` describe what was planned at the time and are left as they were.
+
 ## Latest (2026-12-28): a project's Chats tab, and the phone (step 5 of 5)
 
 Branch `feat/project-chats-phone`, on top of `feat/settings-area`. No migration, no new dependency, no worker change.

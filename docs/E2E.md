@@ -18,15 +18,15 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 ## 1. Account and sign-in
 
 1. First visit: set-up screen. Create the owner account (test password from the skill).
-2. Sign out (account menu), sign in again. A wrong password says so.
-3. **Account:** change the display name and avatar; save; reload: kept.
+2. Click your name at the bottom of the sidebar → **Sign out**, sign in again. A wrong password says so.
+3. **Settings → Account:** change the display name and avatar; save; reload: kept.
 4. **Security:** turn on two-step sign-in (TOTP), see recovery codes, sign out, sign in with a code. Make new recovery codes. Turn it off.
 5. **Forgot password** link from the sign-in screen: the page answers without saying whether the address exists.
 6. **Access tokens:** create a `read` token and a `write` token, see each shown once; revoke one.
 
 ## 2. Workers
 
-1. **Workers:** the local worker is Online, with its tools (Claude Code, Codex, Gemini CLI, Antigravity CLI) and versions.
+1. **Settings → Workers:** the local worker is Online, with its tools (Claude Code, Codex, Gemini CLI, Antigravity CLI) and versions.
 2. **Add a machine:** the dialog shows the one-line install for each system (don't run it unless you have a second machine).
 3. Edit the local worker: name, idle minutes, notifications; save.
 4. **Share** the worker with a second test person (after step 3.2): `run` with a tool limit; then `view`; cancel the share.
@@ -34,14 +34,14 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 ## 3. People and workspace
 
-1. **People:** invite a second person (link); open the link in a private window, create that account.
+1. **Settings → People:** invite a second person (link); open the link in a private window, create that account.
 2. Make a reset link for them; open it; set a new password.
 3. **Workspace:** invite them as a workspace member with a role; check they see your projects with that role; remove them.
 4. **Demo requests** (if shown): the list opens.
 
 ## 4. Tools (MCP servers and skills)
 
-1. **Tools → Add MCP server:** an MCP server with one secret; the secret shows by name only after saving.
+1. **Settings → Tools → Add MCP server:** an MCP server with one secret; the secret shows by name only after saving.
 2. **Add from library:** one skill and one MCP server.
 3. Give the MCP server to an agent (step 5); delete one skill.
 
@@ -49,15 +49,15 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 1. **Projects → New:** repository = the folder `~/scratch/e2e-demo`, branch `main`, runs on the local worker. The repository check says "linked to GitHub bitcko/scraptron-e2e-demo" and `gh` signed in.
 2. Edit the project: description, then save. Leave **Worktrees in the project folder** off for now (step 7 turns it on).
-3. **Teams → New:** a team with a role; add it to the project.
-4. **Agents → New:** a Claude Code agent (Accept edits, **Git and GitHub** on), avatar, instructions; put it on the team. A second agent with git access off.
-5. **Agents → Import** from `~/.claude/agents` on the local worker: the list shows; import one.
+3. **Settings → Teams → New:** a team with a role; add it to the project.
+4. **Settings → Agents → New:** a Claude Code agent (Accept edits, **Git and GitHub** on), avatar, instructions; put it on the team. A second agent with git access off.
+5. **Settings → Agents → Import** from `~/.claude/agents` on the local worker: the list shows; import one.
 6. **Templates:** start a project's team from a template.
 7. **Members:** invite the second person to the project as viewer, then editor; cancel an invite.
 
 ## 6. A chat (Scraptron's clone of the folder)
 
-1. Open the git agent, **New chat** on the project. Ask: "Add a line to README.md, commit it, push your branch and open a pull request."
+1. **New chat:** pick the git agent, the project, a worker and a model under the box. Ask: "Add a line to README.md, commit it, push your branch and open a pull request."
 2. While it works: steps and to-do list show; send a second message (it is queued), remove a queued one, send the rest.
 3. Attach a file (and try voice input if the machine has a microphone).
 4. The agent's reply links a pull request on `bitcko/scraptron-e2e-demo`. On GitHub:
@@ -71,6 +71,10 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 10. Ask the non-git agent to edit a file: it edits, doesn't commit. **Commit changes** commits it; **Merge into main** merges it into `~/scratch/e2e-demo` (its `main` now has the change on top of "local release").
 11. **Pull request** button on a chat whose agent didn't open one: a PR opens on GitHub; pressing it again finds the same one.
 12. Merge one PR on GitHub, then start a new chat: its branch starts from GitHub's new `main` (the merged change is there, "local release" isn't).
+
+13. **History:** the chat is in the sidebar by project and by agent; search finds it; pin, rename and archive it, then show the archived ones.
+14. **Model:** change it under the box mid-chat; the next message answers on the new model. The worker is locked.
+15. **The project's Chats tab:** a project opens on it; the agent, person, worker and status filters narrow it.
 
 ## 7. Worktrees in the project folder
 
@@ -89,17 +93,18 @@ Mark each step ✅ / ❌ and write what you saw next to a ❌.
 
 ## 9. CEO Manager, Product Owner, Scrum Master
 
-1. **CEO Manager:** ask for a plan on the project. It proposes; approve one task, change another, reject one. Approved tasks start (or queue).
+1. **CEO Manager:** ask for a plan on the project. The plan shows in the chat, and under **Plans** at the top; approve one task, change another, reject one. Approved tasks start (or queue).
 2. Manager settings: tool, model, extra instructions; save.
 3. Import GitHub issues from `bitcko/scraptron-e2e-demo` (**Import from GitHub** on the project's **Board** tab): as tasks, and to the Product Owner.
 4. **Write an issue** on the project's page: title, body, a label; it opens on `bitcko/scraptron-e2e-demo`. Then ask the CEO Manager to write one: it uses its `create_issue` tool and replies with the link.
 5. **Product Owner** in the project's chat: proposes stories; approve them: they go to the backlog.
 6. **Scrum Master:** propose a sprint, start it, add a stand-up schedule; close the sprint: the retro starts; save its outcome.
 
-## 10. Office, dashboard, usage, notes, files, notifications
+## 10. Office, overview, settings, phone, usage, notes, files, notifications
 
 1. **Office:** the 3D office loads; agents at desks; start a task from an agent there; add teams.
-2. **Dashboard:** counts match; the Running now tree in the sidebar shows working chats.
+2. **Settings → Overview:** counts match; a green dot in the sidebar marks a working chat. An old address (`/workers`) leads to its page in Settings; **Back to chats** returns.
+   - At 390 px: the top bar's menu, a chat's name and **New chat**; the pickers open as sheets.
 3. **Usage:** turns and hours per project and agent; a share's use against its caps.
 4. **Notes (memory):** add, edit and delete a note for the agent; a new chat mentions it.
 5. **Files** in the project's **Notes and files** tab: browse and open a file.

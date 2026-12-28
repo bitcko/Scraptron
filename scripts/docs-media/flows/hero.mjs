@@ -35,7 +35,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   rec.pause()
   log('waiting for the work and the review')
   const tasks = await until(async () => {
-    const ts = (await api('GET', `/tasks?project_id=${seed.tip}`)).filter((t) => !tasksBefore.has(t.id) && t.kind !== 'subtask')
+    const ts = (await api('GET', `/tasks?project_id=${seed.tip}`)).filter((t) => !tasksBefore.has(t.id) && t.kind !== 'subtask' && !['proposed', 'rejected'].includes(t.status))
     return ts.length && ts.every((t) => t.status === 'review' && t.review_verdict) ? ts : null
   }, 25, 'the review')
   const task = tasks[0]

@@ -1,6 +1,6 @@
 # The board
 
-Every project has a Kanban board, on its page's **Board** tab. Moving a card does what its column means.
+Every project has a Kanban board, on its page's **Board** tab. Moving a card does what its column means. **Tasks** in the sidebar shows every project's cards on one board.
 
 ## Columns
 

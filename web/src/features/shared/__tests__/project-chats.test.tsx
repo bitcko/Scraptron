@@ -56,6 +56,17 @@ describe('A project’s chats', () => {
   })
 })
 
+describe('An assistant’s chat', () => {
+  it('shows its name without its person’s id', async () => {
+    const c = await company()
+    const all = (c.container.sessions as LocalSessionRepository).sessions
+    Object.assign(all.find((s) => s.id === c.mine)!, { agent_id: 'sm', agent_name: 'scrum-master-c6b13772c47040d080150423b9b03b19' })
+    renderApp(<AppRoutes />, { ...c, route: `/projects/${c.project}` })
+    const panel = within(await screen.findByRole('tabpanel', {}, { timeout: 4000 }))
+    expect(await panel.findByRole('link', { name: /Fix the cart.*Scrum master · You/ })).toBeInTheDocument()
+  })
+})
+
 describe('On a phone', () => {
   const was = window.matchMedia
   beforeEach(() => {

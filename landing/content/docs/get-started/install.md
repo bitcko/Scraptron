@@ -39,7 +39,7 @@ Open <http://localhost:4780>. The first account is the owner (an admin). The app
 
 ::shot first-steps | A new chat with the First steps checklist under it
 
-The gear next to your name opens **Settings**: your account, security, notifications and appearance; the company's agents, teams, tools and people; and your workers. **Back to chats** leaves it. When these docs name one of those pages, it is there.
+The gear next to your name opens **Settings**: your account, security, notifications and appearance; the company's overview, agents, teams, tools, usage and (for admins) people; and your workers. **Back to chats** leaves it. When these docs name one of those pages, it is there.
 
 ## Run it from the source
 

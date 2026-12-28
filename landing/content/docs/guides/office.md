@@ -9,7 +9,7 @@ See who is working at a glance: in a 3D office where every agent has a desk. (Yo
 - Every team has a rug in its colour, and every agent a desk with a robot. While an agent works, its eyes, screen and desk glow; idle robots stay dim. Name tags show each agent's role and open tasks.
 - The CEO Manager stands in front, before a board of what is being worked on now and what is next.
 - Agents that aren't working go to the **Lounge**, and beam back to their desk when a chat starts.
-- Click a robot or its name tag to open its panel: **Tasks** (with **Start**) and **Chat**. Click the manager to chat with it right there.
+- Click a robot or its name tag to open its panel: **Tasks** (with **Start**) and **Chat**. Click the manager to chat with it right there. Its plans are approved in its own chat: the line above the chat says how many wait and opens it.
 
 **Moving around:** drag to turn, scroll to zoom, hold Space and drag to move the view, or use the arrow keys.
 
@@ -27,7 +27,7 @@ The office is made for a bigger screen. On a phone, tap a robot to chat, or use 
 
 ## Bring in agents you already have
 
-Agents you made for Claude Code or Codex on your own machine can become Scraptron agents: **Agents → Import agents**.
+Agents you made for Claude Code or Codex on your own machine can become Scraptron agents: **Settings → Agents → Import agents**.
 
 1. **From:** one of your own machines, connected as a worker. A machine shared with you isn't read.
 2. **Agents of:** Claude Code reads `~/.claude/agents` on that machine; Codex reads `~/.codex/agents` (or `$CODEX_HOME/agents`).

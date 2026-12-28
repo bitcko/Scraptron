@@ -28,15 +28,15 @@ To give someone the same role on every project you have, now and later: **Settin
 - Change their role or **Remove** them on the same card. They find "Workspaces you're in" on their own account page, and can **Leave**.
 - Your projects carry your name for them ("Sam's project"), so they can tell yours from their own.
 
-To run agents on your machines they also need a worker share: **Workers → Share** on the machine. The share says which tools and projects they may use, the most an agent may do there, and how many of their chats may run at once.
+To run agents on your machines they also need a worker share: **Settings → Workers → Share** on the machine. The share says which tools and projects they may use, the most an agent may do there, and how many of their chats may run at once.
 
 ## Teams
 
-People in a team get their team role on every project the team works on, or their own role there if it is higher. Set it on the **Teams** page with the team's **People and roles**, where agents can have a role in the team too (like "Lead").
+People in a team get their team role on every project the team works on, or their own role there if it is higher. Set it on **Settings → Teams** with the team's **People and roles**, where agents can have a role in the team too (like "Lead").
 
 ## Admins
 
-The first account is the owner and the first admin. Admins open the **People** page:
+The first account is the owner and the first admin. Admins open **Settings → People**:
 
 - **Invite someone** makes an account invite, with **Make invite link**.
 - Each account is an **Admin** or a **Member**. **Remove** deletes an account; what it owned becomes yours.

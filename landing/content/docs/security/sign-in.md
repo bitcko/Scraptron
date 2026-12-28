@@ -24,13 +24,13 @@ When you turn it on you get 10 recovery codes. If you lose your phone, each sign
 On the sign-in page, **Forgot your password?**, then your account's email.
 
 - A server that sends email mails you a link to choose a new password. It works for one hour.
-- A server without email shows your request to its admins under **Password reset requests** on the **People** page. They **Make reset link** and send it to you.
+- A server without email shows your request to its admins under **Password reset requests** in **Settings → People**. They **Make reset link** and send it to you.
 
 Using the link signs you out everywhere else. Two-factor sign-in, if you use it, stays on.
 
 ## Locked out
 
-- **Lost your phone and your recovery codes:** an admin can turn off your two-factor sign-in on the **People** page. Turn it on again from **Security** afterwards.
+- **Lost your phone and your recovery codes:** an admin can turn off your two-factor sign-in in **Settings → People**. Turn it on again from **Security** afterwards.
 - **The owner, with no other admin:** on the server's machine, run:
 
 ```bash

@@ -411,6 +411,15 @@ A chat keeps its full context (Claude Code and Codex resume their own sessions).
 
 **Reading a chat:** each reply shows who wrote it and when; the agent's steps and to-do list sit under its name. The line at the top says whether it is ready or working, where it runs, its branch and cost, with **Changes** for the diff. Scroll up to read and new messages wait below a **Jump to latest** button. The box grows as you type: **Enter** sends, **Shift Enter** adds a line.
 
+**Which model a chat runs on:** its agent's, unless the chat was given its own. A chat whose agent has no model set goes on with the tool's default from its next message, also when it ran on another one before. A chat started from a task is named after the task.
+
+**Chats over the API** (the server part of the coming chat-first app; no screen uses these yet):
+- `POST /api/sessions` takes a `model` beside `worker_id`, and `POST /api/manager/chat` takes both for a new conversation with your CEO Manager. A picked worker is binding: if the chat can't start there, it says why.
+- `GET /api/sessions/options` lists the workers a chat could start on, why not on the others, and the models there.
+- `PATCH /api/sessions/{id}` renames a chat or changes its `model` (`null` for the agent's own) from the next message. A chat stays on its tool, and on its local model server. A Codex chat needs an updated worker.
+- `GET /api/sessions/history` pages, filters and searches your chats; `PUT /api/sessions/{id}/mark` pins or archives one, for you alone.
+- `GET /api/plans` and `GET /api/manager/changes` take `session_id` and `before`; everything still waiting for you is always listed.
+
 **Window size** (every chat: CEO Manager, agents, the office, Product Owner, Scrum Master): the buttons at the right of the chat's top bar **Minimize** it to that bar (click the line under it, or **Show chat**, to bring it back) or make it **Full screen** (**Exit full screen** or **Esc** to go back). What you typed stays.
 
 **Talk instead of typing, and hear replies** (agents and the CEO Manager alike):

@@ -61,6 +61,20 @@ pub fn args(agent: &AgentSpec, session: &str, resume: bool) -> Vec<String> {
     a
 }
 
+/// The model a new chat here gets when none is picked. A resumed chat must name it: left out, Claude Code goes
+/// on with the chat's last model, so going back to Default would change nothing.
+fn default_model(cwd: &Path) -> String {
+    let set = |v: &Value| v.as_str().and_then(|m| crate::validate::model(m).ok()).filter(|m| !m.is_empty());
+    // Claude Code's own order: the environment, then the project's settings (`--setting-sources`).
+    if let Some(m) = std::env::var("ANTHROPIC_MODEL").ok().and_then(|m| set(&json!(m))) {
+        return m;
+    }
+    ["settings.local.json", "settings.json"]
+        .iter()
+        .find_map(|f| set(&serde_json::from_str::<Value>(&std::fs::read_to_string(cwd.join(".claude").join(f)).ok()?).ok()?["model"]))
+        .unwrap_or_else(|| "default".into())
+}
+
 /// Who the agent is, its instructions, and how Scraptron's chat tools work: the same for every tool.
 pub fn system_prompt(agent: &AgentSpec) -> String {
     let who = if agent.display_name.is_empty() {
@@ -162,8 +176,11 @@ pub fn spawn(
     cwd: &Path,
     extra: &[String],
 ) -> std::io::Result<Child> {
-    cmd.args(args(agent, session, resume))
-        .args(extra)
+    cmd.args(args(agent, session, resume));
+    if resume && agent.model.is_empty() {
+        cmd.arg(format!("--model={}", default_model(cwd)));
+    }
+    cmd.args(extra)
         .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -469,6 +486,20 @@ mod tests {
             .windows(2)
             .any(|w| w[0] == "--resume" && w[1] == "abc"));
         assert!(!a.iter().any(|x| x.contains("dangerously")));
+    }
+
+    #[test]
+    fn a_resumed_chat_without_a_model_names_the_default() {
+        let dir = std::env::temp_dir().join(format!("scraptron-default-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(dir.join(".claude")).unwrap();
+        assert_eq!(default_model(&dir), "default");
+        std::fs::write(dir.join(".claude/settings.json"), r#"{"model":"sonnet"}"#).unwrap();
+        assert_eq!(default_model(&dir), "sonnet");
+        std::fs::write(dir.join(".claude/settings.local.json"), r#"{"model":"opus[1m]"}"#).unwrap();
+        assert_eq!(default_model(&dir), "opus[1m]", "the local file comes first");
+        std::fs::write(dir.join(".claude/settings.local.json"), r#"{"model":"--dangerous"}"#).unwrap();
+        assert_eq!(default_model(&dir), "sonnet", "a repository's file can't add an option");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

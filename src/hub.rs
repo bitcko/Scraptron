@@ -31,6 +31,8 @@ pub enum UiEvent {
     Queue { session_id: Uuid, queued: Value },
     /// Something a person should know (only their browsers get it).
     Notification { user_id: Uuid, notification: Value },
+    /// A person pinned or archived a chat: their own business, so only their browsers get it.
+    Mark { user_id: Uuid, session_id: Uuid, pinned: bool, archived: bool },
 }
 
 #[derive(Debug, Clone, Serialize)]

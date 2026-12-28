@@ -131,6 +131,20 @@ impl Codex {
             .map_err(|_| "Codex did not answer in time".to_string())?
     }
 
+    /// The model a new thread here would get: the person's (or the project's) Codex config, else Codex's own
+    /// default. `None` when this Codex can't say.
+    async fn default_model(&mut self, cwd: &Path) -> Option<String> {
+        let id = self.send("config/read", json!({ "cwd": cwd })).await.ok()?;
+        if let Ok(r) = self.response(id).await {
+            if let Some(m) = r["config"]["model"].as_str().filter(|m| !m.is_empty()) {
+                return Some(m.to_string());
+            }
+        }
+        let id = self.send("model/list", json!({})).await.ok()?;
+        let r = self.response(id).await.ok()?;
+        r["data"].as_array()?.iter().find(|m| m["isDefault"] == true)?["id"].as_str().map(str::to_string)
+    }
+
     /// Starts `codex app-server`, initializes, and starts a new thread or resumes `resume_thread`.
     /// `mcp`: extra MCP servers for this thread (Scraptron's tools), as Codex config `mcp_servers`.
     /// `env`: an extra account's folder (`CODEX_HOME`), when the chat runs on one.
@@ -203,8 +217,21 @@ impl Codex {
 
         let result = match resume_thread {
             Some(thread) => {
+                let mut params = json!({ "threadId": thread, "cwd": cwd, "approvalPolicy": "never", "config": config });
+                // Unnamed, Codex goes on with the thread's last model, so the default is named too.
+                let model = if agent.model.is_empty() {
+                    // Asked a moment only: a Codex that can't say goes on as it did.
+                    let d = tokio::time::timeout(Duration::from_secs(15), c.default_model(cwd)).await.ok().flatten();
+                    if d.is_none() {
+                        tracing::warn!("codex: its default model isn't known; the chat goes on with its last one");
+                    }
+                    d
+                } else { Some(agent.model.clone()) };
+                if let Some(m) = model {
+                    params["model"] = json!(m);
+                }
                 let id = c
-                    .send("thread/resume", with_sandbox(json!({ "threadId": thread, "cwd": cwd, "approvalPolicy": "never", "config": config }), profiles, sandbox))
+                    .send("thread/resume", with_sandbox(params, profiles, sandbox))
                     .await
                     .map_err(io)?;
                 c.response(id).await?

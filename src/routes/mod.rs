@@ -35,6 +35,7 @@ pub mod memory;
 pub mod notifications;
 mod activity;
 mod agents;
+pub mod chats;
 mod dashboard;
 pub mod manager;
 mod manager_org;

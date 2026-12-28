@@ -408,6 +408,11 @@ struct ChatBody {
     prompt: String,
     #[serde(default)]
     session_id: Option<Uuid>,
+    /// For a new conversation: one of the person's own workers, and a model.
+    #[serde(default)]
+    worker_id: Option<Uuid>,
+    #[serde(default)]
+    model: Option<String>,
     /// Files the person attached (`POST /api/uploads`): the manager reads them with `read_file`.
     #[serde(default)]
     uploads: Vec<Uuid>,
@@ -416,6 +421,9 @@ struct ChatBody {
 /// A new manager conversation, or the next message in one.
 async fn chat(State(s): State<AppState>, actor: Actor, Json(b): Json<ChatBody>) -> ApiResult<Json<Session>> {
     let agent_id = manager_for(&s.db, actor.id).await?;
+    if b.session_id.is_some() && (b.worker_id.is_some() || b.model.is_some()) {
+        return Err(AppError::bad("A worker and a model are picked when a conversation starts. Change the model on the chat itself."));
+    }
     let files = super::uploads::waiting(&s.db, actor.id, &b.uploads).await?;
     let id = match b.session_id {
         Some(id) => {
@@ -426,7 +434,7 @@ async fn chat(State(s): State<AppState>, actor: Actor, Json(b): Json<ChatBody>) 
             super::sessions::send_or_queue_files(&s, id, &b.prompt, Some(actor.id), &files).await?;
             id
         }
-        None => start_chat(&s, &actor, NewChat { uploads: &files, ..NewChat::new(agent_id, None, &b.prompt) }).await?,
+        None => start_chat(&s, &actor, NewChat { uploads: &files, worker: b.worker_id, model: b.model.as_deref(), ..NewChat::new(agent_id, None, &b.prompt) }).await?,
     };
     Ok(Json(fetch(&s.db, id).await?))
 }
@@ -510,9 +518,13 @@ async fn load_plan(db: &sqlx::PgPool, id: Uuid) -> ApiResult<Plan> {
 #[derive(Deserialize)]
 struct PlanFilter {
     status: Option<String>,
+    /// Only those proposed in this chat.
+    session_id: Option<Uuid>,
+    /// The last decided plan of the page before: the next decided ones.
+    before: Option<Uuid>,
 }
 
-/// Plans for the projects you can see.
+/// Plans for the projects you can see, newest first: every one that waits, and the last 50 decided.
 async fn list_plans(
     State(s): State<AppState>,
     actor: Actor,
@@ -520,9 +532,19 @@ async fn list_plans(
 ) -> ApiResult<Json<Vec<Plan>>> {
     let roles = access::project_roles(&s.db, &actor).await?;
     let ids: Vec<Uuid> = roles.keys().copied().collect();
-    let rows = sqlx::query_as::<_, PlanRow>(&format!("{PLAN_SELECT} WHERE ($1::text IS NULL OR pl.status = $1) AND pl.project_id = ANY($2) ORDER BY pl.created_at DESC LIMIT 50"))
+    let rows = sqlx::query_as::<_, PlanRow>(&format!(
+        "{PLAN_SELECT} WHERE pl.id IN (
+             (SELECT id FROM plans WHERE status = 'pending' AND $4::uuid IS NULL AND ($1::text IS NULL OR status = $1) AND project_id = ANY($2) AND ($3::uuid IS NULL OR pm_session_id = $3))
+             UNION ALL
+             (SELECT id FROM plans WHERE status <> 'pending' AND ($1::text IS NULL OR status = $1) AND project_id = ANY($2) AND ($3::uuid IS NULL OR pm_session_id = $3)
+                AND ($4::uuid IS NULL OR (created_at, id) < (SELECT b.created_at, b.id FROM plans b WHERE b.id = $4 AND b.project_id = ANY($2)))
+              ORDER BY created_at DESC, id DESC LIMIT 50))
+         ORDER BY pl.created_at DESC, pl.id DESC"
+    ))
         .bind(f.status)
         .bind(&ids)
+        .bind(f.session_id)
+        .bind(f.before)
         .fetch_all(&s.db)
         .await?;
     let mut out = Vec::with_capacity(rows.len());

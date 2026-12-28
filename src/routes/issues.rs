@@ -266,7 +266,7 @@ async fn import(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
                     sessions::send_or_queue(&s, c, &prompt, Some(actor.id)).await?;
                     c
                 }
-                None => sessions::start_chat(&s, &actor, NewChat::new(po, Some(id), &prompt)).await?,
+                None => sessions::start_chat(&s, &actor, NewChat { auto: true, ..NewChat::new(po, Some(id), &prompt) }).await?,
             };
             Ok(Json(json!({ "session_id": session, "message": format!("The Product Owner is turning {} issues into stories. They'll wait for your approval on the project page.", i.issues.len()) })))
         }

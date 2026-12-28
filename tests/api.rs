@@ -2491,7 +2491,7 @@ async fn a_worker_missing_tools_tells_its_person(db: PgPool) {
     let w = world(db).await;
     let wid: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id) VALUES ('Linux box', 'x', $1) RETURNING id").bind(w.owner).fetch_one(&w.db).await.unwrap();
     let _rx = w.online(wid);
-    let hello = |tools: Tools| WorkerMsg::Hello { name: "box".into(), hostname: "box".into(), os: "linux".into(), version: "0.1.0".into(), tools, platform: "Linux-x86_64".into(), binary_sha256: String::new(), run: None, busy: vec![], turns: None };
+    let hello = |tools: Tools| WorkerMsg::Hello { name: "box".into(), hostname: "box".into(), os: "linux".into(), version: "0.1.0".into(), tools, platform: "Linux-x86_64".into(), binary_sha256: String::new(), run: None, busy: vec![], turns: None, can: vec![] };
     let mine = || async { Call::new("GET", "/api/notifications").as_user(&w.cookie).send(&w.app).await.1["items"].as_array().unwrap().iter().filter(|n| n["kind"] == "worker_tools").cloned().collect::<Vec<Value>>() };
     let only_git = Tools { git: Some("git 2.47".into()), ..Default::default() };
 
@@ -3607,7 +3607,7 @@ async fn a_worker_is_told_of_a_new_build_once(db: PgPool) {
     let w = world(db).await;
     let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
     let platform = scraptron::network::platform();
-    let hello = |sha: &str| WorkerMsg::Hello { name: "box".into(), hostname: "box".into(), os: "macos".into(), version: "0.1.0".into(), tools: Default::default(), platform: platform.clone(), binary_sha256: sha.into(), run: Some(Uuid::new_v4()), busy: vec![], turns: Some(vec![]) };
+    let hello = |sha: &str| WorkerMsg::Hello { name: "box".into(), hostname: "box".into(), os: "macos".into(), version: "0.1.0".into(), tools: Default::default(), platform: platform.clone(), binary_sha256: sha.into(), run: Some(Uuid::new_v4()), busy: vec![], turns: Some(vec![]), can: vec![] };
     let updates = |rx: &mut UnboundedReceiver<ServerMsg>| std::iter::from_fn(|| rx.try_recv().ok()).filter(|m| matches!(m, ServerMsg::Update { .. })).count();
     // The build is hashed off the runtime: told a moment later.
     async fn soon(rx: &mut UnboundedReceiver<ServerMsg>, count: impl Fn(&mut UnboundedReceiver<ServerMsg>) -> usize) -> usize {
@@ -8185,4 +8185,556 @@ async fn worktrees_in_the_project_folder_are_its_owners_choice(db: PgPool) {
     assert_eq!((s, &v["worktrees_in_folder"]), (StatusCode::OK, &json!(false)), "{v}");
     let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({"worktrees_in_folder": true})).send(&w.app).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+}
+
+// ----- chat history, pins, names, workers and models (the chat-first app) -----
+
+impl World {
+    async fn get(&self, cookie: &str, path: &str) -> Value {
+        let (s, v) = by(cookie, "GET", path).send(&self.app).await;
+        assert_eq!(s, StatusCode::OK, "{path}: {v}");
+        v
+    }
+    /// The titles a history page shows, in order.
+    async fn history(&self, cookie: &str, query: &str) -> Vec<String> {
+        self.get(cookie, &format!("/api/sessions/history?{query}")).await["items"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap().to_string()).collect()
+    }
+    /// An idle chat with this title, last used `ago` minutes ago.
+    async fn titled(&self, agent: Uuid, user: Uuid, worker: Uuid, title: &str, ago: i32) -> Uuid {
+        let id = self.session(agent, user, worker, "idle").await;
+        sqlx::query("UPDATE sessions SET title = $2, updated_at = now() - make_interval(mins => $3) WHERE id = $1").bind(id).bind(title).bind(ago).execute(&self.db).await.unwrap();
+        id
+    }
+    async fn origin(&self, chat: Uuid) -> (String, String) {
+        sqlx::query_as("SELECT origin, title FROM sessions WHERE id = $1").bind(chat).fetch_one(&self.db).await.unwrap()
+    }
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chat_says_where_it_came_from(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let rita = w.agent(json!({"name": "rita"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let (s, c) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": sara, "project_id": w.project, "prompt": "Fix the header"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    assert_eq!((c["origin"].as_str(), c["title"].as_str()), (Some("person"), Some("Fix the header")));
+
+    // A task's chat has the task's name, not the first line of its brief.
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id) VALUES ($1, 'Add login', 'approved', $2) RETURNING id").bind(w.project).bind(sara).fetch_one(&w.db).await.unwrap();
+    let (s, v) = by(&w.cookie, "POST", &format!("/api/tasks/{task}/start")).json(json!({})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let chat: Uuid = sqlx::query_scalar("SELECT session_id FROM tasks WHERE id = $1").bind(task).fetch_one(&w.db).await.unwrap();
+    assert_eq!(w.origin(chat).await, ("task".into(), "Add login".into()));
+
+    // Its automatic review was typed by nobody.
+    by(&w.cookie, "PATCH", &format!("/api/projects/{}", w.project)).json(json!({"reviewer_id": rita})).send(&w.app).await;
+    sqlx::query("UPDATE tasks SET status = 'review' WHERE id = $1").bind(task).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET status = 'idle' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    runs(&mut rx);
+    scraptron::routes::review::start_review(&w.state, task).await;
+    let review = runs_soon(&mut rx, 1).await[0].0;
+    assert_eq!(w.origin(review).await.0, "auto");
+
+    // A teammate's question.
+    let asking = w.session(sara, w.owner, wid, "running").await;
+    w.agent(json!({"name": "kai"})).await;
+    let (s, e) = w.pm(asking, "POST", "/api/pm/ask", Some(json!({"agent": "kai", "message": "Is the API ready?"}))).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let asked: Uuid = sqlx::query_scalar("SELECT to_session FROM agent_messages").fetch_one(&w.db).await.unwrap();
+    assert_eq!(w.origin(asked).await.0, "agent");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn old_chats_get_their_origin_and_titles(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let typed = w.titled(sara, w.owner, wid, "Typed", 1).await;
+    let asked = w.titled(sara, w.owner, wid, "From Kai: hi", 2).await;
+    let worked = w.titled(sara, w.owner, wid, "Task from the CEO, approved plan for MyApp: Add login", 3).await;
+    let reviewed = w.titled(sara, w.owner, wid, "Review the task", 4).await;
+    for (chat, role) in [(typed, "user"), (typed, "agent"), (asked, "agent"), (asked, "user"), (worked, "user"), (reviewed, "user")] {
+        sqlx::query("INSERT INTO session_messages (session_id, role, text) VALUES ($1, $2, 'x')").bind(chat).bind(role).execute(&w.db).await.unwrap();
+    }
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, review_session_id) VALUES ($1, 'Add login', $2) RETURNING id").bind(w.project).bind(reviewed).fetch_one(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET task_id = $2 WHERE id = $1").bind(worked).bind(task).execute(&w.db).await.unwrap();
+
+    let sql = include_str!("../migrations/0063_chat_history.sql");
+    let filling = &sql[sql.find("-- Chats from before.").unwrap()..];
+    sqlx::raw_sql(filling).execute(&w.db).await.unwrap();
+    assert_eq!(w.origin(typed).await, ("person".into(), "Typed".into()), "only the first message counts");
+    assert_eq!(w.origin(asked).await.0, "agent");
+    assert_eq!(w.origin(worked).await, ("task".into(), "Add login".into()));
+    assert_eq!(w.origin(reviewed).await, ("auto".into(), "Review the task".into()));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn history_shows_only_what_you_may_see(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (_, stranger) = w.person("ann", "admin").await;
+    let (wendy, wendy_cookie) = w.person("wendy", "member").await;
+    w.member(bob, "viewer").await;
+    sqlx::query("INSERT INTO workspace_members (owner_id, user_id, role) VALUES ($1, $2, 'viewer')").bind(w.owner).bind(wendy).execute(&w.db).await.unwrap();
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    w.titled(sara, bob, wid, "Bob's own", 1).await;
+    // The owner's manager conversation is theirs alone.
+    let manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();
+    sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id, worker_id, updated_at) VALUES ($1, $2, 'claude', 'With the CEO', 'idle', $3, $4, now() - interval '9 minutes')").bind(Uuid::new_v4()).bind(manager).bind(w.owner).bind(wid).execute(&w.db).await.unwrap();
+
+    assert_eq!(w.history(&w.cookie, "").await, ["Bob's own", "Fix checkout", "With the CEO"]);
+    assert_eq!(w.history(&w.cookie, "mine=true").await, ["Fix checkout", "With the CEO"]);
+    assert_eq!(w.history(&bob_cookie, "").await, ["Bob's own", "Fix checkout"]);
+    assert_eq!(w.history(&wendy_cookie, "").await, ["Bob's own", "Fix checkout"]);
+    assert_eq!(w.history(&stranger, "").await, Vec::<String>::new(), "an admin gets nothing extra");
+    let mark = format!("/api/sessions/{chat}/mark");
+    assert_eq!(by(&stranger, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    // Seeing it is enough to pin it.
+    let (s, v) = by(&bob_cookie, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await;
+    assert_eq!((s, v), (StatusCode::OK, json!({"pinned": true, "archived": false})));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn history_pages_and_searches(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Mira"})).await;
+    let kai = w.agent(json!({"name": "kai"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let one = w.titled(sara, w.owner, wid, "One", 1).await;
+    w.titled(sara, w.owner, wid, "Two", 2).await;
+    w.titled(kai, w.owner, wid, "100% done", 3).await;
+    w.titled(kai, w.owner, wid, "1000 done", 4).await;
+    let five = w.titled(kai, w.owner, wid, "Five", 5).await;
+    // Two chats of the same moment aren't lost between pages.
+    sqlx::query("UPDATE sessions SET updated_at = (SELECT updated_at FROM sessions WHERE title = '1000 done') WHERE title = '100% done'").execute(&w.db).await.unwrap();
+
+    let mut seen: Vec<String> = vec![];
+    let mut before = String::new();
+    for page in 0..3 {
+        let v = w.get(&w.cookie, &format!("/api/sessions/history?limit=2{before}")).await;
+        let titles: Vec<String> = v["items"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap().into()).collect();
+        assert_eq!(titles.len(), if page < 2 { 2 } else { 1 }, "{v}");
+        seen.extend(titles);
+        assert_eq!(v["next"].is_null(), page == 2, "{v}");
+        before = format!("&before={}", v["next"].as_str().unwrap_or(""));
+        // Meanwhile a chat on the first page gets a message.
+        sqlx::query("UPDATE sessions SET updated_at = now() WHERE id = $1").bind(one).execute(&w.db).await.unwrap();
+    }
+    let mut all = seen.clone();
+    all.sort();
+    all.dedup();
+    assert_eq!((seen.len(), all.len()), (5, 5), "{seen:?}");
+    assert_eq!(by(&w.cookie, "GET", "/api/sessions/history?before=nonsense").send(&w.app).await.0, StatusCode::BAD_REQUEST);
+
+    assert_eq!(w.history(&w.cookie, "q=100%25").await, ["100% done"], "signs are found as they are");
+    assert_eq!(w.history(&w.cookie, "q=_").await, Vec::<String>::new());
+    assert_eq!(w.history(&w.cookie, "q=mira").await.len(), 2, "by the agent's name");
+    assert_eq!(w.history(&w.cookie, "q=myapp").await.len(), 5, "by the project's name");
+    assert_eq!(w.history(&w.cookie, &format!("agent_id={kai}")).await.len(), 3);
+    assert_eq!(w.history(&w.cookie, &format!("project_id={}", Uuid::new_v4())).await.len(), 0);
+    assert_eq!(w.history(&w.cookie, &format!("worker_id={wid}&limit=1")).await.len(), 1);
+    sqlx::query("UPDATE sessions SET status = 'running', origin = 'auto' WHERE id = $1").bind(five).execute(&w.db).await.unwrap();
+    assert_eq!(w.history(&w.cookie, "status=running").await, ["Five"]);
+    assert_eq!(w.history(&w.cookie, "origin=person,task").await.len(), 4);
+    assert_eq!(by(&w.cookie, "GET", "/api/sessions/history?origin=robot").send(&w.app).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn pins_and_archives_are_your_own(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    w.titled(sara, w.owner, wid, "Other", 1).await;
+    let mark = format!("/api/sessions/{chat}/mark");
+    let mut events = w.state.hub.subscribe();
+    by(&w.cookie, "PUT", &mark).json(json!({"pinned": true})).send(&w.app).await;
+    let e = events.recv().await.unwrap();
+    assert!(matches!(e, scraptron::hub::UiEvent::Mark { user_id, session_id, pinned: true, archived: false } if user_id == w.owner && session_id == chat), "{e:?}");
+    assert_eq!(w.history(&w.cookie, "pinned=true").await, ["Fix checkout"]);
+    assert_eq!(w.history(&bob_cookie, "pinned=true").await, Vec::<String>::new());
+
+    // Archived: gone from the list for its person, not for others. The pin is kept.
+    let (_, v) = by(&w.cookie, "PUT", &mark).json(json!({"archived": true})).send(&w.app).await;
+    assert_eq!(v, json!({"pinned": true, "archived": true}));
+    assert_eq!(w.history(&w.cookie, "").await, ["Other"]);
+    assert_eq!(w.history(&w.cookie, "archived=true").await, ["Fix checkout"]);
+    assert_eq!(w.history(&bob_cookie, "").await, ["Other", "Fix checkout"]);
+    let one = w.get(&w.cookie, &format!("/api/sessions/{chat}")).await;
+    assert_eq!((one["pinned"].as_bool(), one["archived"].as_bool()), (Some(true), Some(true)));
+    assert_eq!(w.get(&bob_cookie, &format!("/api/sessions/{chat}")).await["archived"], false);
+
+    // A new turn brings it back.
+    let (s, e) = by(&w.cookie, "POST", &format!("/api/sessions/{chat}/messages")).json(json!({"prompt": "go on"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    assert_eq!(w.history(&w.cookie, "").await, ["Fix checkout", "Other"]);
+    let mut told = false;
+    while let Ok(e) = events.try_recv() {
+        told |= matches!(e, scraptron::hub::UiEvent::Mark { user_id, pinned: true, archived: false, .. } if user_id == w.owner);
+    }
+    assert!(told, "an open tab hears that it is back");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chat_can_be_renamed(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (vic, vic_cookie) = w.person("vic", "member").await;
+    w.member(bob, "editor").await;
+    w.member(vic, "viewer").await;
+    let chat = w.titled(sara, w.owner, wid, "Fix checkout", 5).await;
+    let path = format!("/api/sessions/{chat}");
+    let rename = |cookie: &str, title: &str| by(cookie, "PATCH", &path).json(json!({ "title": title }));
+    let before: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT updated_at FROM sessions WHERE id = $1").bind(chat).fetch_one(&w.db).await.unwrap();
+    let (s, v) = rename(&w.cookie, "  Checkout total  ").send(&w.app).await;
+    assert_eq!((s, v["title"].as_str()), (StatusCode::OK, Some("Checkout total")), "{v}");
+    let after: chrono::DateTime<chrono::Utc> = sqlx::query_scalar("SELECT updated_at FROM sessions WHERE id = $1").bind(chat).fetch_one(&w.db).await.unwrap();
+    assert_eq!(before, after, "a new name doesn't move it up the list");
+    for bad in ["", "   ", &"x".repeat(81)] {
+        assert_eq!(rename(&w.cookie, bad).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad:?}");
+    }
+    assert_eq!(rename(&w.cookie, &"é".repeat(80)).send(&w.app).await.0, StatusCode::OK);
+    // Looking isn't renaming, and neither is an editor who may not drive this chat.
+    assert_eq!(rename(&vic_cookie, "Mine").send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(rename(&bob_cookie, "Mine").send(&w.app).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chats_own_model_reaches_the_worker(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "model": "sonnet"})).await;
+    let (_, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let start = |model: Value| by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": sara, "project_id": w.project, "prompt": "hi", "model": model}));
+    for bad in ["--dangerous", "two words", &"x".repeat(81)] {
+        assert_eq!(start(json!(bad)).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    let (s, c) = start(json!("opus")).send(&w.app).await;
+    assert_eq!((s, c["model"].as_str()), (StatusCode::CREATED, Some("opus")), "{c}");
+    assert_eq!(runs(&mut rx)[0].2.model, "opus");
+    // The agent moves to another tool: the chat stays on its own tool and model.
+    sqlx::query("UPDATE agents SET provider = 'codex', model = 'gpt-x' WHERE id = $1").bind(sara).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET status = 'idle'").execute(&w.db).await.unwrap();
+    by(&w.cookie, "POST", &format!("/api/sessions/{}/messages", id_of(&c))).json(json!({"prompt": "go on"})).send(&w.app).await;
+    let next = runs(&mut rx).remove(0).2;
+    assert_eq!((next.provider.as_str(), next.model.as_str()), ("claude", "opus"));
+    // None picked: the agent's own.
+    let (_, c) = start(Value::Null).send(&w.app).await;
+    assert!(c["model"].is_null());
+    assert_eq!(runs(&mut rx)[0].2.model, "gpt-x");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_ceo_runs_where_you_picked(db: PgPool) {
+    let w = world(db).await;
+    let (local, mut local_rx) = w.worker("This Mac", w.owner, 8).await;
+    sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(local).execute(&w.db).await.unwrap();
+    let (studio, mut studio_rx) = w.worker("Studio", w.owner, 8).await;
+    let codex_tools = json!({"claude": null, "codex": "1", "git": "2", "models": {"codex": ["gpt-best"]}});
+    sqlx::query("UPDATE workers SET tools = $2 WHERE id = $1").bind(studio).bind(codex_tools).execute(&w.db).await.unwrap();
+    let ask = |body: Value| by(&w.cookie, "POST", "/api/manager/chat").json(body);
+
+    let (s, c) = ask(json!({"prompt": "hi"})).send(&w.app).await;
+    assert_eq!((s, c["worker_id"].clone()), (StatusCode::OK, json!(local)), "as before: {c}");
+    assert_eq!(runs(&mut local_rx).len(), 1);
+    let (s, c) = ask(json!({"prompt": "hi", "worker_id": studio, "model": "gpt-best"})).send(&w.app).await;
+    assert_eq!((s, c["worker_id"].clone(), c["provider"].as_str(), c["model"].as_str()), (StatusCode::OK, json!(studio), Some("codex"), Some("gpt-best")), "{c}");
+    assert_eq!(runs(&mut studio_rx)[0].2.model, "gpt-best");
+    // On Codex by Scraptron's choice, the chat takes no Claude model later either; a name nobody lists is theirs to try.
+    let path = format!("/api/sessions/{}", id_of(&c));
+    sqlx::query("UPDATE workers SET can = '{change_model}'").execute(&w.db).await.unwrap();
+    for (model, code) in [("opus", StatusCode::CONFLICT), ("claude-opus-5-6", StatusCode::CONFLICT), ("gpt-new", StatusCode::OK), ("gpt-best", StatusCode::OK)] {
+        let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({ "model": model })).send(&w.app).await;
+        assert_eq!(s, code, "{model}: {e}");
+    }
+    // Only a new chat takes them.
+    let (s, _) = ask(json!({"prompt": "hi", "session_id": c["id"], "worker_id": local})).send(&w.app).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // A model of the wrong tool, on a manager whose tool Scraptron picks.
+    let (s, e) = ask(json!({"prompt": "hi", "worker_id": studio, "model": "opus"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("Codex"), "{e}");
+    // The picker says the same, also before Codex has listed its models.
+    let manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();
+    for listed in [true, false] {
+        if !listed {
+            sqlx::query("UPDATE workers SET tools = tools - 'models' WHERE id = $1").bind(studio).execute(&w.db).await.unwrap();
+        }
+        let o = w.get(&w.cookie, &format!("/api/sessions/options?agent_id={manager}&model=opus")).await;
+        let there = o["workers"].as_array().unwrap().iter().find(|x| x["id"] == json!(studio)).unwrap().clone();
+        assert_eq!((there["ok"].as_bool(), there["why"].clone(), o["any"]["ok"].as_bool()), (Some(false), e["error"].clone(), Some(true)), "{o}");
+    }
+    // A full name is Claude Code's too.
+    assert_eq!(ask(json!({"prompt": "hi", "worker_id": local, "model": "claude-opus-5-6"})).send(&w.app).await.0, StatusCode::OK);
+    assert_eq!(runs(&mut local_rx)[0].2.model, "claude-opus-5-6");
+    // Never someone else's, not even one shared with you.
+    let (bob, _) = w.person("bob", "member").await;
+    let (theirs, _rx) = w.worker("Bob's", bob, 8).await;
+    w.share(theirs, w.owner, "auto").await;
+    assert_eq!(ask(json!({"prompt": "hi", "worker_id": theirs})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    // No tool, then offline: it says so instead of running elsewhere.
+    sqlx::query("UPDATE workers SET tools = '{\"claude\":null,\"git\":\"2\"}' WHERE id = $1").bind(studio).execute(&w.db).await.unwrap();
+    let (s, e) = ask(json!({"prompt": "hi", "worker_id": studio})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("Studio"), "{e}");
+    let off: Uuid = sqlx::query_scalar("INSERT INTO workers (name, token_hash, owner_id, tools) VALUES ('Off', 'off', $1, '{\"claude\":\"2\"}') RETURNING id").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let (s, e) = ask(json!({"prompt": "hi", "worker_id": off})).send(&w.app).await;
+    assert!(s == StatusCode::CONFLICT && e["error"].as_str().unwrap().contains("offline"), "{e}");
+    // Its own account fixes the machine.
+    let account: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(local).fetch_one(&w.db).await.unwrap();
+    sqlx::query("UPDATE agents SET account_id = $2 WHERE id = $1").bind(manager).bind(account).execute(&w.db).await.unwrap();
+    let (s, e) = ask(json!({"prompt": "hi", "worker_id": studio})).send(&w.app).await;
+    assert!(s == StatusCode::CONFLICT && e["error"].as_str().unwrap().contains("Work"), "{e}");
+    assert_eq!(runs(&mut local_rx).len() + runs(&mut studio_rx).len(), 0, "nothing ran anywhere else");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn assistants_take_no_worker_or_model(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(wid).execute(&w.db).await.unwrap();
+    let po = scraptron::routes::product_owner::product_owner_for(&w.db, w.owner).await.unwrap();
+    let sm = scraptron::routes::scrum::scrum_master_for(&w.db, w.owner).await.unwrap();
+    for (who, name, extra) in [(po, "Product Owner", json!({"worker_id": wid})), (po, "Product Owner", json!({"model": "opus"})), (sm, "Scrum Master", json!({"worker_id": wid})), (sm, "Scrum Master", json!({"model": "opus"}))] {
+        let mut b = json!({"agent_id": who, "project_id": w.project, "prompt": "hi"});
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let (s, e) = by(&w.cookie, "POST", "/api/sessions").json(b).send(&w.app).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+        assert!(e["error"].as_str().unwrap().contains(name), "{e}");
+    }
+    // Someone else's isn't even there.
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    assert_eq!(by(&bob_cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "hi", "worker_id": wid})).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    let (s, c) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": po, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    assert_eq!(by(&w.cookie, "PATCH", &format!("/api/sessions/{}", id_of(&c))).json(json!({"model": "opus"})).send(&w.app).await.0, StatusCode::CONFLICT);
+}
+
+/// For every worker the pickers list: may it start there, by the list and by starting it? With the same words.
+async fn picker_agrees(w: &World, cookie: &str, agent: Uuid, project: Uuid, what: &str) -> Value {
+    let o = w.get(cookie, &format!("/api/sessions/options?agent_id={agent}&project_id={project}")).await;
+    let start = |worker: Value| by(cookie, "POST", "/api/sessions").json(json!({"agent_id": agent, "project_id": project, "prompt": "hi", "worker_id": worker}));
+    let mut all: Vec<(Value, Value)> = o["workers"].as_array().unwrap().iter().map(|x| (x["id"].clone(), x.clone())).collect();
+    all.push((Value::Null, o["any"].clone()));
+    for (id, said) in all {
+        let (s, v) = start(id).send(&w.app).await;
+        assert_eq!(said["ok"].as_bool().unwrap(), s == StatusCode::CREATED, "{what}: {said} but {s} {v}");
+        if s == StatusCode::CREATED {
+            sqlx::query("DELETE FROM sessions WHERE id = $1").bind(id_of(&v)).execute(&w.db).await.unwrap();
+        } else {
+            assert_eq!(said["why"], v["error"], "{what}");
+        }
+    }
+    o
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_picker_and_the_start_agree(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "model": "sonnet"})).await;
+    let (mac, _rx) = w.worker("Mac", w.owner, 1).await;
+    let (bare, _rx2) = w.worker("Bare", w.owner, 4).await;
+    sqlx::query("UPDATE workers SET tools = '{\"claude\":null,\"git\":\"2\"}' WHERE id = $1").bind(bare).execute(&w.db).await.unwrap();
+    sqlx::query("INSERT INTO workers (name, token_hash, owner_id, tools) VALUES ('Off', 'off', $1, '{\"claude\":\"2\"}')").bind(w.owner).execute(&w.db).await.unwrap();
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    let (_, vic_cookie) = w.person("vic", "member").await;
+    w.member(bob, "editor").await;
+
+    let o = picker_agrees(&w, &w.cookie, sara, w.project, "offline, no tool, free").await;
+    let names: Vec<&str> = o["workers"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["Bare", "Mac", "Off"]);
+    assert_eq!((o["default_model"].as_str(), o["fixed"].is_null(), o["workers"][1]["tool"].as_str()), (Some("sonnet"), true, Some("claude")));
+    assert!(o["workers"][1]["models"].as_array().unwrap().contains(&json!("opus")), "{o}");
+
+    // Full.
+    let busy = w.session(sara, w.owner, mac, "running").await;
+    let o = picker_agrees(&w, &w.cookie, sara, w.project, "full").await;
+    assert!(o["workers"][1]["why"].as_str().unwrap().contains("1/1"), "{o}");
+    sqlx::query("DELETE FROM sessions WHERE id = $1").bind(busy).execute(&w.db).await.unwrap();
+
+    // A repository that is a folder: only on its owner's machines.
+    let local: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id, repo_url) VALUES ('Here', $1, '/tmp/here') RETURNING id").bind(bob).fetch_one(&w.db).await.unwrap();
+    w.member_of(local, w.owner, "editor").await;
+    assert_eq!(picker_agrees(&w, &w.cookie, sara, local, "someone else's folder").await["any"]["ok"], false);
+
+    // Nobody sees machines they can't run on; a share shows up with its limits.
+    assert_eq!(w.get(&bob_cookie, &format!("/api/sessions/options?agent_id={sara}&project_id={}", w.project)).await["workers"], json!([]));
+    w.share(mac, bob, "auto").await;
+    let o = picker_agrees(&w, &bob_cookie, sara, w.project, "shared").await;
+    assert_eq!(o["workers"].as_array().unwrap().len(), 1);
+    sqlx::query("UPDATE workers SET max_sessions = 8 WHERE id = $1").bind(mac).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE worker_shares SET max_sessions = 1").execute(&w.db).await.unwrap();
+    let mine = w.session(sara, bob, mac, "running").await;
+    let o = picker_agrees(&w, &bob_cookie, sara, w.project, "share full").await;
+    assert!(o["workers"][0]["why"].as_str().unwrap().contains("share"), "{o}");
+    sqlx::query("DELETE FROM sessions WHERE id = $1").bind(mine).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE worker_shares SET providers = '{codex}'").execute(&w.db).await.unwrap();
+    assert_eq!(picker_agrees(&w, &bob_cookie, sara, w.project, "share without the tool").await["workers"][0]["ok"], false);
+    sqlx::query("UPDATE worker_shares SET providers = '{claude}', cap_turns = 1").execute(&w.db).await.unwrap();
+    let used = w.session(sara, bob, mac, "idle").await;
+    sqlx::query("INSERT INTO turns (session_id, turn, worker_id, user_id, agent_id, project_id, provider) VALUES ($1, 1, $2, $3, $4, $5, 'claude')").bind(used).bind(mac).bind(bob).bind(sara).bind(w.project).execute(&w.db).await.unwrap();
+    assert_eq!(picker_agrees(&w, &bob_cookie, sara, w.project, "cap used up").await["workers"][0]["ok"], false);
+    sqlx::query("UPDATE worker_shares SET access = 'view'").execute(&w.db).await.unwrap();
+    assert_eq!(w.get(&bob_cookie, &format!("/api/sessions/options?agent_id={sara}&project_id={}", w.project)).await["workers"], json!([]), "looking at a machine isn't running on it");
+
+    // Not on the project at all.
+    assert_eq!(by(&vic_cookie, "GET", &format!("/api/sessions/options?agent_id={sara}&project_id={}", w.project)).send(&w.app).await.0, StatusCode::NOT_FOUND);
+
+    // The project's account fixes the machine, and so does a project's folder.
+    let account: Uuid = sqlx::query_scalar("INSERT INTO worker_accounts (worker_id, tool, label, status) VALUES ($1, 'claude', 'Work', 'ready') RETURNING id").bind(mac).fetch_one(&w.db).await.unwrap();
+    sqlx::query("INSERT INTO project_accounts (project_id, tool, account_id) VALUES ($1, 'claude', $2)").bind(w.project).bind(account).execute(&w.db).await.unwrap();
+    let o = picker_agrees(&w, &w.cookie, sara, w.project, "project account").await;
+    assert_eq!(o["fixed"]["worker_name"], "Mac", "{o}");
+    let folder: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id, workspace_kind, folder, preferred_worker_id) VALUES ('Notes', $1, 'folder', '/tmp/notes', $2) RETURNING id").bind(w.owner).bind(mac).fetch_one(&w.db).await.unwrap();
+    let o = picker_agrees(&w, &w.cookie, sara, folder, "folder project").await;
+    assert_eq!(o["fixed"]["worker_id"], json!(mac), "{o}");
+    // A project with no place to work: nothing can start, and why.
+    let empty: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id) VALUES ('Empty', $1) RETURNING id").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    assert_eq!(picker_agrees(&w, &w.cookie, sara, empty, "no repository").await["any"]["ok"], false);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_pickers_know_the_ceo(db: PgPool) {
+    let w = world(db).await;
+    let (local, _rx) = w.worker("Mac", w.owner, 8).await;
+    sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(local).execute(&w.db).await.unwrap();
+    let (bob, _) = w.person("bob", "member").await;
+    let (theirs, _rx2) = w.worker("Bob's", bob, 8).await;
+    w.share(theirs, w.owner, "auto").await;
+    let manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();
+    let o = w.get(&w.cookie, &format!("/api/sessions/options?agent_id={manager}")).await;
+    assert_eq!(o["workers"].as_array().unwrap().len(), 1, "only your own: {o}");
+    assert_eq!((o["workers"][0]["ok"].as_bool(), o["workers"][0]["tool"].as_str(), o["any"]["ok"].as_bool()), (Some(true), Some("claude"), Some(true)), "{o}");
+    let po = scraptron::routes::product_owner::product_owner_for(&w.db, w.owner).await.unwrap();
+    assert_eq!(by(&w.cookie, "GET", &format!("/api/sessions/options?agent_id={po}&project_id={}", w.project)).send(&w.app).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chats_model_can_change(db: PgPool) {
+    use scraptron::protocol::{Tools, CHANGE_MODEL};
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "model": "sonnet"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    let chat = w.session(sara, w.owner, wid, "idle").await;
+    let path = format!("/api/sessions/{chat}");
+    let change = |m: Value| by(&w.cookie, "PATCH", &path).json(json!({ "model": m }));
+    let model_of_next = async |rx: &mut UnboundedReceiver<ServerMsg>| {
+        let (s, e) = by(&w.cookie, "POST", &format!("{path}/messages")).json(json!({"prompt": "go on"})).send(&w.app).await;
+        assert_eq!(s, StatusCode::OK, "{e}");
+        sqlx::query("UPDATE sessions SET status = 'idle'").execute(&w.db).await.unwrap();
+        let a = runs(rx).remove(0).2;
+        (a.model, a.local)
+    };
+    let (s, v) = change(json!("opus")).send(&w.app).await;
+    assert_eq!((s, v["model"].as_str()), (StatusCode::OK, Some("opus")), "{v}");
+    assert_eq!(model_of_next(&mut rx).await.0, "opus");
+    for bad in ["-x", "", "a b"] {
+        assert_eq!(change(json!(bad)).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad:?}");
+    }
+    // A name alone leaves the model, and null goes back to the agent's.
+    by(&w.cookie, "PATCH", &path).json(json!({"title": "New"})).send(&w.app).await;
+    assert_eq!(model_of_next(&mut rx).await.0, "opus");
+    let (_, v) = change(Value::Null).send(&w.app).await;
+    assert!(v["model"].is_null());
+    assert_eq!(model_of_next(&mut rx).await.0, "sonnet");
+    assert_eq!(by(&bob_cookie, "PATCH", &path).json(json!({"model": "opus"})).send(&w.app).await.0, StatusCode::FORBIDDEN);
+
+    // Codex on a worker from before: it would go on with the old model, so it isn't offered.
+    sqlx::query("UPDATE sessions SET provider = 'codex' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    let (s, e) = change(json!("gpt-best")).send(&w.app).await;
+    assert_eq!((s, e["error"].as_str()), (StatusCode::CONFLICT, Some("Update this worker to change the model.")));
+    assert_eq!(w.get(&w.cookie, &path).await["model_lock"], "Update this worker to change the model.");
+    w.says(wid, WorkerMsg::Hello { name: "a".into(), hostname: "a".into(), os: "macos".into(), version: "0.1.0".into(), tools: Tools::default(), platform: String::new(), binary_sha256: String::new(), run: None, busy: vec![], turns: None, can: vec![CHANGE_MODEL.into()] }).await;
+    assert_eq!(change(json!("gpt-best")).send(&w.app).await.0, StatusCode::OK);
+    assert!(w.get(&w.cookie, &path).await["model_lock"].is_null());
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_chat_stays_on_its_kind_of_model(db: PgPool) {
+    let w = world(db).await;
+    let loco = w.agent(json!({"name": "loco", "local": "ollama", "model": "qwen3:8b"})).await;
+    let (wid, mut rx) = w.worker("Gpu", w.owner, 8).await;
+    let tools = json!({"claude": "2", "git": "2", "local": [{"provider": "ollama", "name": "qwen3:8b"}, {"provider": "ollama", "name": "llama3.1"}, {"provider": "lmstudio", "name": "other"}]});
+    sqlx::query("UPDATE workers SET tools = $2 WHERE id = $1").bind(wid).bind(tools).execute(&w.db).await.unwrap();
+    let o = w.get(&w.cookie, &format!("/api/sessions/options?agent_id={loco}&project_id={}", w.project)).await;
+    assert_eq!((o["local"].as_str(), o["workers"][0]["models"].clone()), (Some("ollama"), json!(["qwen3:8b", "llama3.1"])), "{o}");
+    let missing = w.get(&w.cookie, &format!("/api/sessions/options?agent_id={loco}&project_id={}&model=phi4", w.project)).await;
+    assert_eq!(missing["workers"][0]["ok"], false, "{missing}");
+
+    let (s, c) = by(&w.cookie, "POST", "/api/sessions").json(json!({"agent_id": loco, "project_id": w.project, "prompt": "hi", "model": "llama3.1"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CREATED, "{c}");
+    let a = runs(&mut rx).remove(0).2;
+    assert_eq!((a.local.as_str(), a.model.as_str()), ("ollama", "llama3.1"));
+    let path = format!("/api/sessions/{}", id_of(&c));
+    // A cloud model isn't on that server.
+    let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({"model": "opus"})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert_eq!(by(&w.cookie, "PATCH", &path).json(json!({"model": "qwen3:8b"})).send(&w.app).await.0, StatusCode::OK);
+    // The agent moves to the cloud: this chat doesn't follow it there through "Default".
+    sqlx::query("UPDATE agents SET local_server = '', model = 'opus' WHERE id = $1").bind(loco).execute(&w.db).await.unwrap();
+    let (s, e) = by(&w.cookie, "PATCH", &path).json(json!({"model": null})).send(&w.app).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("Start a new chat"), "{e}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn waiting_plans_are_never_cut(db: PgPool) {
+    let w = world(db).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let manager = scraptron::routes::manager::manager_for(&w.db, w.owner).await.unwrap();
+    let mut chats = vec![];
+    for _ in 0..2 {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id, worker_id) VALUES ($1, $2, 'claude', 'plan', 'idle', $3, $4)").bind(id).bind(manager).bind(w.owner).bind(wid).execute(&w.db).await.unwrap();
+        chats.push(id);
+    }
+    // 60 waiting ones, older than 60 decided ones; the first of each came from the second chat.
+    let from = "CASE WHEN n = 1 THEN $3::uuid ELSE $2::uuid END, CASE WHEN n <= 60 THEN 'pending' ELSE 'approved' END, now() - make_interval(mins => 200 - n) FROM generate_series(1, 120) n";
+    sqlx::query(&format!("INSERT INTO plans (project_id, summary, pm_session_id, status, created_at) SELECT $1, n::text, {from}")).bind(w.project).bind(chats[0]).bind(chats[1]).execute(&w.db).await.unwrap();
+    sqlx::query(&format!("INSERT INTO manager_changes (user_id, kind, summary, pm_session_id, status, created_at) SELECT $1, 'create_agent', n::text, {from}")).bind(w.owner).bind(chats[0]).bind(chats[1]).execute(&w.db).await.unwrap();
+
+    for path in ["/api/plans", "/api/manager/changes"] {
+        let page = async |q: String| w.get(&w.cookie, &format!("{path}?{q}")).await.as_array().unwrap().clone();
+        let waiting = |v: &[Value]| v.iter().filter(|p| p["status"] == "pending").count();
+        let first = page(String::new()).await;
+        assert_eq!((first.len(), waiting(&first)), (110, 60), "{path}");
+        assert_eq!(first[0]["summary"], "120", "newest first");
+        let last = first.iter().rfind(|p| p["status"] != "pending").unwrap();
+        let rest = page(format!("before={}", last["id"].as_str().unwrap())).await;
+        assert_eq!((rest.len(), waiting(&rest)), (10, 0), "{path}");
+        assert_eq!(page("status=pending".into()).await.len(), 60);
+        let one = page(format!("session_id={}", chats[1])).await;
+        assert_eq!((one.len(), one[0]["pm_session_id"].clone()), (1, json!(chats[1])), "{path}");
+    }
+}
+
+/// Pins are personal: other browsers on the project never hear of them.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn pin_events_reach_only_their_person(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let (bob, bob_cookie) = w.person("bob", "member").await;
+    w.member(bob, "editor").await;
+    let chat = w.session(sara, w.owner, wid, "idle").await;
+    let open = async |cookie: &str| {
+        let req = Request::get("/api/events").header("host", "localhost:4780").header("cookie", format!("scraptron_session={cookie}")).body(Body::empty()).unwrap();
+        w.app.clone().oneshot(req).await.unwrap().into_body()
+    };
+    let (mut mine, mut theirs) = (open(&w.cookie).await, open(&bob_cookie).await);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    by(&w.cookie, "PUT", &format!("/api/sessions/{chat}/mark")).json(json!({"pinned": true})).send(&w.app).await;
+    let got = next(&mut mine).await.expect("their own browser hears of it");
+    assert!(String::from_utf8_lossy(&got).contains(r#""type":"mark""#), "{got:?}");
+    assert!(next(&mut theirs).await.is_none());
 }

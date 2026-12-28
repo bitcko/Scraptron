@@ -167,8 +167,8 @@ pub async fn events(
             let session_id = match &e {
                 UiEvent::Session { session } => session.get("id").and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok()),
                 UiEvent::Message { session_id, .. } | UiEvent::Delta { session_id, .. } | UiEvent::Queue { session_id, .. } => Some(*session_id),
-                UiEvent::Notification { user_id, .. } if *user_id != actor.id => return None,
-                UiEvent::Plan { .. } | UiEvent::Sprint { .. } | UiEvent::Worker { .. } | UiEvent::Notification { .. } => None,
+                UiEvent::Notification { user_id, .. } | UiEvent::Mark { user_id, .. } if *user_id != actor.id => return None,
+                UiEvent::Plan { .. } | UiEvent::Sprint { .. } | UiEvent::Worker { .. } | UiEvent::Notification { .. } | UiEvent::Mark { .. } => None,
             };
             if let Some(id) = session_id {
                 let known = {
@@ -490,15 +490,17 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             run: _,
             busy: _,
             turns: _,
+            can,
         } => {
             let (before, is_local): (serde_json::Value, bool) = sqlx::query_as("SELECT tools, is_local FROM workers WHERE id = $1").bind(worker_id).fetch_one(&s.db).await?;
             let missing = newly_missing(&before, &tools);
-            sqlx::query("UPDATE workers SET hostname = $2, os = $3, version = $4, tools = $5, last_seen = now() WHERE id = $1")
+            sqlx::query("UPDATE workers SET hostname = $2, os = $3, version = $4, tools = $5, can = $6, last_seen = now() WHERE id = $1")
                 .bind(worker_id)
                 .bind(hostname)
                 .bind(os)
                 .bind(version)
                 .bind(serde_json::to_value(tools).unwrap_or_default())
+                .bind(can)
                 .execute(&s.db)
                 .await?;
             s.hub.emit(UiEvent::Worker {

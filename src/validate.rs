@@ -64,6 +64,15 @@ pub const LOCAL_SERVERS: &[&str] = &["", "ollama", "lmstudio"];
 /// start at once, or the whole plan does.
 pub const PLAN_APPROVALS: &[&str] = &["ask", "recommended", "all"];
 
+/// A model's name as a tool takes it (`sonnet`, `gpt-5-codex`), safe on a command line. Empty: the tool's default.
+pub fn model(value: &str) -> Result<String, AppError> {
+    let m = text("Model", value, 80)?;
+    if m.starts_with('-') || m.chars().any(char::is_whitespace) {
+        return Err(AppError::bad("Model must be a model name like sonnet or gpt-5-codex."));
+    }
+    Ok(m)
+}
+
 /// A local model's name, safe on a command line and in a TOML string: letters, digits and `._:/@-`,
 /// not starting with `-` (`qwen3:8b`, `hf.co/org/model:Q4_K_M`).
 pub fn is_local_model(m: &str) -> bool {

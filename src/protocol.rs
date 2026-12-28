@@ -500,6 +500,9 @@ pub struct LocalModel {
     pub name: String,
 }
 
+/// In `Hello.can`: a Codex chat goes on with the model it is given, not the one it started on.
+pub const CHANGE_MODEL: &str = "change_model";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerMsg {
@@ -534,6 +537,9 @@ pub enum WorkerMsg {
         /// The turns it works on, or has an unconfirmed end of. `None`: an older worker.
         #[serde(default)]
         turns: Option<Vec<(Uuid, i64)>>,
+        /// What its program can do that an older one can't (every version so far calls itself 0.1.0).
+        #[serde(default)]
+        can: Vec<String>,
     },
     Status {
         session_id: Uuid,

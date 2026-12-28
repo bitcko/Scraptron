@@ -432,6 +432,7 @@ async fn try_review(s: &AppState, task: Uuid) -> ApiResult<bool> {
     // On the machine that did the work, so its branch or folder is there.
     let mut c = NewChat::new(reviewer, Some(r.project_id), &prompt);
     c.worker = work.worker_id;
+    c.auto = true;
     let id = match sessions::start_chat(s, &actor, c).await {
         Ok(id) => id,
         // Its machine is full or away: the review waits, and the scheduler asks again when there is room.

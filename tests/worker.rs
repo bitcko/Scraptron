@@ -168,6 +168,25 @@ printf '{"event":"step_update","step_update":{"step_index":2,"state":"DONE","ste
 printf '{"event":"result","result":{"conversation_id":"%s","status":"SUCCESS","response":"x"}}\n' "$conv"
 "#;
 
+/// Codex's app-server, as far as chats use it: its requests about threads and turns are kept in `codex-log`.
+const FAKE_CODEX: &str = r#"#!/bin/sh
+case "$1" in --version) echo "codex-cli 0.172.0"; exit 0 ;; esac
+case "$*" in *app-server*) ;; *) exit 1 ;; esac
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+  case "$line" in
+    *'"method":"thread/'*|*'"method":"turn/'*) printf '%s\n' "$line" >> "$SCRAPTRON_FAKE_DIR/codex-log" ;;
+  esac
+  case "$line" in
+    *'"method":"config/read"'*) printf '{"id":%s,"result":{"config":{"model":null}}}\n' "$id" ;;
+    *'"method":"model/list"'*) printf '{"id":%s,"result":{"data":[{"id":"gpt-old","isDefault":false},{"id":"gpt-best","isDefault":true}]}}\n' "$id" ;;
+    *'"method":"thread/'*) printf '{"id":%s,"result":{"thread":{"id":"thread-1"}}}\n' "$id" ;;
+    *'"method":"turn/start"'*) printf '{"id":%s,"result":{}}\n{"method":"turn/completed","params":{"turn":{"status":"completed"}}}\n' "$id" ;;
+    *'"id":'*) printf '{"id":%s,"result":{}}\n' "$id" ;;
+  esac
+done
+"#;
+
 fn fake_dir() -> &'static PathBuf {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
@@ -181,6 +200,7 @@ fn fake_dir() -> &'static PathBuf {
         };
         exec("claude", FAKE);
         exec("gemini", FAKE_GEMINI);
+        exec("codex", FAKE_CODEX);
         exec("agy", FAKE_AGY);
         // Notifications this machine would show, one line each.
         exec("notifier", "#!/bin/sh\nprintf '%s|%s\\n' \"$1\" \"$2\" >> \"$SCRAPTRON_FAKE_DIR/shown\"\n");
@@ -190,6 +210,7 @@ fn fake_dir() -> &'static PathBuf {
         unsafe {
             std::env::set_var("SCRAPTRON_CLAUDE", dir.join("claude"));
             std::env::set_var("SCRAPTRON_GEMINI", dir.join("gemini"));
+            std::env::set_var("SCRAPTRON_CODEX", dir.join("codex"));
             std::env::set_var("SCRAPTRON_ANTIGRAVITY", dir.join("agy"));
             std::env::set_var("SCRAPTRON_ANTIGRAVITY_SETTINGS", dir.join("agy-settings.json"));
             std::env::set_var("SCRAPTRON_NOTIFIER", dir.join("notifier"));
@@ -1436,4 +1457,63 @@ async fn a_project_on_an_account_runs_its_agents_there(db: PgPool) {
     let home = o.root.parent().unwrap().to_path_buf();
     let dir = scraptron::worker::accounts::folder(&home, acc);
     o.has_said(chat, &format!("account={}", dir.display())).await;
+}
+
+/// Codex goes on with a thread's last model unless the next one is named: so the chat's model is, and "Default"
+/// is named too.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn codex_resumes_with_the_chosen_model(db: PgPool) {
+    let o = Office::new(db).await;
+    o.until("the worker says what it can do", 10, || async { sqlx::query_scalar::<_, bool>("SELECT 'change_model' = ANY(can) FROM workers WHERE id = $1").bind(o.worker).fetch_one(&o.db).await.unwrap() }).await;
+    sqlx::query("UPDATE agents SET provider = 'codex'").execute(&o.db).await.unwrap();
+    let root = o.root.to_str().unwrap().to_string();
+    // The model named each time this chat's thread was started or resumed.
+    let named = || -> Vec<(String, Option<String>)> {
+        let all = std::fs::read_to_string(fake_dir().join("codex-log")).unwrap_or_default();
+        all.lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|v| v["params"]["cwd"].as_str().is_some_and(|c| c.starts_with(&root)))
+            .map(|v| (v["method"].as_str().unwrap().to_string(), v["params"]["model"].as_str().map(str::to_string)))
+            .collect()
+    };
+    let start = |m: Option<&str>| ("thread/start".to_string(), m.map(str::to_string));
+    let resume = |m: &str| ("thread/resume".to_string(), Some(m.to_string()));
+
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    assert_eq!(named(), [start(None)]);
+    let set = async |model: Option<&str>| {
+        sqlx::query("UPDATE sessions SET model = $2, local_server = CASE WHEN $2::text IS NULL THEN NULL ELSE '' END WHERE id = $1").bind(chat).bind(model).execute(&o.db).await.unwrap();
+    };
+    set(Some("gpt-old")).await;
+    o.say(chat, "again").await;
+    o.until("resumed on the new model", 10, || async { named().len() == 2 }).await;
+    o.becomes(chat, "idle").await;
+    assert_eq!(named()[1], resume("gpt-old"));
+    // The same model: the process goes on.
+    o.say(chat, "and again").await;
+    o.becomes(chat, "idle").await;
+    assert_eq!(named().len(), 2);
+    set(None).await;
+    o.say(chat, "back").await;
+    o.until("resumed on the default", 10, || async { named().len() == 3 }).await;
+    assert_eq!(named()[2], resume("gpt-best"));
+}
+
+/// Claude Code too goes on with a resumed chat's last model unless one is named.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn claude_goes_back_to_its_default_model(db: PgPool) {
+    let o = Office::new(db).await;
+    sqlx::query("UPDATE agents SET model = ''").execute(&o.db).await.unwrap();
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    assert!(!starts(chat)[0].1.contains("--model="), "{:?}", starts(chat));
+    for (model, want) in [(Some("haiku"), "--model=haiku "), (None, "--model=default ")] {
+        let before = starts(chat).len();
+        sqlx::query("UPDATE sessions SET model = $2, local_server = CASE WHEN $2::text IS NULL THEN NULL ELSE '' END WHERE id = $1").bind(chat).bind(model).execute(&o.db).await.unwrap();
+        o.say(chat, "go on").await;
+        o.until("started again on it", 10, || async { starts(chat).len() == before + 1 }).await;
+        assert!(starts(chat)[before].1.contains(want), "{:?}", starts(chat));
+        o.becomes(chat, "idle").await;
+    }
 }

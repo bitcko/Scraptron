@@ -195,6 +195,7 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
         run: Some(me),
         busy: sessions.busy(),
         turns: Some(sessions.turns()),
+        can: vec![crate::protocol::CHANGE_MODEL.into()],
     };
     sink.send(Message::Text(serde_json::to_string(&hello)?.into())).await?;
     *connected = true;

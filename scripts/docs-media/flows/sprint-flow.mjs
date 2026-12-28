@@ -105,7 +105,8 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
   log('waiting for work to start')
   await sleep(30000)
   await tab.goto(planning, 3500)
-  await tab.scrollTo('Scrum Master', 'start')
+  // The page fits: scrolling would only push the sidebar up.
+  await tab.waitFor('Close sprint')
   await shot('sprint-card')
   await tab.goto('/office', 7000)
   rec.resume()

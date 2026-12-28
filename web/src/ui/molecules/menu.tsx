@@ -75,7 +75,7 @@ export function Menu({ label, icon, items, className }: { label: string; icon: R
                 setOpen(false)
                 it.onSelect()
               }}
-              className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-fg/[0.06] focus:bg-fg/[0.06] focus:outline-none', it.danger && 'text-danger')}
+              className={cn('flex w-full cursor-pointer items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] hover:bg-fg/[0.06] focus:bg-fg/[0.06] focus:outline-none max-sm:min-h-11', it.danger && 'text-danger')}
             >
               {it.icon} {it.label}
             </button>

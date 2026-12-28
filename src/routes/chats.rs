@@ -34,6 +34,8 @@ pub struct HistoryFilter {
     agent_id: Option<Uuid>,
     project_id: Option<Uuid>,
     worker_id: Option<Uuid>,
+    /// Whose chats.
+    user_id: Option<Uuid>,
     /// One or more statuses, with commas between.
     status: Option<String>,
     /// The archived ones instead of the others.
@@ -116,6 +118,7 @@ pub async fn history(State(s): State<AppState>, actor: Actor, Query(f): Query<Hi
            AND (m.archived_at IS NOT NULL) = $9 AND (NOT $10 OR m.pinned_at IS NOT NULL)
            AND ($11 = '' OR s.title ILIKE $12 OR a.name ILIKE $12 OR a.display_name ILIKE $12 OR p.name ILIKE $12)
            AND ($13::timestamptz IS NULL OR (s.updated_at, s.id) < ($13, $14::uuid))
+           AND ($16::uuid IS NULL OR s.user_id = $16)
          ORDER BY s.updated_at DESC, s.id DESC LIMIT $15",
     )
     .bind(actor.id)
@@ -134,6 +137,7 @@ pub async fn history(State(s): State<AppState>, actor: Actor, Query(f): Query<Hi
     .bind(before.map(|b| b.1))
     // One more than shown: is there another page?
     .bind(limit + 1)
+    .bind(f.user_id)
     .fetch_all(&s.db)
     .await?;
     let more = hits.len() as i64 > limit;
@@ -144,6 +148,48 @@ pub async fn history(State(s): State<AppState>, actor: Actor, Query(f): Query<Hi
         sqlx::query_as::<_, Session>(&format!("{SESSION_SELECT} WHERE s.id = ANY($1)")).bind(&ids).fetch_all(&s.db).await?.into_iter().map(|x| (x.id, x)).collect();
     let items = hits.into_iter().filter_map(|h| rows.remove(&h.id).map(|session| Chat { session, pinned: h.pinned, archived: h.archived })).collect();
     Ok(Json(HistoryPage { items, next }))
+}
+
+#[derive(Deserialize)]
+pub struct FiltersQuery {
+    project_id: Uuid,
+}
+
+#[derive(Serialize, FromRow)]
+pub struct Named {
+    id: Uuid,
+    name: String,
+}
+
+#[derive(Serialize)]
+pub struct Filters {
+    agents: Vec<Named>,
+    people: Vec<Named>,
+    workers: Vec<Named>,
+}
+
+/// `GET /api/sessions/filters?project_id=`: the agents, people and workers a project's chats have, so a filter
+/// offers only what finds something (a teammate's agent or machine isn't in the caller's own lists).
+pub async fn filters(State(s): State<AppState>, actor: Actor, Query(f): Query<FiltersQuery>) -> ApiResult<Json<Filters>> {
+    access::require_project(&s.db, &actor, f.project_id, Role::Viewer).await?;
+    let named = |sql: &'static str| sqlx::query_as::<_, Named>(sql).bind(f.project_id).fetch_all(&s.db);
+    Ok(Json(Filters {
+        agents: named(
+            "SELECT a.id, COALESCE(NULLIF(a.display_name, ''), a.name) AS name FROM agents a
+             WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.agent_id = a.id AND s.project_id = $1) ORDER BY lower(COALESCE(NULLIF(a.display_name, ''), a.name)), a.id",
+        )
+        .await?,
+        people: named(
+            "SELECT u.id, u.name FROM users u
+             WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = u.id AND s.project_id = $1) ORDER BY lower(u.name), u.id",
+        )
+        .await?,
+        workers: named(
+            "SELECT w.id, w.name FROM workers w
+             WHERE EXISTS (SELECT 1 FROM sessions s WHERE s.worker_id = w.id AND s.project_id = $1) ORDER BY lower(w.name), w.id",
+        )
+        .await?,
+    }))
 }
 
 /// Has this person pinned and archived this chat?

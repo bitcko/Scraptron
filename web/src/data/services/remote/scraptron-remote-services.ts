@@ -103,6 +103,7 @@ export class SessionRemoteService {
   list = (f: SessionFilter = {}) => this.http.request('GET', `/sessions${query(f)}`)
   get = (id: string) => this.http.request('GET', `/sessions/${id}`)
   history = (f: HistoryFilter = {}) => this.http.request('GET', `/sessions/history${query(f)}`)
+  filters = (project_id: string) => this.http.request('GET', `/sessions/filters${query({ project_id })}`)
   options = (agent_id: string, project_id?: string, model?: string) => this.http.request('GET', `/sessions/options${query({ agent_id, project_id, model })}`)
   update = (id: string, b: { title?: string; model?: string | null }) => this.http.request('PATCH', `/sessions/${id}`, b)
   mark = (id: string, b: Partial<ChatMarks>) => this.http.request('PUT', `/sessions/${id}/mark`, b)

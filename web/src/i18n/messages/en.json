@@ -582,6 +582,7 @@
     "searchPlaceholder": "Search by name, description or repository",
     "tabs": {
       "label": "Project sections",
+      "chats": "Chats",
       "board": "Board",
       "plan": "Planning",
       "people": "People",
@@ -2087,8 +2088,9 @@
       },
       "project": {
         "title": "Project",
-        "tip": "Everything about one project, in tabs: board, planning, people, notes and files, and activity.",
+        "tip": "Everything about one project, in tabs: chats, board, planning, people, notes and files, and activity.",
         "steps": [
+          "Chats has everyone's in this project: filter by agent, person, worker or status, or start a new one.",
           "Under People, add agents or whole teams to the project. Only those can work on it.",
           "The board holds its tasks. Assign one to an agent, or ask the CEO Manager to plan the work.",
           "Planning holds the Product Owner, the Scrum Master's sprints, and work that repeats.",
@@ -2284,5 +2286,24 @@
     "machines": "Machines",
     "appearance": "Appearance",
     "appearanceSub": "How Scraptron looks in this browser."
+  },
+  "ProjectChats": {
+    "search": "Search this project's chats",
+    "agent": "Agent",
+    "anyAgent": "Any agent",
+    "person": "Person",
+    "anyone": "Anyone",
+    "worker": "Worker",
+    "anyWorker": "Any worker",
+    "status": "Status",
+    "anyStatus": "Any status",
+    "stopped": "Stopped",
+    "archived": "Archived",
+    "you": "You",
+    "none": "No chats yet",
+    "noneBody": "Everyone's chats in this project show here: yours, your teammates' and the ones agents start.",
+    "noneFound": "No chat matches",
+    "noneArchived": "Nothing in your archive",
+    "clear": "Clear the filters"
   }
 }

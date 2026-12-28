@@ -112,7 +112,7 @@ describe('Project page', () => {
       <Routes>
         <Route path="/projects/:id" element={<ProjectScreen />} />
       </Routes>,
-      { db, route: `/projects/${p.value.id}` },
+      { db, route: `/projects/${p.value.id}?tab=board` },
     )
     await user.click(await screen.findByRole('button', { name: /New task/ }))
     const dialog = await screen.findByRole('dialog')

@@ -4,11 +4,14 @@ export const routes = {
   home: '/',
   /** A new chat with this agent (in this project) picked. */
   newChat: (agentId: string, projectId?: string) => `/?agent=${agentId}${projectId ? `&project=${projectId}` : ''}`,
+  /** A new chat in this project, with the agent you used last. */
+  newChatIn: (projectId: string) => `/?project=${projectId}`,
   chat: (id: string) => `/chat/${id}`,
   settings: '/settings',
   overview: '/settings/overview',
   projects: '/projects',
   project: (id: string) => `/projects/${id}`,
+  projectBoard: (id: string) => `/projects/${id}?tab=board`,
   teams: '/settings/teams',
   agents: '/settings/agents',
   agent: (id: string) => `/settings/agents/${id}`,

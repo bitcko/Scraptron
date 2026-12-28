@@ -39,9 +39,9 @@ function NewChat({ home, agent }: { home: ReturnType<typeof useChatHome>; agent:
   const projectOptions = useProjectOptions()
   const panel = useChatPanel(agent, home.allProjects, home.isBoss, home.vm)
   const project = home.isBoss ? (
-    <span className="flex h-8 items-center rounded-lg border border-line bg-surface-2 px-2.5 text-[12.5px] text-muted">{t('allProjects')}</span>
+    <span className="flex h-8 items-center rounded-lg max-sm:h-11 max-sm:w-[calc(50%-0.25rem)] border border-line bg-surface-2 px-2.5 text-[12.5px] text-muted">{t('allProjects')}</span>
   ) : home.projects.length ? (
-    <Combobox aria-label={t('project')} size="sm" className="w-40 max-w-full" value={home.project?.id ?? ''} onChange={home.setProject} options={projectOptions(home.projects)} />
+    <Combobox sheet aria-label={t('project')} size="sm" className="w-40 max-w-full max-sm:w-[calc(50%-0.25rem)]" value={home.project?.id ?? ''} onChange={home.setProject} options={projectOptions(home.projects)} />
   ) : null
   return (
     <>
@@ -55,9 +55,10 @@ function NewChat({ home, agent }: { home: ReturnType<typeof useChatHome>; agent:
               before={
                 <>
                   <Combobox
+                    sheet
                     aria-label={t('agent')}
                     size="sm"
-                    className="w-44 max-w-full"
+                    className="w-44 max-w-full max-sm:w-[calc(50%-0.25rem)]"
                     value={agent.id}
                     onChange={home.setAgent}
                     options={[...(home.boss ? [{ ...agentOption(home.boss), label: t('ceo'), hint: undefined, icon: <Crown size={15} aria-hidden className="shrink-0 text-accent" /> }] : []), ...home.agents.map((a) => agentOption(a))]}

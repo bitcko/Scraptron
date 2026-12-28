@@ -108,7 +108,7 @@ pub async fn overdue(s: &AppState) {
         Err(e) => return tracing::warn!("overdue cards not checked: {e}"),
     };
     for (_task, title, project, owner) in rows {
-        notify(s, owner, New { kind: "task_overdue", title: format!("Past its due date: {title}"), body: "Open the board to move it on or give it a new date.".into(), link: format!("/projects/{project}"), project_id: Some(project), ..Default::default() }).await;
+        notify(s, owner, New { kind: "task_overdue", title: format!("Past its due date: {title}"), body: "Open the board to move it on or give it a new date.".into(), link: format!("/projects/{project}?tab=board"), project_id: Some(project), ..Default::default() }).await;
     }
 }
 
@@ -209,7 +209,7 @@ pub async fn question(s: &AppState, session: Uuid, questions: &serde_json::Value
 pub async fn task_ended(s: &AppState, session: Uuid, task_title: &str, failed: bool) {
     let Some(i) = session_info(s, session).await else { return };
     let Some(user) = i.user_id else { return };
-    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(session));
+    let link = i.project_id.map(|p| format!("/projects/{p}?tab=board")).unwrap_or_else(|| link_for(session));
     let (kind, title) = if failed { ("task_failed", format!("{} couldn't finish: {task_title}", who(&i))) } else { ("task_done", format!("{} finished: {task_title}", who(&i))) };
     notify(s, user, New { kind, title, body: if failed { "Open it to see what went wrong.".into() } else { "Ready for your review.".into() }, link, session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
@@ -218,7 +218,7 @@ pub async fn task_ended(s: &AppState, session: Uuid, task_title: &str, failed: b
 pub async fn task_stopped(s: &AppState, session: Uuid, task_title: &str) {
     let Some(i) = session_info(s, session).await else { return };
     let Some(user) = i.user_id else { return };
-    let link = i.project_id.map(|p| format!("/projects/{p}")).unwrap_or_else(|| link_for(session));
+    let link = i.project_id.map(|p| format!("/projects/{p}?tab=board")).unwrap_or_else(|| link_for(session));
     notify(s, user, New { kind: "task_failed", title: format!("{} was stopped: {task_title}", who(&i)), body: "It is ready to be started again.".into(), link, session_id: Some(session), project_id: i.project_id, agent_id: Some(i.agent_id) }).await;
 }
 

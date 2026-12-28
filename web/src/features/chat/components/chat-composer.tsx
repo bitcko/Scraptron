@@ -84,18 +84,18 @@ export function ChatComposer({ panel, pickers, className }: { panel: ChatPanelSt
               void files.add(chosen)
             }}
           />
-          <Button size="sm" variant="ghost" className="h-8 w-8 shrink-0 p-0" onClick={() => picker.current?.click()} aria-label={t('Attach.attach')} title={t('Attach.attachHint')}>
+          <Button size="sm" variant="ghost" className="h-8 w-8 shrink-0 p-0 max-sm:h-11 max-sm:w-11" onClick={() => picker.current?.click()} aria-label={t('Attach.attach')} title={t('Attach.attachHint')}>
             <Paperclip size={15} />
           </Button>
           <ChatVoiceControls voice={panel.voice} />
           <div className="ml-auto flex items-center gap-2">
             {vm.working && (
-              <Button size="sm" variant="danger" onClick={async () => { await vm.stop.execute(); focusBox() }} disabled={vm.stop.isRunning} aria-label={t('Chat.stop')} title={t('Chat.stop')}>
+              <Button size="sm" variant="danger" className="max-sm:h-11 max-sm:min-w-11" onClick={async () => { await vm.stop.execute(); focusBox() }} disabled={vm.stop.isRunning} aria-label={t('Chat.stop')} title={t('Chat.stop')}>
                 <Square size={12} fill="currentColor" /> {!text.trim() && !files.items.length && t('Chat.stop')}
               </Button>
             )}
             {(!vm.working || text.trim() || files.items.length > 0) && (
-              <Button size="sm" type="submit" variant="primary" disabled={!text.trim() && !files.ids.length} loading={vm.send.isRunning}>
+              <Button size="sm" type="submit" variant="primary" className="max-sm:h-11" disabled={!text.trim() && !files.ids.length} loading={vm.send.isRunning}>
                 <Send size={13} /> {vm.working ? t('Chat.queue') : t('Chat.send')}
               </Button>
             )}

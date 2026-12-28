@@ -1,5 +1,6 @@
 import { Pencil, Plus } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
@@ -22,7 +23,9 @@ import { usePlansOpen } from '@/features/manager/use-plans-open'
 import { QueryState } from '@/features/shared/page'
 import { AgentAvatar } from '@/features/shared/status'
 import { useCatalog } from '@/features/shared/use-action'
+import { useTopBar } from '@/features/shell/top-bar'
 import { routes } from '@/lib/routes'
+import { cn } from '@/lib/utils'
 import { buttonLook } from '@/ui/atoms/button-look'
 import { Empty } from '@/ui/molecules'
 import { useChatScreen } from '../use-chat-screen'
@@ -86,14 +89,15 @@ function Conversation({ chat, agent }: { chat: ReturnType<typeof useChatScreen>;
 function ChatHeader({ chat, agent, actions }: { chat: ReturnType<typeof useChatScreen>; agent: Agent; actions?: ReactNode }) {
   const t = useTranslations('Chat')
   const { rename } = useChatActions()
+  const bar = useTopBar()
   const [renaming, setRenaming] = useState(false)
   const s = chat.vm.session!
   const title = s.title || t('untitled')
   const name = displayName(agent)
   const mayRename = !chat.vm.readOnly
-  return (
-    <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-3 py-2">
-      <AgentAvatar agent={agent} size={30} />
+  const parts = (
+    <>
+      <span className={cn('shrink-0', bar && 'mr-1.5')}><AgentAvatar agent={agent} size={30} /></span>
       <div className="min-w-0 flex-1">
         {renaming ? (
           <ChatTitleInput className="h-6 w-full text-[14px] font-semibold" title={title} onDone={(x) => { setRenaming(false); if (x) void rename.execute(s.id, x) }} />
@@ -117,8 +121,11 @@ function ChatHeader({ chat, agent, actions }: { chat: ReturnType<typeof useChatS
         </p>
       </div>
       {actions}
-      <Link to={chat.newChatLink} aria-label={t('newChat')} title={t('newChat')} className={buttonLook({ variant: 'ghost', size: 'icon' })}><Plus size={16} aria-hidden /></Link>
-      <ChatMenu id={s.id} title={title} pinned={!!s.pinned} archived={!!s.archived} onRename={mayRename ? () => setRenaming(true) : undefined} className="h-8 w-8" />
-    </header>
+      <Link to={chat.newChatLink} aria-label={t('newChat')} title={t('newChat')} className={buttonLook({ variant: 'ghost', size: 'icon', className: 'max-lg:h-11 max-lg:w-9' })}><Plus size={16} aria-hidden /></Link>
+      <ChatMenu id={s.id} title={title} pinned={!!s.pinned} archived={!!s.archived} onRename={mayRename ? () => setRenaming(true) : undefined} className="h-8 w-8 max-lg:h-11 max-lg:w-11" />
+    </>
   )
+  return bar
+    ? createPortal(<div className="flex min-w-0 flex-1 items-center gap-0.5">{parts}</div>, bar)
+    : <header className="flex shrink-0 items-center gap-2.5 border-b border-line px-3 py-2">{parts}</header>
 }

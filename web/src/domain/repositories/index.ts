@@ -5,6 +5,7 @@ import type {
   ChatOptions,
   ChatPicks,
   HistoryFilter,
+  ChatFilters,
   HistoryPage,
   AccountPrompt,
   Provider,
@@ -188,6 +189,8 @@ export interface SessionRepository {
   get(id: string): Promise<Result<SessionDetail>>
   /** The chats you may see, the last used first, a page at a time. */
   history(filter?: HistoryFilter): Promise<Result<HistoryPage>>
+  /** Whose, which agents' and which workers' chats a project has. */
+  filters(projectId: string): Promise<Result<ChatFilters>>
   /** Where a new chat with this agent can run, and on which models (no project: your CEO Manager). */
   options(agentId: string, projectId?: string, model?: string): Promise<Result<ChatOptions>>
   /** A chat's name (for everyone who sees it) and the model it goes on with (null: the agent's own). */

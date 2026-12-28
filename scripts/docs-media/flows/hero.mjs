@@ -41,7 +41,7 @@ export default async ({ tab, rec, api, until, seed, shot, log, sleep }) => {
     return ts.length && ts.every((t) => t.status === 'review' && t.review_verdict) ? ts : null
   }, 25, 'the review')
   const task = tasks[0]
-  await tab.goto(`/projects/${seed.tip}`, 3500)
+  await tab.goto(`/projects/${seed.tip}?tab=board`, 3500)
   await tab.scrollTo('Import from GitHub', 'start')
   await sleep(1000)
   rec.resume()

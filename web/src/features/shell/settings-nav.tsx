@@ -40,7 +40,7 @@ export function SettingsNav({ mini, back }: { mini: boolean; back: string }) {
   return (
     <nav aria-label={t('title')} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 py-3">
       <Link to={back} title={mini ? t('back') : undefined} aria-label={mini ? t('back') : undefined}
-        className={cn('flex h-8 shrink-0 items-center gap-2.5 rounded-lg border border-line bg-surface text-[13px] font-medium shadow-sm hover:border-accent/50', mini ? 'justify-center' : 'px-2.5')}>
+        className={cn('flex h-8 shrink-0 max-lg:h-11 items-center gap-2.5 rounded-lg border border-line bg-surface text-[13px] font-medium shadow-sm hover:border-accent/50', mini ? 'justify-center' : 'px-2.5')}>
         <ArrowLeft size={16} aria-hidden className="text-accent" /> {!mini && t('back')}
       </Link>
       {GROUPS.map((g) => (

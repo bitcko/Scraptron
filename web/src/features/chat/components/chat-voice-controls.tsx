@@ -10,14 +10,14 @@ export function ChatVoiceControls({ voice }: { voice: ChatPanelState['voice'] })
   return (
     <>
       {voice.state === 'recording' ? (
-        <Button size="sm" variant="danger" className="h-8 w-8 shrink-0 p-0" onClick={() => void voice.stop()} aria-label={t('Voice.stopRecording')} title={t('Voice.stopRecording')}>
+        <Button size="sm" variant="danger" className="h-8 w-8 shrink-0 p-0 max-sm:h-11 max-sm:w-11" onClick={() => void voice.stop()} aria-label={t('Voice.stopRecording')} title={t('Voice.stopRecording')}>
           <Square size={12} fill="currentColor" />
         </Button>
       ) : (
         <Button
           size="sm"
           variant="ghost"
-          className="h-8 w-8 shrink-0 p-0"
+          className="h-8 w-8 shrink-0 p-0 max-sm:h-11 max-sm:w-11"
           onClick={() => void voice.start()}
           disabled={voice.mode.kind === 'none' || voice.state === 'working'}
           loading={voice.state === 'working'}

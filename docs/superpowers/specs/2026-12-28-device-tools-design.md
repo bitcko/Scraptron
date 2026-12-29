@@ -114,3 +114,10 @@ Tests come first in each. Each ends with a live check on every tool that can sig
 
 - Approval of approach C and of the mode table.
 - **Gemini:** a live check needs a `GEMINI_API_KEY`, which the owner sets on this Mac themselves (never pasted in chat). Without it, Gemini ships checked with a stand-in only, and the docs say so.
+
+## 6. Found while building
+
+- **Programs in an iOS Simulator run outside the Mac guard** and can read any of the person's files, Scraptron's secrets too. Agents could already do this from their own shell in Auto. So simulators are closed to agents' shells and to `run`. `phone_*` tools go through the worker, and installing an app needs a switch of the owner's (`allow_simulator_apps`, off), never through a share.
+- **Git:** `run` follows **Git and GitHub** (the agent's and the share's). Without it, on a Mac, commands can't commit and can't reach the sign-ins.
+- **Codex** calls tools from a script, where a picture printed as text is only letters. Its brief says to pass pictures to `image()`.
+- **Android** emulators just started are too busy to be read for a while; the tool waits up to 30 seconds, then says so.

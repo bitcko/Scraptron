@@ -560,10 +560,22 @@ export const MAX_ATTACHMENTS = 10
 export const QueuedMessageSchema = z.object({ id: z.number(), text: z.string(), created_at: z.string(), attachments: z.array(AttachmentSchema).default([]) })
 export type QueuedMessage = z.infer<typeof QueuedMessageSchema>
 
+/** A command or app the agent left running for its chat. */
+export const RunningAppSchema = z.object({
+  id: z.string(),
+  command: z.string(),
+  /** Where it answers (empty: nowhere, or not yet). */
+  url: z.string().default(''),
+  /** On the machine Scraptron itself runs on. */
+  here: z.boolean().default(false),
+})
+export type RunningApp = z.infer<typeof RunningAppSchema>
+
 export const SessionDetailSchema = SessionSchema.extend({
   messages: z.array(SessionMessageSchema).default([]),
   live: z.string().default(''),
   queued: z.array(QueuedMessageSchema).default([]),
+  apps: z.array(RunningAppSchema).default([]),
   /** Your own marks on it. */
   pinned: z.boolean().optional(),
   archived: z.boolean().optional(),
@@ -607,12 +619,18 @@ export const WorkerSchema = z.object({
     models: z.record(z.string(), z.array(z.string())).default({}),
     /** Speech to text on the machine (whisper.cpp or Whisper), for voice in chats. */
     speech: z.object({ engine: z.string(), model: z.string().default('') }).nullable().default(null),
+    /** What it has for building and trying apps (missing: an older worker). */
+    dev: z.array(z.object({ id: z.string(), version: z.string().default('') })).optional(),
   }).partial().default({}),
   max_sessions: z.number().default(4),
   /** Minutes before an idle agent's process is closed to free the machine (0: never). */
   idle_minutes: z.number().default(30),
   /** Shows its person's notifications as the system's own. */
   notify: z.boolean().default(true),
+  /** Agents may run commands and apps, a browser and phones there. */
+  allow_machine: z.boolean().default(true),
+  /** Its owner's agents may install their own apps on its iOS Simulators. */
+  allow_simulator_apps: z.boolean().default(false),
   last_seen: z.string().nullable().default(null),
   online: z.boolean().default(false),
   /** A newer build of Scraptron for it: `ready` (it installs between turns), `updating` (restarting for it now). */
@@ -763,6 +781,8 @@ export interface WorkerInput {
   idle_minutes?: number
   /** Show its person's notifications as the system's own. */
   notify?: boolean
+  allow_machine?: boolean
+  allow_simulator_apps?: boolean
 }
 
 /** Notification kinds a person may have shown on their own machines, in the order the app lists them. */
@@ -776,6 +796,7 @@ export type LiveEvent =
   | { type: 'message'; session_id: string; message: SessionMessage }
   | { type: 'delta'; session_id: string; text: string }
   | { type: 'queue'; session_id: string; queued: QueuedMessage[] }
+  | { type: 'apps'; session_id: string; apps: RunningApp[] }
   | { type: 'worker'; worker_id: string; online: boolean }
   | { type: 'notification'; user_id: string; notification: unknown }
   | { type: 'plan'; plan_id: string }

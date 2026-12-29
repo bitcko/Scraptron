@@ -250,7 +250,7 @@ describe('Agents', () => {
     const { container } = renderApp(<AgentsScreen />)
     // Only someone else's machine, shared with you: its agent files aren't yours to read.
     const ws = container.workers as LocalWorkerRepository
-    ws.workers = [{ ...ws.workers[0]!, own: false, share: { access: 'run', providers: ['claude'], max_permission_mode: 'plan', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, cap_turns: null, cap_hours: null } }]
+    ws.workers = [{ ...ws.workers[0]!, own: false, share: { access: 'run', providers: ['claude'], max_permission_mode: 'plan', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, allow_machine: false, cap_turns: null, cap_hours: null } }]
     await user.click((await screen.findAllByRole('button', { name: 'Import agents' }))[0]!)
     const dialog = await screen.findByRole('dialog', { name: 'Import agents' })
     expect(await within(dialog).findByText('Import reads the agent files on your own machine, so connect it as a worker first.')).toBeInTheDocument()

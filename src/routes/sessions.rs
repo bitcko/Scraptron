@@ -364,6 +364,8 @@ struct SessionDetail {
     live: String,
     /// Messages waiting for the agent to finish its turn.
     queued: Vec<Queued>,
+    /// The commands and apps its agent left running.
+    apps: Vec<crate::protocol::RunningApp>,
     /// The caller's own marks on it.
     pinned: bool,
     archived: bool,
@@ -492,6 +494,7 @@ async fn one(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> A
         messages,
         live: s.hub.peek_live(id),
         queued: queued(&s.db, id).await?,
+        apps: s.hub.apps_of(id),
     }))
 }
 
@@ -574,6 +577,7 @@ struct WorkerCandidate {
     max_permission_mode: Option<String>,
     allow_git: Option<bool>,
     allow_mcp: Option<bool>,
+    allow_machine: Option<bool>,
     cap_turns: Option<i32>,
     cap_hours: Option<i32>,
 }
@@ -598,6 +602,7 @@ impl WorkerCandidate {
             max_sessions: self.share_max?,
             allow_git: self.allow_git?,
             allow_mcp: self.allow_mcp.unwrap_or(false),
+            allow_machine: self.allow_machine.unwrap_or(false),
             cap_turns: self.cap_turns,
             cap_hours: self.cap_hours,
         })
@@ -804,7 +809,7 @@ async fn choose_worker(
                 ($6 = '' OR COALESCE(w.tools -> 'local', '[]'::jsonb) @> jsonb_build_array(jsonb_build_object('provider', $6::text, 'name', $7::text))) AS has_model,
                 COALESCE(w.id = COALESCE($8::uuid, (SELECT preferred_worker_id FROM projects WHERE id = $2)), false) AS preferred,
                 COALESCE(w.owner_id = $4, $5) AS owned,
-                sh.access, sh.providers, sh.project_ids, sh.max_sessions AS share_max, sh.max_permission_mode, sh.allow_git, sh.allow_mcp, sh.cap_turns, sh.cap_hours
+                sh.access, sh.providers, sh.project_ids, sh.max_sessions AS share_max, sh.max_permission_mode, sh.allow_git, sh.allow_mcp, sh.allow_machine, sh.cap_turns, sh.cap_hours
          FROM workers w LEFT JOIN worker_shares sh ON sh.worker_id = w.id AND sh.user_id = $4
          WHERE w.id = ANY($3)",
     )
@@ -1204,6 +1209,8 @@ pub async fn agent_spec(s: &AppState, agent_id: Uuid) -> ApiResult<AgentSpec> {
         mcp: Vec::new(), skills: Vec::new(),
         // The project's account, checked when the chat's worker is chosen (`accounts::for_chat`).
         account: None,
+        // Said once the worker is known (`machine::for_chat`).
+        simulators: false,
     })
 }
 
@@ -1449,6 +1456,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     if let Some(l) = &picked.limits {
         l.apply(&mut agent);
     }
+    super::machine::for_chat(s, &mut agent, Some(actor.id), worker_id).await;
     let mut task_digest = None;
     if let (Some(p), false) = (project_id, agent.kind != "agent") {
         let (brief, digest) = task_brief(&s.db, agent_id, p).await?;
@@ -1659,6 +1667,7 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
             l.apply(&mut agent);
             share = Some(l);
         }
+        super::machine::for_chat(s, &mut agent, session.user_id, worker_id).await;
     }
     // The turn is claimed in one step: of two messages at once, one starts it and the other waits.
     let mut tx = s.db.begin().await?;

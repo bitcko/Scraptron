@@ -205,6 +205,7 @@ export function reduceSession(d: SessionDetail, e: LiveEvent): SessionDetail {
   if (e.type === 'session' && e.session.id === d.id) return { ...d, ...e.session, live: isActiveSession(e.session) ? d.live : '' }
   if (e.type === 'delta' && e.session_id === d.id) return { ...d, live: d.live + e.text }
   if (e.type === 'queue' && e.session_id === d.id) return { ...d, queued: e.queued }
+  if (e.type === 'apps' && e.session_id === d.id) return { ...d, apps: e.apps }
   if (e.type === 'mark' && e.session_id === d.id) return { ...d, pinned: e.pinned, archived: e.archived }
   if (e.type === 'message' && e.session_id === d.id) {
     if (d.messages.some((m) => m.id === e.message.id)) return d

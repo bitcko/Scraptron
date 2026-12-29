@@ -29,6 +29,8 @@ pub enum UiEvent {
     Worker { worker_id: Uuid, online: bool },
     /// The messages waiting for a session's agent to finish its turn changed.
     Queue { session_id: Uuid, queued: Value },
+    /// The commands and apps running for a chat changed.
+    Apps { session_id: Uuid, apps: Vec<crate::protocol::RunningApp> },
     /// Something a person should know (only their browsers get it).
     Notification { user_id: Uuid, notification: Value },
     /// A person pinned or archived a chat: their own business, so only their browsers get it.
@@ -84,6 +86,8 @@ pub struct Hub {
     links: Mutex<HashMap<Uuid, oneshot::Sender<Result<String, String>>>>,
     /// Answers to ProjectFiles.
     files: Mutex<HashMap<Uuid, oneshot::Sender<crate::protocol::WorkerMsg>>>,
+    /// What runs for each chat, and on which worker.
+    apps: Mutex<HashMap<Uuid, (Uuid, Vec<crate::protocol::RunningApp>)>>,
     /// Answers to Transcribe: Ok(text) or Err(why).
     speech: Mutex<HashMap<Uuid, oneshot::Sender<Result<String, String>>>>,
     /// Answers to CommentIssue.
@@ -155,6 +159,7 @@ impl Default for Hub {
             comments: Mutex::default(),
             speech: Mutex::default(),
             files: Mutex::default(),
+            apps: Mutex::default(),
             live: Mutex::default(),
             session_workers: Mutex::default(),
             logins: Default::default(),
@@ -200,6 +205,7 @@ impl Hub {
         }
         w.remove(&worker_id);
         drop(w);
+        self.forget_apps(worker_id);
         self.emit(UiEvent::Worker {
             worker_id,
             online: false,
@@ -511,6 +517,32 @@ impl Hub {
         }
         r.remove(&task);
         false
+    }
+
+    pub fn apps_of(&self, session: Uuid) -> Vec<crate::protocol::RunningApp> {
+        self.apps.lock().unwrap().get(&session).map(|(_, a)| a.clone()).unwrap_or_default()
+    }
+
+    pub fn set_apps(&self, worker: Uuid, session: Uuid, apps: Vec<crate::protocol::RunningApp>) {
+        let mut all = self.apps.lock().unwrap();
+        if apps.is_empty() {
+            all.remove(&session);
+        } else {
+            all.insert(session, (worker, apps));
+        }
+    }
+
+    /// Nothing is known to run on this worker any more: it is gone, or about to say what does.
+    pub fn forget_apps(&self, worker: Uuid) {
+        let gone: Vec<Uuid> = {
+            let mut all = self.apps.lock().unwrap();
+            let gone = all.iter().filter(|(_, (w, _))| *w == worker).map(|(s, _)| *s).collect::<Vec<_>>();
+            gone.iter().for_each(|s| drop(all.remove(s)));
+            gone
+        };
+        for session_id in gone {
+            self.emit(UiEvent::Apps { session_id, apps: vec![] });
+        }
     }
 
     /// Drops a files (or repository status) request nobody answered.

@@ -588,11 +588,11 @@ async fn accept(State(s): State<AppState>, actor: Option<Actor>, Path(token): Pa
         "worker" => {
             let share: Share = serde_json::from_value(i.share.clone()).map_err(|_| AppError::bad("This invite is damaged. Ask for a new one."))?;
             sqlx::query(
-                "INSERT INTO worker_shares (worker_id, user_id, access, providers, max_permission_mode, project_ids, max_sessions, allow_git, cap_turns, cap_hours, allow_mcp)
-                 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 FROM workers WHERE id = $1 AND owner_id IS DISTINCT FROM $2
+                "INSERT INTO worker_shares (worker_id, user_id, access, providers, max_permission_mode, project_ids, max_sessions, allow_git, cap_turns, cap_hours, allow_mcp, allow_machine)
+                 SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM workers WHERE id = $1 AND owner_id IS DISTINCT FROM $2
                  ON CONFLICT (worker_id, user_id) DO UPDATE SET access = EXCLUDED.access, providers = EXCLUDED.providers,
                     max_permission_mode = EXCLUDED.max_permission_mode, project_ids = EXCLUDED.project_ids, max_sessions = EXCLUDED.max_sessions, allow_git = EXCLUDED.allow_git,
-                    cap_turns = EXCLUDED.cap_turns, cap_hours = EXCLUDED.cap_hours, allow_mcp = EXCLUDED.allow_mcp",
+                    cap_turns = EXCLUDED.cap_turns, cap_hours = EXCLUDED.cap_hours, allow_mcp = EXCLUDED.allow_mcp, allow_machine = EXCLUDED.allow_machine",
             )
             .bind(i.target_id)
             .bind(user_id)
@@ -605,6 +605,7 @@ async fn accept(State(s): State<AppState>, actor: Option<Actor>, Path(token): Pa
             .bind(share.cap_turns)
             .bind(share.cap_hours)
             .bind(share.allow_mcp)
+            .bind(share.allow_machine)
             .execute(&mut *tx)
             .await?;
         }

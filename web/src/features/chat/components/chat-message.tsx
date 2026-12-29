@@ -24,7 +24,7 @@ export function MessageHeader({ side, at, agent, name, author }: { side: Side; a
 }
 
 /** One message, drawn by its kind: yours, the agent's reply, a tool step, a checklist, a question, an error or a note. */
-export function MessageBody({ m, fileUrl, lastId, lastTodos, lastUser, canAnswer, answer }: { m: SessionMessage; fileUrl: (id: string) => string; lastId: number | undefined; lastTodos: number; lastUser: number; canAnswer: boolean; answer: (reply: string) => void }) {
+export function MessageBody({ m, fileUrl, pictureUrl, lastId, lastTodos, lastUser, canAnswer, answer }: { m: SessionMessage; fileUrl: (id: string) => string; pictureUrl: (id: string) => string; lastId: number | undefined; lastTodos: number; lastUser: number; canAnswer: boolean; answer: (reply: string) => void }) {
   return m.role === 'user' ? (
     <>
       <div className="max-w-[85%] self-end rounded-2xl rounded-tr-md bg-accent px-3.5 py-2 text-[14px] leading-relaxed whitespace-pre-wrap text-accent-fg shadow-sm">{m.text}</div>
@@ -36,7 +36,7 @@ export function MessageBody({ m, fileUrl, lastId, lastTodos, lastUser, canAnswer
       {m.text.trim() && <CopyButton text={m.text} />}
     </div>
   ) : m.role === 'tool' ? (
-    <ToolStep text={m.text} data={m.data} />
+    <ToolStep text={m.text} data={m.data} pictureUrl={pictureUrl} />
   ) : m.role === 'todos' ? (
     <TodosCard data={m.data} latest={m.id === lastTodos} />
   ) : m.role === 'agent' ? (

@@ -36,7 +36,7 @@ function chat(p: Partial<Session>): SessionDetail {
   return {
     id: `s${n}`, agent_id: 'a1', agent_name: 'backend-dev', project_id: 'p1', project_name: 'Billing', task_id: null, task_title: null, worker_id: 'w1', worker_name: 'Mac',
     user_id: null, user_name: null, provider: 'claude', title: `Chat ${n}`, status: 'running', branch: '', worktree: '', base_commit: '', cost_usd: 0,
-    error: '', merged_at: null, pr_url: '', asleep: false, created_at: NOW, updated_at: NOW, messages: [], live: '', queued: [], ...p,
+    error: '', merged_at: null, pr_url: '', asleep: false, created_at: NOW, updated_at: NOW, messages: [], live: '', queued: [], apps: [], ...p,
   }
 }
 /** Chats appear after the screen loaded, as a live event would bring them. */

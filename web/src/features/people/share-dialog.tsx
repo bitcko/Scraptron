@@ -12,7 +12,7 @@ import { InviteLink } from './invite-link'
 import { useSharesViewModel } from './use-people'
 import { useShareSummary } from './use-share-summary'
 
-const DEFAULT: ShareInput = { access: 'run', providers: PROVIDERS.filter((p) => TOOL_INFO[p].expected), max_permission_mode: 'acceptEdits', project_ids: null, max_sessions: 2, allow_git: false, allow_mcp: false }
+const DEFAULT: ShareInput = { access: 'run', providers: PROVIDERS.filter((p) => TOOL_INFO[p].expected), max_permission_mode: 'acceptEdits', project_ids: null, max_sessions: 2, allow_git: false, allow_mcp: false, allow_machine: false }
 
 /** One line saying what a share allows, with its monthly caps: to its person ("You may…"), or about `who` to the owner. */
 export function ShareSummary({ share, who }: { share: Share; who?: string }) {
@@ -105,6 +105,7 @@ interface ShareValues {
   max_sessions: number
   allow_git: boolean
   allow_mcp: boolean
+  allow_machine: boolean
   /** Monthly caps as typed: empty is no cap. */
   cap_turns: string
   cap_hours: string
@@ -126,14 +127,14 @@ function ShareForm({ initial, projects, busy, onCancel, onSubmit }: {
     mode: 'onTouched',
     defaultValues: {
       email: '', access: start.access, providers: [...start.providers], max_permission_mode: start.max_permission_mode, max_sessions: start.max_sessions,
-      allow_git: start.allow_git, allow_mcp: start.allow_mcp ?? false, scope: start.project_ids === null ? 'any' : 'some', project_ids: [...(start.project_ids ?? [])],
+      allow_git: start.allow_git, allow_mcp: start.allow_mcp ?? false, allow_machine: start.allow_machine ?? false, scope: start.project_ids === null ? 'any' : 'some', project_ids: [...(start.project_ids ?? [])],
       cap_turns: start.cap_turns?.toString() ?? '', cap_hours: start.cap_hours?.toString() ?? '',
     },
   })
   const [access, scope] = useWatch({ control, name: ['access', 'scope'] })
   const submit = handleSubmit(async (v) => {
     await onSubmit(v.email.trim(), {
-      access: v.access, providers: v.providers, max_permission_mode: v.max_permission_mode, max_sessions: v.max_sessions, allow_git: v.allow_git, allow_mcp: v.allow_mcp,
+      access: v.access, providers: v.providers, max_permission_mode: v.max_permission_mode, max_sessions: v.max_sessions, allow_git: v.allow_git, allow_mcp: v.allow_mcp, allow_machine: v.allow_machine,
       project_ids: v.scope === 'any' ? null : v.project_ids,
       cap_turns: v.cap_turns.trim() ? Number(v.cap_turns) : null, cap_hours: v.cap_hours.trim() ? Number(v.cap_hours) : null,
     })
@@ -195,6 +196,10 @@ function ShareForm({ initial, projects, busy, onCancel, onSubmit }: {
           <label className="flex items-start gap-2 text-[13px]">
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" {...register('allow_mcp')} />
             <span>{t('Share.allowMcp')}<span className="block text-[12px] text-muted">{t('Share.allowMcpHint')}</span></span>
+          </label>
+          <label className="flex items-start gap-2 text-[13px]">
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--accent)]" {...register('allow_machine')} />
+            <span>{t('Share.allowMachine')}<span className="block text-[12px] text-muted">{t('Share.allowMachineHint')}</span></span>
           </label>
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1 text-[12.5px] font-medium">{t('Share.projects')}</legend>

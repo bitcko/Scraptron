@@ -48,7 +48,7 @@ export function seedDemo(db: LocalDb, sessions: LocalSessionRepository) {
   const p = projects[0]!
   sessions.sessions.push({
     id: db.id(), agent_id: ada.id, agent_name: ada.name, project_id: p.id, project_name: p.name, task_id: null, worker_id: null, worker_name: 'MacBook Pro',
-    provider: 'claude', title: 'Add retry to invoice sync', status: 'idle', branch: 'scraptron/ada/3', worktree: '/tmp/wt', base_commit: '', cost_usd: 0.42, error: '', merged_at: null, pr_url: '', asleep: false, ...stamp, live: '', queued: [],
+    provider: 'claude', title: 'Add retry to invoice sync', status: 'idle', branch: 'scraptron/ada/3', worktree: '/tmp/wt', base_commit: '', cost_usd: 0.42, error: '', merged_at: null, pr_url: '', asleep: false, ...stamp, live: '', queued: [], apps: [],
     messages: [
       { id: 1, role: 'user', text: 'The invoice sync fails when Stripe times out. Add a retry with backoff and a test.', created_at: now },
       { id: 2, role: 'assistant', text: "I'll look at the sync job first, then add the retry.", created_at: now },
@@ -68,7 +68,7 @@ export function seedDemo(db: LocalDb, sessions: LocalSessionRepository) {
     sessions.sessions.push({
       id: db.id(), agent_id: a.id, agent_name: a.name, project_id: pr.id, project_name: pr.name, task_id: null, task_title: title, worker_id: wid, worker_name: wname,
       provider, title, status: 'running', branch, worktree: '/tmp/wt', base_commit: '', cost_usd: 0.18, error: '', merged_at: null, pr_url: '', asleep: false,
-      created_at: ago(min), updated_at: ago(min), live: '', queued: [], messages: [{ id: 1, role: 'user', text: title, created_at: ago(min) }],
+      created_at: ago(min), updated_at: ago(min), live: '', queued: [], apps: [], messages: [{ id: 1, role: 'user', text: title, created_at: ago(min) }],
     })
 }
 

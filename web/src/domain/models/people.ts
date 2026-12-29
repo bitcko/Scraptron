@@ -54,6 +54,8 @@ export const ShareSchema = z.object({
   allow_git: z.boolean().default(false),
   /** Their own MCP servers may run here. */
   allow_mcp: z.boolean().default(false),
+  /** Their agents may run commands and apps, a browser and phones here. */
+  allow_machine: z.boolean().default(false),
   /** The most turns and hours of agent time a month (null: no cap). */
   cap_turns: z.number().nullable().default(null),
   cap_hours: z.number().nullable().default(null),
@@ -155,6 +157,7 @@ export interface ShareInput {
   max_sessions: number
   allow_git: boolean
   allow_mcp?: boolean
+  allow_machine?: boolean
   cap_turns?: number | null
   cap_hours?: number | null
 }

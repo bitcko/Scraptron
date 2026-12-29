@@ -8761,3 +8761,144 @@ async fn pin_events_reach_only_their_person(db: PgPool) {
     assert!(String::from_utf8_lossy(&got).contains(r#""type":"mark""#), "{got:?}");
     assert!(next(&mut theirs).await.is_none());
 }
+
+/// A stand-in worker that answers machine tools: `answer` for each ask. Gives what it was asked.
+fn machine(w: &World, worker: Uuid, mut rx: UnboundedReceiver<ServerMsg>, answer: impl Fn(&scraptron::protocol::MachineAsk) -> (Value, Option<scraptron::protocol::Picture>) + Send + 'static) -> Arc<std::sync::Mutex<Vec<ServerMsg>>> {
+    let (state, seen) = (w.state.clone(), Arc::new(std::sync::Mutex::new(vec![])));
+    let told = seen.clone();
+    tokio::spawn(async move {
+        while let Some(m) = rx.recv().await {
+            told.lock().unwrap().push(m.clone());
+            if let ServerMsg::Machine { request_id, ask, .. } = &m {
+                let (data, picture) = answer(ask);
+                let done = scraptron::protocol::WorkerMsg::MachineDone { request_id: *request_id, ok: true, data, picture, error: String::new() };
+                scraptron::routes::workers::handle(&state, worker, done).await.unwrap();
+            }
+        }
+    });
+    seen
+}
+
+async fn can_machine(w: &World, worker: Uuid) {
+    sqlx::query("UPDATE workers SET can = ARRAY['machine'] WHERE id = $1").bind(worker).execute(&w.db).await.unwrap();
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn agents_use_the_machine_as_far_as_their_mode_goes(db: PgPool) {
+    let w = world(db).await;
+    let (box_, rx) = w.worker("Box", w.owner, 4).await;
+    let jpeg = scraptron::b64::encode(&[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+    let seen = machine(&w, box_, rx, move |ask| match ask {
+        scraptron::protocol::MachineAsk::BrowserScreenshot { .. } => (json!({}), Some(scraptron::protocol::Picture { mime: "image/jpeg".into(), data: jpeg.clone() })),
+        scraptron::protocol::MachineAsk::PhoneScreenshot { .. } => (json!({}), Some(scraptron::protocol::Picture { mime: "text/html".into(), data: scraptron::b64::encode(b"<script>") })),
+        _ => (json!({"status": "running"}), None),
+    });
+    let agent = w.agent(json!({"name": "dev", "provider": "codex", "permission_mode": "auto"})).await;
+    let chat = w.session(agent, w.owner, box_, "running").await;
+    let ask = |body: Value| w.pm(chat, "POST", "/api/pm/machine", Some(body));
+    let run = json!({"tool": "run", "command": "npm run dev"});
+
+    // An older worker says so at once, instead of never answering.
+    let (st, e) = ask(run.clone()).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert!(e["error"].as_str().unwrap().contains("too old"));
+    can_machine(&w, box_).await;
+    let (st, v) = ask(run.clone()).await;
+    assert_eq!((st, &v["data"]["status"]), (StatusCode::OK, &json!("running")), "{v}");
+    assert!(matches!(&seen.lock().unwrap()[0], ServerMsg::Machine { session_id, cwd, git: false, simulators: false, .. } if *session_id == chat && cwd == "/tmp/wt"));
+    assert!(ask(json!({"tool": "run", "command": "x", "cwd": "/etc"})).await.0.is_client_error(), "nothing but what the tool takes");
+
+    // Pictures are kept with the chat, for those who may see it.
+    let (st, v) = ask(json!({"tool": "browser_screenshot"})).await;
+    assert_eq!((st, &v["picture"]["mime"]), (StatusCode::OK, &json!("image/jpeg")), "{v}");
+    let data: Value = sqlx::query_scalar("SELECT data FROM session_messages WHERE session_id = $1 AND role = 'tool'").bind(chat).fetch_one(&w.db).await.unwrap();
+    let path = format!("/api/sessions/{chat}/pictures/{}", data["picture"].as_str().unwrap());
+    assert_eq!(Call::new("GET", &path).as_user(&w.cookie).send(&w.app).await.0, StatusCode::OK);
+    let (bob, bob_cookie) = w.person("bob", "admin").await;
+    assert_eq!(Call::new("GET", &path).as_user(&bob_cookie).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    // Not a picture: neither shown nor kept.
+    assert_eq!(ask(json!({"tool": "phone_screenshot"})).await.0, StatusCode::BAD_REQUEST);
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM session_pictures").fetch_one(&w.db).await.unwrap();
+    assert_eq!(kept, 1);
+
+    // The agent's mode decides, as it is now.
+    for (mode, may_run, may_look) in [("acceptEdits", false, true), ("plan", false, false), ("manual", false, false)] {
+        sqlx::query("UPDATE agents SET permission_mode = $2 WHERE id = $1").bind(agent).bind(mode).execute(&w.db).await.unwrap();
+        assert_eq!(ask(run.clone()).await.0 == StatusCode::OK, may_run, "{mode}");
+        assert_eq!(ask(json!({"tool": "phone_install", "path": "a.app"})).await.0 == StatusCode::OK, may_run, "{mode}");
+        assert_eq!(ask(json!({"tool": "browser_open", "url": "http://localhost:1"})).await.0 == StatusCode::OK, may_look, "{mode}");
+        assert_eq!(ask(json!({"tool": "list_running"})).await.0, StatusCode::OK, "{mode}");
+    }
+    sqlx::query("UPDATE agents SET permission_mode = 'auto' WHERE id = $1").bind(agent).execute(&w.db).await.unwrap();
+
+    // What runs is shown, and stopped by those who may drive the chat. Another worker can't speak for it.
+    let app = scraptron::protocol::RunningApp { id: "ab12".into(), command: "npm run dev".into(), url: "http://localhost:5200".into(), here: true };
+    let (other, _rx) = w.worker("Other", w.owner, 1).await;
+    let says = |apps| scraptron::protocol::WorkerMsg::Apps { session_id: chat, apps };
+    scraptron::routes::workers::handle(&w.state, other, says(vec![app.clone()])).await.unwrap();
+    assert!(w.state.hub.apps_of(chat).is_empty());
+    scraptron::routes::workers::handle(&w.state, box_, says(vec![app])).await.unwrap();
+    let apps = format!("/api/sessions/{chat}/apps");
+    assert_eq!(Call::new("GET", &format!("/api/sessions/{chat}")).as_user(&w.cookie).send(&w.app).await.1["apps"], json!([{"id": "ab12", "command": "npm run dev", "url": "http://localhost:5200", "here": false}]), "not on the server's own machine, whatever the worker says");
+    let stop = format!("{apps}/ab12/stop");
+    assert_eq!(Call::new("POST", &stop).as_user(&bob_cookie).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    w.member(bob, "viewer").await;
+    assert_eq!(Call::new("POST", &stop).as_user(&bob_cookie).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("POST", &stop).as_user(&w.cookie).send(&w.app).await.0, StatusCode::ACCEPTED);
+
+    // The owner's switch: off, and what runs ends. An admin may turn it off on someone's machine, never on.
+    let settings = format!("/api/workers/{box_}");
+    assert_eq!(Call::new("PATCH", &settings).as_user(&bob_cookie).json(json!({"allow_simulator_apps": true})).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("PATCH", &settings).as_user(&bob_cookie).json(json!({"allow_machine": false})).send(&w.app).await.0, StatusCode::OK);
+    assert_eq!(ask(run.clone()).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("PATCH", &settings).as_user(&bob_cookie).json(json!({"allow_machine": true})).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))));
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::StopApp { id, .. } if id == "ab12")));
+    let (_, on) = Call::new("PATCH", &settings).as_user(&w.cookie).json(json!({"allow_machine": true, "allow_simulator_apps": true})).send(&w.app).await;
+    assert_eq!((&on["allow_machine"], &on["allow_simulator_apps"]), (&json!(true), &json!(true)));
+    assert_eq!(ask(run).await.0, StatusCode::OK);
+    assert!(matches!(seen.lock().unwrap().iter().rev().find(|m| matches!(m, ServerMsg::Machine { .. })), Some(ServerMsg::Machine { simulators: true, .. })));
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPool) {
+    let w = world(db).await;
+    let (eve, eve_cookie) = w.person("eve", "member").await;
+    let (box_, rx) = w.worker("Box", eve, 4).await;
+    can_machine(&w, box_).await;
+    sqlx::query("UPDATE workers SET allow_simulator_apps = true WHERE id = $1").bind(box_).execute(&w.db).await.unwrap();
+    w.share(box_, w.owner, "acceptEdits").await;
+    let seen = machine(&w, box_, rx, |_| (json!({"ok": 1}), None));
+    let agent = w.agent(json!({"name": "dev", "provider": "claude", "permission_mode": "auto"})).await;
+    let chat = w.session(agent, w.owner, box_, "running").await;
+    let open = json!({"tool": "browser_open", "url": "http://localhost:1"});
+    let (st, e) = w.pm(chat, "POST", "/api/pm/machine", Some(open.clone())).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{e}");
+
+    let share = |on: bool| json!({"access": "run", "providers": ["claude"], "max_permission_mode": "acceptEdits", "project_ids": null, "max_sessions": 2, "allow_machine": on});
+    let path = format!("/api/workers/{box_}/shares/{}", w.owner);
+    assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(true)).send(&w.app).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open.clone())).await.0, StatusCode::OK);
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::Machine { simulators: false, .. })), "their apps on its simulators stay its owner's alone");
+    // Git needs the agent's yes and the owner's.
+    let git = |seen: &std::sync::Mutex<Vec<ServerMsg>>| seen.lock().unwrap().iter().rev().find_map(|m| if let ServerMsg::Machine { git, .. } = m { Some(*git) } else { None }).unwrap();
+    sqlx::query("UPDATE agents SET git_access = true WHERE id = $1").bind(agent).execute(&w.db).await.unwrap();
+    for owner_says in [false, true] {
+        sqlx::query("UPDATE worker_shares SET allow_git = $1 WHERE worker_id = $2").bind(owner_says).bind(box_).execute(&w.db).await.unwrap();
+        assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open.clone())).await.0, StatusCode::OK);
+        assert_eq!(git(&seen), owner_says);
+    }
+    // The share's mode is the stricter one.
+    let (st, e) = w.pm(chat, "POST", "/api/pm/machine", Some(json!({"tool": "run", "command": "ls"}))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert!(e["error"].as_str().unwrap().contains("Accept edits"), "{e}");
+    // Taken back: what runs there ends.
+    assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(false)).send(&w.app).await.0, StatusCode::NO_CONTENT);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))));
+    // The manager's chats have no such tools.
+    let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let chat = w.session(mgr, w.owner, box_, "running").await;
+    assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open)).await.0, StatusCode::FORBIDDEN);
+}

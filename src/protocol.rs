@@ -39,6 +39,10 @@ pub struct AgentSpec {
     /// The person's own skills for this chat (`routes::skills`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub skills: Vec<SkillSpec>,
+    /// Its own commands may use this Mac's iOS Simulators (the worker's owner allowed it: `worker/guard.rs`
+    /// says why it is asked).
+    #[serde(default)]
+    pub simulators: bool,
 }
 
 /// One skill as its folder: `SKILL.md` and the files beside it, by path.
@@ -381,6 +385,28 @@ pub enum ServerMsg {
     Ack {
         n: u64,
     },
+    /// An agent's tool call for its machine. `cwd`: the chat's folder.
+    Machine {
+        request_id: Uuid,
+        session_id: Uuid,
+        cwd: String,
+        ask: MachineAsk,
+        /// Its commands may commit, and use the person's git and GitHub sign-ins (`AgentSpec::git_access`).
+        #[serde(default)]
+        git: bool,
+        /// See `AgentSpec::simulators`.
+        #[serde(default)]
+        simulators: bool,
+    },
+    /// A person ends one app of a chat.
+    StopApp {
+        session_id: Uuid,
+        id: String,
+    },
+    /// Ends all that runs for these chats (deleted, or no longer allowed here).
+    MachineEnd {
+        session_ids: Vec<Uuid>,
+    },
     /// Chats nobody has used for a while: remove their worktrees where nothing would be lost.
     CleanWorktrees {
         items: Vec<CleanItem>,
@@ -459,6 +485,9 @@ pub struct Tools {
     /// Speech to text on this machine (whisper.cpp or Whisper), for people's voice in chats.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speech: Option<SpeechTool>,
+    /// What it has for building and trying apps (`worker/machine/detect.rs`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dev: Vec<DevTool>,
 }
 
 /// A worker's speech-to-text program, as people see it.
@@ -475,7 +504,7 @@ pub struct SpeechTool {
 /// remembering which were already `null`.
 impl Default for Tools {
     fn default() -> Self {
-        Tools { agents: crate::tools::Tool::ALL.iter().map(|t| (t.id().to_string(), None)).collect(), git: None, local: Vec::new(), models: Default::default(), speech: None }
+        Tools { agents: crate::tools::Tool::ALL.iter().map(|t| (t.id().to_string(), None)).collect(), git: None, local: Vec::new(), models: Default::default(), speech: None, dev: Vec::new() }
     }
 }
 
@@ -502,6 +531,75 @@ pub struct LocalModel {
 
 /// In `Hello.can`: a Codex chat goes on with the model it is given, not the one it started on.
 pub const CHANGE_MODEL: &str = "change_model";
+/// The worker runs commands, a browser and phones for its agents (`ServerMsg::Machine`).
+pub const MACHINE: &str = "machine";
+
+/// What an agent asks of the machine its chat runs on (`worker/machine`). The server has checked that it may.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MachineAsk {
+    Run { command: String },
+    ListRunning {},
+    ReadOutput { id: String, #[serde(default)] lines: Option<usize> },
+    StopRunning { id: String },
+    BrowserOpen { url: String, #[serde(default)] width: Option<u32>, #[serde(default)] height: Option<u32> },
+    BrowserScreenshot { #[serde(default)] full_page: bool },
+    BrowserRead {},
+    BrowserClick { #[serde(default, rename = "ref")] element: Option<u32>, #[serde(default)] text: Option<String>, #[serde(default)] x: Option<f64>, #[serde(default)] y: Option<f64> },
+    BrowserType { text: String, #[serde(default, rename = "ref")] element: Option<u32>, #[serde(default)] enter: bool },
+    BrowserConsole {},
+    PhoneList {},
+    PhoneStart { device: String },
+    PhoneInstall { path: String, #[serde(default)] device: Option<String> },
+    PhoneOpen { target: String, #[serde(default)] device: Option<String> },
+    PhoneScreenshot { #[serde(default)] device: Option<String> },
+    PhoneReadScreen { #[serde(default)] device: Option<String> },
+    PhoneTap { x: f64, y: f64, #[serde(default)] device: Option<String> },
+    PhoneType { text: String, #[serde(default)] device: Option<String> },
+    PhoneSwipe { x: f64, y: f64, to_x: f64, to_y: f64, #[serde(default)] device: Option<String> },
+    PhoneStop { #[serde(default)] device: Option<String> },
+}
+
+impl MachineAsk {
+    /// The least permission mode it needs: looking at what runs, any; a browser or a phone, like a person's MCP
+    /// servers, Accept edits; a command of the agent's own, Auto.
+    pub fn needs(&self) -> &'static str {
+        match self {
+            // An app the agent installs is code of its own that runs.
+            MachineAsk::Run { .. } | MachineAsk::PhoneInstall { .. } => "auto",
+            MachineAsk::ListRunning {} | MachineAsk::ReadOutput { .. } | MachineAsk::StopRunning { .. } | MachineAsk::PhoneList {} => "manual",
+            _ => "acceptEdits",
+        }
+    }
+}
+
+/// A command or app that runs for a chat, as its people see it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RunningApp {
+    pub id: String,
+    pub command: String,
+    /// Where it answers, once it does.
+    #[serde(default)]
+    pub url: String,
+    /// On the machine the server runs on, where a browser there can open it (the server fills it in).
+    #[serde(default)]
+    pub here: bool,
+}
+
+/// A picture as base64.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Picture {
+    /// `image/jpeg` or `image/png`.
+    pub mime: String,
+    pub data: String,
+}
+
+/// What a machine has for building and trying apps, for the Workers page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DevTool {
+    pub id: String,
+    pub version: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -653,6 +751,22 @@ pub enum WorkerMsg {
         error: String,
         #[serde(default)]
         removed: bool,
+    },
+    /// Answer to `Machine`: what the tool found, with a picture when it took one, or why not.
+    MachineDone {
+        request_id: Uuid,
+        ok: bool,
+        #[serde(default)]
+        data: serde_json::Value,
+        #[serde(default)]
+        picture: Option<Picture>,
+        #[serde(default)]
+        error: String,
+    },
+    /// What runs for a chat now (said when it changes, and for every chat after a reconnect).
+    Apps {
+        session_id: Uuid,
+        apps: Vec<RunningApp>,
     },
     /// Answer to `CommentIssue`.
     Commented {

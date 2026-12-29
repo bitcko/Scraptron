@@ -858,6 +858,12 @@
     "queuedStopped": "{n, plural, one {# message is} other {# messages are}} waiting.",
     "sendQueued": "Send now",
     "removeQueued": "Remove this message",
+    "apps": "Running for this chat",
+    "appElsewhere": "This address works on the machine the agent runs on.",
+    "stopApp": "Stop app",
+    "stopAppLabel": "Stop {command}",
+    "openPicture": "Open the picture",
+    "pictureGone": "the picture is no longer kept",
     "you": "You",
     "someone": "Someone",
     "untitled": "Untitled chat",
@@ -968,6 +974,27 @@
   "Workers": {
     "notifyLabel": "Show notifications on this machine",
     "notifyHint": "Your notifications pop up here as the system's own (you choose which in Settings → Notifications).",
+    "machineLabel": "Let agents use this machine to build and try apps",
+    "machineHint": "Agents in Auto can install packages, run commands and start apps here. In Auto and Accept edits they also get a browser, iOS Simulators and Android emulators of their own. On a Mac, Scraptron's secrets stay closed to them; on Linux and Windows their commands can do anything you can.",
+    "simulatorsLabel": "Let my agents install their own apps on iOS Simulators",
+    "simulatorsHint": "An app in a simulator can read all your files, also those Scraptron keeps from agents. Turn this on only for projects you trust. Without it agents can still open web pages on a simulator.",
+    "devTools": "For building and trying apps",
+    "devNone": "Commands only.",
+    "devOff": "Off for agents on this machine.",
+    "dev": {
+      "browser": "Browser",
+      "node": "Node",
+      "simulators": "iOS Simulators",
+      "idb": "Simulator touch (idb)",
+      "android": "Android emulators"
+    },
+    "devMissing": {
+      "browser": "No browser: install Google Chrome so agents can look at pages.",
+      "node": "No Node: install it to run most web projects.",
+      "simulators": "No iOS Simulators: install Xcode, open it once and add an iOS version.",
+      "idb": "Agents can't tap or type on iOS Simulators: install idb (brew install facebook/fb/idb-companion, then pipx install fb-idb).",
+      "android": "No Android emulator: install Android Studio and make a virtual device."
+    },
     "localModels": "Local models",
     "noLocal": "None. Install Ollama or LM Studio and get a model that can use tools.",
     "speech": "Speech to text",
@@ -1354,6 +1381,8 @@
     "maxSessions": "Their sessions at once",
     "allowGit": "Let their agents use Git and GitHub",
     "allowGitHint": "With your sign-ins on this machine. Git can start other programs, so turn this on only for people you trust with it. Off: their agents can't run git here. (Codex agents never commit or push from their sandbox: their changes wait for a commit.)",
+    "allowMachine": "Let their agents use this machine to build and try apps",
+    "allowMachineHint": "Commands, apps, a browser and phones, as far as the permission mode above goes. They run on this machine as you. Turn this on only for people you trust with it.",
     "allowMcp": "Let their agents use their own MCP servers",
     "allowMcpHint": "Their servers' programs run on this machine as you. Turn this on only for people you trust with it.",
     "projects": "For projects",
@@ -2168,7 +2197,8 @@
           "Each card shows the tools it found. Install a missing one with the command shown, and sign in to it there.",
           "Sign in with another account adds a work or personal login for a tool. Open the sign-in page, then paste the code it shows. Codex shows a device code to enter instead; Gemini CLI takes an API key.",
           "Pick that account in a project’s Accounts so its agents use it.",
-          "Share a machine to let teammates run agents on it, with limits you choose."
+          "Share a machine to let teammates run agents on it, with limits you choose.",
+          "For building and trying apps lists what agents can use there: a browser, iOS Simulators, Android emulators. Edit has the switches for it."
         ]
       },
       "tools": {

@@ -206,6 +206,9 @@ pub struct Share {
     /// The extra MCP servers (and skills with scripts) of its person may run here. Off unless the owner turns it on.
     #[serde(default)]
     pub allow_mcp: bool,
+    /// Its person's agents may run commands and apps, a browser and phones here. Off unless the owner turns it on.
+    #[serde(default)]
+    pub allow_machine: bool,
     /// The most turns, and hours of agent time, its person may use here per calendar month (`None`: no cap).
     #[serde(default)]
     pub cap_turns: Option<i32>,
@@ -236,6 +239,7 @@ impl Share {
             || strictest(&self.max_permission_mode, &old.max_permission_mode) != strictest(&old.max_permission_mode, &old.max_permission_mode)
             || (old.allow_git && !self.allow_git)
             || (old.allow_mcp && !self.allow_mcp)
+            || (old.allow_machine && !self.allow_machine)
             || match (&old.project_ids, &self.project_ids) {
                 (_, None) => false,
                 (None, Some(_)) => true,
@@ -288,7 +292,7 @@ async fn access_if(db: &PgPool, a: &Actor, worker_id: Uuid, full: impl Fn(Option
 
 /// The worker's share with one person, if any.
 pub async fn share(db: &PgPool, user: Uuid, worker_id: Uuid) -> Result<Option<Share>, sqlx::Error> {
-    sqlx::query_as("SELECT access, providers, max_permission_mode, project_ids, max_sessions, allow_git, allow_mcp, cap_turns, cap_hours FROM worker_shares WHERE worker_id = $1 AND user_id = $2")
+    sqlx::query_as("SELECT access, providers, max_permission_mode, project_ids, max_sessions, allow_git, allow_mcp, allow_machine, cap_turns, cap_hours FROM worker_shares WHERE worker_id = $1 AND user_id = $2")
         .bind(worker_id)
         .bind(user)
         .fetch_optional(db)
@@ -319,7 +323,7 @@ mod tests {
     #[test]
     fn narrower_shares() {
         let p = Uuid::new_v4();
-        let base = Share { access: "run".into(), providers: vec!["claude".into()], max_permission_mode: "plan".into(), project_ids: Some(vec![p]), max_sessions: 2, allow_git: true, allow_mcp: false, cap_turns: None, cap_hours: None };
+        let base = Share { access: "run".into(), providers: vec!["claude".into()], max_permission_mode: "plan".into(), project_ids: Some(vec![p]), max_sessions: 2, allow_git: true, allow_mcp: false, allow_machine: true, cap_turns: None, cap_hours: None };
         assert!(!base.narrower_than(&base));
         assert!(Share { access: "view".into(), ..base.clone() }.narrower_than(&base));
         assert!(Share { providers: vec!["codex".into()], ..base.clone() }.narrower_than(&base));

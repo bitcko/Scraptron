@@ -26,6 +26,7 @@ pub mod accounts;
 pub mod account;
 pub mod contact;
 mod demo_requests;
+pub mod machine;
 pub mod mcp_http;
 pub mod mcp_servers;
 pub mod skills;
@@ -103,6 +104,7 @@ pub fn router() -> Router<AppState> {
         .merge(files::router())
         .merge(speech::router())
         .merge(uploads::router())
+        .merge(machine::router())
         .merge(backups::router())
         .merge(scrum::router())
         .fallback(|| async { AppError::NotFound("Not found.".into()) })
@@ -111,6 +113,6 @@ pub fn router() -> Router<AppState> {
 /// What agents' tools call (`scraptron mcp`), without the `/pm` in front.
 pub fn pm_router() -> Router<AppState> {
     Router::new().merge(team::pm()).merge(memory::pm()).merge(manager::pm()).merge(manager_org::pm())
-        .merge(manager_work::pm()).merge(manager_watch::pm()).merge(review::pm()).merge(product_owner::pm()).merge(scrum::pm()).merge(uploads::pm())
+        .merge(manager_work::pm()).merge(manager_watch::pm()).merge(review::pm()).merge(product_owner::pm()).merge(scrum::pm()).merge(uploads::pm()).merge(machine::pm())
 }
 

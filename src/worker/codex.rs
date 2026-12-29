@@ -439,6 +439,7 @@ fn mcp_event(item: &Value) -> Vec<SessionEvent> {
         ("scraptron", "update_plan") => vec![SessionEvent::Todos { items: list("todos") }],
         ("scraptron", "ask_user") => vec![SessionEvent::Question { questions: list("questions") }],
         ("scraptron", "ask_agent") => vec![],
+        ("scraptron", _) if super::claude::machine_step(tool, &args).is_some() => super::claude::machine_step(tool, &args).into_iter().collect(),
         (server, _) => vec![SessionEvent::Tool { summary: format!("{server} · {tool}"), detail: Some(json!({ "name": tool, "input": super::claude::shown_args(&args) })) }],
     }
 }

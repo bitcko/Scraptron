@@ -46,6 +46,10 @@ pub struct Worker {
     idle_minutes: i32,
     /// Shows its person's notifications as the system's own.
     notify: bool,
+    /// Agents may run commands and apps, a browser and phones there (`routes/machine.rs`).
+    allow_machine: bool,
+    /// Its owner's agents may also install their own apps on its iOS Simulators.
+    allow_simulator_apps: bool,
     last_seen: Option<DateTime<Utc>>,
     #[sqlx(skip)]
     online: bool,
@@ -69,7 +73,7 @@ pub struct Worker {
     update: Option<&'static str>,
 }
 
-const WORKER_SELECT: &str = "SELECT w.id, w.name, w.hostname, w.os, w.version, w.is_local, w.tools, w.max_sessions, w.idle_minutes, w.notify, w.last_seen,
+const WORKER_SELECT: &str = "SELECT w.id, w.name, w.hostname, w.os, w.version, w.is_local, w.tools, w.max_sessions, w.idle_minutes, w.notify, w.allow_machine, w.allow_simulator_apps, w.last_seen,
         (SELECT count(*) FROM sessions s WHERE s.worker_id = w.id AND s.status IN ('starting', 'running')) AS running,
         w.owner_id, (SELECT name FROM users WHERE id = w.owner_id) AS owner_name,
         (SELECT count(*) FROM worker_shares sh WHERE sh.worker_id = w.id) AS shared_with
@@ -166,7 +170,7 @@ pub async fn events(
             }
             let session_id = match &e {
                 UiEvent::Session { session } => session.get("id").and_then(|v| v.as_str()).and_then(|v| v.parse::<Uuid>().ok()),
-                UiEvent::Message { session_id, .. } | UiEvent::Delta { session_id, .. } | UiEvent::Queue { session_id, .. } => Some(*session_id),
+                UiEvent::Message { session_id, .. } | UiEvent::Delta { session_id, .. } | UiEvent::Queue { session_id, .. } | UiEvent::Apps { session_id, .. } => Some(*session_id),
                 UiEvent::Notification { user_id, .. } | UiEvent::Mark { user_id, .. } if *user_id != actor.id => return None,
                 UiEvent::Plan { .. } | UiEvent::Sprint { .. } | UiEvent::Worker { .. } | UiEvent::Notification { .. } | UiEvent::Mark { .. } => None,
             };
@@ -472,7 +476,7 @@ fn hopeless(e: &sqlx::Error) -> bool {
 /// One message from a worker (public for the API tests, which stand in for its socket).
 pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), sqlx::Error> {
     // A worker speaks only for the sessions it runs.
-    if let WorkerMsg::Status { session_id, .. } | WorkerMsg::Event { session_id, .. } | WorkerMsg::Cleaned { session_id } | WorkerMsg::Asleep { session_id } = &m {
+    if let WorkerMsg::Status { session_id, .. } | WorkerMsg::Event { session_id, .. } | WorkerMsg::Cleaned { session_id } | WorkerMsg::Asleep { session_id } | WorkerMsg::Apps { session_id, .. } = &m {
         if !runs_here(s, worker_id, *session_id).await? {
             tracing::warn!(%worker_id, %session_id, "message about a session that isn't this worker's; ignored");
             return Ok(());
@@ -665,6 +669,8 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
                 }
             }
         }},
+        WorkerMsg::MachineDone { request_id, ok, data, picture, error } => s.hub.deliver_files(request_id, WorkerMsg::MachineDone { request_id, ok, data, picture, error }),
+        WorkerMsg::Apps { session_id, apps } => super::machine::told(s, worker_id, session_id, apps).await?,
         // Unpacked by the connection; never inside one another.
         WorkerMsg::Seq { .. } => {}
         WorkerMsg::Cleaned { session_id } => {
@@ -760,6 +766,8 @@ pub struct WorkerInput {
     max_sessions: Option<i32>,
     idle_minutes: Option<i32>,
     notify: Option<bool>,
+    allow_machine: Option<bool>,
+    allow_simulator_apps: Option<bool>,
 }
 
 fn check_capacity(n: Option<i32>) -> ApiResult<Option<i32>> {
@@ -885,14 +893,19 @@ pub async fn create(State(s): State<AppState>, actor: Actor, Json(i): Json<Worke
 
 /// `PATCH /api/workers/{id}`: rename, change capacity, when idle agents are closed, or whether it shows notifications.
 pub async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<WorkerInput>) -> ApiResult<Json<Worker>> {
-    owned_worker(&s, &actor, id).await?;
+    let w = owned_worker(&s, &actor, id).await?;
+    // What agents may do on a machine is its owner's to allow; an admin may only take it away.
+    if (i.allow_machine == Some(true) || i.allow_simulator_apps == Some(true)) && !access::own_worker(&actor, w.owner_id) {
+        return Err(AppError::Forbidden("Only the machine's owner can allow that.".into()));
+    }
     let name = i.name.as_deref().map(|v| crate::validate::name("Name", v)).transpose()?;
     let max = check_capacity(i.max_sessions)?;
     if i.idle_minutes.is_some_and(|m| !(0..=1440).contains(&m)) {
         return Err(AppError::bad("Close idle agents after 0 to 1440 minutes (0 keeps them open)."));
     }
     let idle: Option<i32> = sqlx::query_scalar(
-        "UPDATE workers SET name = COALESCE($2, name), max_sessions = COALESCE($3, max_sessions), idle_minutes = COALESCE($4, idle_minutes), notify = COALESCE($5, notify)
+        "UPDATE workers SET name = COALESCE($2, name), max_sessions = COALESCE($3, max_sessions), idle_minutes = COALESCE($4, idle_minutes), notify = COALESCE($5, notify),
+             allow_machine = COALESCE($6, allow_machine), allow_simulator_apps = COALESCE($7, allow_simulator_apps)
          WHERE id = $1 RETURNING idle_minutes",
     )
     .bind(id)
@@ -900,11 +913,16 @@ pub async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid
     .bind(max)
     .bind(i.idle_minutes)
     .bind(i.notify)
+    .bind(i.allow_machine)
+    .bind(i.allow_simulator_apps)
     .fetch_optional(&s.db)
     .await?;
     let Some(idle) = idle else {
         return Err(AppError::not_found("Worker"));
     };
+    if i.allow_machine == Some(false) || i.allow_simulator_apps == Some(false) {
+        super::machine::end_on(&s, id, None).await;
+    }
     if i.idle_minutes.is_some() {
         s.hub.send(id, ServerMsg::Settings { idle_minutes: idle.max(0) as u32 });
     }
@@ -1022,6 +1040,8 @@ pub struct ShareInput {
     allow_git: bool,
     #[serde(default)]
     allow_mcp: bool,
+    #[serde(default)]
+    allow_machine: bool,
     /// Per calendar month; `null` or left out: no cap.
     #[serde(default)]
     cap_turns: Option<i32>,
@@ -1055,7 +1075,7 @@ async fn clean_share(db: &sqlx::PgPool, i: ShareInput) -> ApiResult<Share> {
     if i.cap_hours.is_some_and(|n| !(1..=744).contains(&n)) {
         return Err(AppError::bad("An hour cap is 1 to 744 hours a month, or none."));
     }
-    Ok(Share { access, providers, max_permission_mode: mode, project_ids: i.project_ids, max_sessions: max, allow_git: i.allow_git, allow_mcp: i.allow_mcp, cap_turns: i.cap_turns, cap_hours: i.cap_hours })
+    Ok(Share { access, providers, max_permission_mode: mode, project_ids: i.project_ids, max_sessions: max, allow_git: i.allow_git, allow_mcp: i.allow_mcp, allow_machine: i.allow_machine, cap_turns: i.cap_turns, cap_hours: i.cap_hours })
 }
 
 #[derive(Serialize, FromRow)]
@@ -1070,6 +1090,7 @@ pub struct ShareRow {
     max_sessions: i32,
     allow_git: bool,
     allow_mcp: bool,
+    allow_machine: bool,
     cap_turns: Option<i32>,
     cap_hours: Option<i32>,
     /// Their sessions running there now.
@@ -1089,7 +1110,7 @@ pub struct Shares {
 pub async fn shares(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Shares>> {
     owned_worker(&s, &actor, id).await?;
     let shares: Vec<ShareRow> = sqlx::query_as(
-        "SELECT sh.user_id, u.name, u.email, sh.access, sh.providers, sh.max_permission_mode, sh.project_ids, sh.max_sessions, sh.allow_git, sh.allow_mcp,
+        "SELECT sh.user_id, u.name, u.email, sh.access, sh.providers, sh.max_permission_mode, sh.project_ids, sh.max_sessions, sh.allow_git, sh.allow_mcp, sh.allow_machine,
                 sh.cap_turns, sh.cap_hours,
                 (SELECT count(*) FROM sessions se WHERE se.worker_id = sh.worker_id AND se.user_id = sh.user_id AND se.status IN ('starting', 'running')) AS running,
                 (SELECT count(*) FROM turns t WHERE t.worker_id = sh.worker_id AND t.user_id = sh.user_id AND t.started_at >= GREATEST(date_trunc('month', now()), sh.created_at)) AS turns_used,
@@ -1149,7 +1170,7 @@ pub async fn update_share(
     let old = access::share(&s.db, user_id, id).await?.ok_or_else(|| AppError::not_found("Share"))?;
     let n = sqlx::query(
         "UPDATE worker_shares SET access = $3, providers = $4, max_permission_mode = $5, project_ids = $6, max_sessions = $7, allow_git = $8,
-             cap_turns = $9, cap_hours = $10, allow_mcp = $11
+             cap_turns = $9, cap_hours = $10, allow_mcp = $11, allow_machine = $12
          WHERE worker_id = $1 AND user_id = $2",
     )
     .bind(id)
@@ -1163,6 +1184,7 @@ pub async fn update_share(
     .bind(sh.cap_turns)
     .bind(sh.cap_hours)
     .bind(sh.allow_mcp)
+    .bind(sh.allow_machine)
     .execute(&s.db)
     .await?
     .rows_affected();
@@ -1172,6 +1194,7 @@ pub async fn update_share(
     // What runs there was started under wider limits: it stops, and starts again under the new ones.
     if sh.narrower_than(&old) {
         super::sessions::stop_user_sessions(&s, user_id, Some(id)).await;
+        super::machine::end_on(&s, id, Some(user_id)).await;
     }
     Ok(StatusCode::NO_CONTENT)
 }

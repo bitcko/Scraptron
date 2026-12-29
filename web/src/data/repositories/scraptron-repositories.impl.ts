@@ -189,6 +189,8 @@ export class SessionRepositoryImpl implements SessionRepository {
   fileUrl = (id: string) => `/api/uploads/${encodeURIComponent(id)}`
   stop = async (id: string) => toVoid(await this.s.stop(id))
   sendQueued = async (id: string) => parseWith(await this.s.sendQueued(id), SessionSchema)
+  stopApp = async (id: string, app: string) => toVoid(await this.s.stopApp(id, app))
+  pictureUrl = (id: string, picture: string) => `/api/sessions/${encodeURIComponent(id)}/pictures/${encodeURIComponent(picture)}`
   removeQueued = async (id: string, q: number) => toVoid(await this.s.removeQueued(id, q))
   diff = async (id: string) => parseWith(await this.s.diff(id), DiffSchema)
   merge = async (id: string) => parseWith(await this.s.merge(id), BranchDoneSchema)

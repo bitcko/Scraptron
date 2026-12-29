@@ -205,6 +205,7 @@ fn tool_name(name: &str) -> String {
     }
     match name {
         "update_plan" | "ask_user" | "list_teammates" | "ask_agent" | "remember" | "recall" | "forget" | "review_task" | "list_attachments" | "read_attachment" => format!("mcp__scraptron__{name}"),
+        name if crate::mcp::MACHINE_TOOLS.contains(&name) => format!("mcp__scraptron__{name}"),
         "run_command" => "Bash".into(),
         "read_file" | "view_file" => "Read".into(),
         "write_file" | "write_to_file" => "Write".into(),
@@ -383,7 +384,7 @@ mod tests {
     use super::*;
 
     fn agent(mode: &str) -> AgentSpec {
-        AgentSpec { name: "writer".into(), display_name: "Ana".into(), provider: "antigravity".into(), instructions: "Write clearly.".into(), model: "gemini-4-neon-high".into(), permission_mode: mode.into(), kind: "agent".into(), pm_token: "tok".into(), git_access: false, local: String::new(), mcp: Vec::new(), skills: Vec::new(), account: None }
+        AgentSpec { name: "writer".into(), display_name: "Ana".into(), provider: "antigravity".into(), instructions: "Write clearly.".into(), model: "gemini-4-neon-high".into(), permission_mode: mode.into(), kind: "agent".into(), pm_token: "tok".into(), git_access: false, local: String::new(), mcp: Vec::new(), skills: Vec::new(), account: None, simulators: false }
     }
 
     #[test]

@@ -22,14 +22,19 @@ pub fn scrub(cmd: &mut Command) {
     }
 }
 
+/// A program in an iOS Simulator is started by the system, so it runs outside this guard, and it can read the
+/// person's files. Without the owner's yes no agent reaches the simulators' service, where it could install one.
+/// Building for a simulator works without it.
+const NO_SIMULATORS: &str = "(deny mach-lookup (global-name-regex #\"^com\\.apple\\.CoreSimulator\\.\"))\n";
+
 /// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
 /// its tools' configuration. `account`: the folder of the extra account it runs on, the only one it may use.
 /// `repo`: the project's own repository on this machine, whose git settings and hooks it may not change.
-pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>) -> Command {
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>, simulators: bool) -> Command {
     let mut cmd = match wanted() {
         Ok(()) => {
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&homes(root), own, account, repo)).arg(bin);
+            c.arg("-p").arg(profile(&homes(root), own, account, repo) + if simulators { "" } else { NO_SIMULATORS }).arg(bin);
             c
         }
         Err(why) => {
@@ -37,6 +42,78 @@ pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Pat
             SAID.call_once(|| tracing::warn!("worker: agents are not kept from this machine's Scraptron files: {why}"));
             Command::new(bin)
         }
+    };
+    scrub(&mut cmd);
+    cmd
+}
+
+/// Where a command an agent runs through Scraptron may write, below the person's home: caches and build folders
+/// of package managers and SDKs, nothing the person's own programs start from.
+const WORK_DIRS: &[&str] = &[
+    ".npm", ".cache", ".yarn", ".pnpm-store", ".bun/install", ".deno", ".node-gyp", ".cargo", ".rustup/tmp", ".rustup/downloads", "go/pkg", ".m2", ".gradle", ".konan", ".kotlin", ".android",
+    ".pub-cache", ".dartServer", ".dart-tool", ".flutter-devtools", ".cocoapods", ".gem", ".bundle/cache", ".swiftpm", ".nuget", ".expo", ".composer/cache", ".idb",
+    "Library/Caches", "Library/Developer", "Library/Logs", "Library/pnpm/store", "Library/org.swift.swiftpm", ".local/share/pnpm/store", ".local/share/uv", ".local/state",
+];
+
+/// Closed again inside those: programs on the person's PATH, and settings that name programs to run.
+const WORK_CLOSED: &[&str] = &[".cargo/bin", ".cargo/config", ".cargo/config.toml", ".cargo/env", ".cargo/credentials.toml", ".bun/install/global", ".deno/bin", ".pub-cache/bin", ".gradle/init.d", ".gradle/init.gradle", ".gradle/gradle.properties", ".m2/settings.xml", ".android/adbkey"];
+
+/// The rules for `work_command`: writing only in `cwd` (and its repository's git folder), temporary folders and
+/// `WORK_DIRS`. They come first, so every rule about secrets after them still counts.
+fn work_rules(cwd: &Path, git_access: bool) -> String {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut open: Vec<PathBuf> = vec![real(cwd), "/private/tmp".into(), "/private/var/tmp".into(), "/private/var/folders".into(), "/dev".into()];
+    let git = repo_git(cwd);
+    open.extend(git.clone().filter(|_| git_access));
+    let mut p = String::from("(deny file-write* file-link)\n");
+    let home = crate::os::home();
+    open.extend(home.iter().flat_map(|h| WORK_DIRS.iter().map(|d| real(&h.join(d)))));
+    for d in open {
+        p.push_str(&format!("(allow file-write* file-link (subpath {}))\n", quote(&d)));
+    }
+    for f in home.iter().flat_map(|h| WORK_CLOSED.iter().map(|d| h.join(d))) {
+        p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&real(&f))));
+    }
+    // A repository's settings and hooks run as whoever uses git there next.
+    if let Some(git) = git {
+        for f in GIT_RUNS {
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&git.join(f))));
+        }
+        if !git_access {
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&git)));
+        }
+    }
+    p
+}
+
+/// For a chat without **Git and GitHub**: its commands use none of the person's sign-ins for them. Reading a
+/// repository and fetching public ones (packages from git) still work.
+fn no_sign_ins() -> String {
+    let mut p = String::from("(deny process-exec* (regex #\"/(gh|ssh|git-credential[^/]*)$\"))\n");
+    for f in crate::os::home().iter().flat_map(|h| [".ssh", ".config/gh", ".git-credentials", ".config/git/credentials", ".netrc"].map(|d| h.join(d))) {
+        p.push_str(&format!("(deny file-read* file-write* file-link (subpath {}))\n", quote(&f.canonicalize().unwrap_or(f))));
+    }
+    p
+}
+
+/// The shared git folder of the repository `cwd` is in.
+fn repo_git(cwd: &Path) -> Option<PathBuf> {
+    let o = std::process::Command::new("git").args(["rev-parse", "--git-common-dir"]).current_dir(cwd).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success())?;
+    let dir = cwd.join(String::from_utf8_lossy(&o.stdout).trim());
+    Some(dir.canonicalize().unwrap_or(dir))
+}
+
+/// `bin` for a chat working in `cwd`, started by the worker for its agent (`worker/machine`): guarded like an
+/// agent, and writing only where `work_rules` says. Where there is no guard it is the program itself.
+pub fn work_command(bin: &Path, root: &Path, cwd: &Path, git: bool, simulators: bool) -> Command {
+    let mut cmd = match wanted() {
+        Ok(()) => {
+            let all = profile(&homes(root), None, None, None);
+            let mut c = Command::new(SANDBOX);
+            c.arg("-p").arg(all.replacen("(allow default)\n", &format!("(allow default)\n{}", work_rules(cwd, git)), 1) + &if git { String::new() } else { no_sign_ins() } + if simulators { "" } else { NO_SIMULATORS }).arg(bin);
+            c
+        }
+        Err(_) => Command::new(bin),
     };
     scrub(&mut cmd);
     cmd

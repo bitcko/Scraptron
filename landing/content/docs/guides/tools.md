@@ -36,7 +36,13 @@ Both live in **Settings → Tools**. You keep each one once and give it to agent
 
 Adding a server opens its form already filled in. If it shows **Needs a key**, type the key there (the notes say where to get it), then pick who gets the server and **Save**. Servers that run on the worker start with `npx` or `uvx`, so that machine needs Node.js or [uv](https://docs.astral.sh/uv/).
 
-## Give an agent a real browser
+## What every agent can do already
+
+Agents on Claude Code, Codex, Gemini CLI and Antigravity CLI can build your app, start it and look at it, with nothing to add here. See [let agents run your app](/docs/guides/run-your-app).
+
+## Give an agent another browser
+
+Agents have a simple browser of their own. For recorded tests, network and speed tools, or a window you can watch:
 
 1. **Tools → Add from library → Playwright** (open pages, click, type) or **Chrome DevTools** (console, network, speed).
 2. Pick the agent, and **Save**.

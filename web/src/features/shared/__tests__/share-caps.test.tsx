@@ -9,7 +9,7 @@ import { renderApp } from '@/test/render-app'
 describe('Caps on a shared machine', () => {
   it('shows what someone used this month and caps their turns and hours', async () => {
     const people = new LocalPeople()
-    people.shares.w1 = [{ user_id: 'u2', name: 'Bob', email: 'bob@example.com', access: 'run', providers: ['claude'], max_permission_mode: 'manual', project_ids: null, max_sessions: 2, allow_git: false, allow_mcp: false, cap_turns: null, cap_hours: null, running: 0, turns_used: 12, hours_used: 3.25 }]
+    people.shares.w1 = [{ user_id: 'u2', name: 'Bob', email: 'bob@example.com', access: 'run', providers: ['claude'], max_permission_mode: 'manual', project_ids: null, max_sessions: 2, allow_git: false, allow_mcp: false, allow_machine: false, cap_turns: null, cap_hours: null, running: 0, turns_used: 12, hours_used: 3.25 }]
     const worker = WorkerSchema.parse({ id: 'w1', name: 'Studio Mac', mine: true })
     const user = userEvent.setup()
     renderApp(<ShareDialog worker={worker} projects={[]} onOpenChange={() => undefined} />, { people })

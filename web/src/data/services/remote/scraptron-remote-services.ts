@@ -118,6 +118,7 @@ export class SessionRemoteService {
   removeUpload = (id: string) => this.http.request('DELETE', `/uploads/${encodeURIComponent(id)}`)
   stop = (id: string) => this.http.request('POST', `/sessions/${id}/stop`, {})
   sendQueued = (id: string) => this.http.request('POST', `/sessions/${id}/queue/send`, {})
+  stopApp = (id: string, app: string) => this.http.request('POST', `/sessions/${id}/apps/${encodeURIComponent(app)}/stop`, {})
   removeQueued = (id: string, q: number) => this.http.request('DELETE', `/sessions/${id}/queue/${q}`)
   diff = (id: string) => this.http.request('GET', `/sessions/${id}/diff`)
   merge = (id: string) => this.http.request('POST', `/sessions/${id}/merge`, {})

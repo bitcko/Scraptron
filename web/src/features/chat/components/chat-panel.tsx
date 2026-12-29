@@ -3,6 +3,7 @@ import type { Agent, Project } from '@/domain/models'
 import { cn } from '@/lib/utils'
 import { useChatPanel } from '../use-chat-panel'
 import { useChatViewModel } from '../use-chat-view-model'
+import { ChatApps } from './chat-apps'
 import { ChatChangesDialog } from './chat-changes-dialog'
 import { ChatComposer, ChatReadOnlyNotice } from './chat-composer'
 import { ChatMessageList } from './chat-message-list'
@@ -49,6 +50,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
         <>
           {s && <ChatStatusBar s={s} base={panel.base} manager={manager} aloud={panel.aloud} onChanges={() => { panel.setDiffOpen(true); vm.diff.refetch() }} />}
           <ChatMessageList panel={panel} agent={agent} projects={projects} fixedProjectId={fixedProjectId} manager={manager} />
+          {vm.apps.length > 0 && <ChatApps vm={vm} />}
           {vm.queued.length > 0 && <ChatQueue vm={vm} name={name} focusBox={panel.focusBox} />}
           {vm.readOnly ? <ChatReadOnlyNotice author={panel.author} name={name} onNewChat={() => vm.newChat()} /> : <ChatComposer panel={panel} pickers={pickers && <ChatPickers agent={agent} vm={vm} />} />}
         </>

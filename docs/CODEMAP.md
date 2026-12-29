@@ -65,7 +65,7 @@ browser ──HTTP + SSE──▶ scraptron serve (Axum, :4780) ──sqlx──
 
 `scraptron mcp` (`src/mcp.rs`) serves one of five tool lists:
 - **CEO Manager:** company, plans, tasks, sessions, memory, create_project, ask_agent, and the tools for the company's structure, for tasks and plans, and for seeing results (`org_tools`, `work_tools`, `watch_tools`).
-- **Agents** (`SCRAPTRON_MCP_MODE=agent`): update_plan, ask_user, memory, list_teammates, ask_agent, review_task, list_attachments, read_attachment.
+- **Agents** (`SCRAPTRON_MCP_MODE=agent`): update_plan, ask_user, memory, list_teammates, ask_agent, review_task, list_attachments, read_attachment, and the machine tools (`MACHINE_TOOLS`).
 - **Product Owner, Scrum Master, a person's own apps** (`product_owner`, `scrum_master`, `person`): a list each.
 
 Every call is an HTTP request to `/api/pm/...` with the chat's own token (`Security::pm_token_for(session)`), so it can only act as that chat's person.
@@ -75,6 +75,10 @@ Every call is an HTTP request to `/api/pm/...` with the chat's own token (`Secur
   - `ask_agent` puts the message into the teammate's chat for that project, or starts one. If the teammate is busy, the message waits in `agent_inbox`.
   - The teammate's answer goes back to the asker when their turn ends.
   - Limits: 3 hand-offs per chain a person started, and 5 asks per turn.
+- **The machine** (`run`, `browser_*`, `phone_*`; `routes/machine.rs`, `src/worker/machine/`):
+  - Each call is a `MachineAsk`. The server decides (`may`: the person's access, `workers.allow_machine`, the share, the permission mode against `MachineAsk::needs`), sends `ServerMsg::Machine` to the chat's worker and waits for `WorkerMsg::MachineDone`.
+  - The worker runs it outside the agent's own process, under `guard::work_command`, so it is the same for every tool and outlives the turn. `Machine` keeps each chat's commands, browser and phones, and ends them (`end_chat`, `end_all`, `watch`).
+  - A picture goes to the agent as an MCP image and into the chat (`session_pictures`, a `tool` message with `data.picture`). What runs is told with `WorkerMsg::Apps` and kept in the hub (`UiEvent::Apps`, `SessionDetail.apps`).
 - **Memory** (`routes/memory.rs`, `src/memory.rs`): notes per agent and project, team notes per project, and the manager's notes per person. The newest go into new chats.
 
 ## The CEO Manager and plans
@@ -123,14 +127,14 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
   - A project picks one per tool (`PUT /api/projects/{id}/accounts`, manager role). `sessions::pick_worker` asks `accounts::for_chat`: the account's worker must be online (409, so queued tasks wait), the account `ready` and the chat's person its machine's owner (400 otherwise); the chat is pinned there and `AgentSpec.account` names it. Later turns check the same in `continue_inner`. The worker starts the tool with the account's variable (`Sessions::account`, `Launch.account`), and `guard::command` denies `<home>/accounts/` except that one.
   - Removing waits for the worker (`removing` → `AccountLogout { remove }` → `AccountStatus { removed }`); a project's account can't be removed (`ON DELETE RESTRICT`, 409). Only the owner sees accounts; the local token can't touch them (`token_may`).
 
-## Tables (migrations 0001–0063)
+## Tables (migrations 0001–0064)
 
 | Area | Tables |
 | --- | --- |
 | Projects | `projects`, `project_teams`, `project_agents` |
 | Teams and agents | `teams`, `team_members`, `agents` (with `kind`, `git_access`, `custom_instructions`), `skills` and `mcp_servers` with their `agent_`, `team_` and `project_` links |
 | Work | `tasks`, `plans`, `manager_changes`, `sprints`, `schedules`, `retrospectives`, `turns`, `activity` |
-| Chats | `sessions`, `session_marks` (each person's pins and archive), `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories`, `chat_uploads` |
+| Chats | `sessions`, `session_pictures` (what agents photographed), `session_marks` (each person's pins and archive), `session_messages` (`data` JSONB for cards), `session_queue`, `agent_messages`, `agent_inbox`, `memories`, `chat_uploads` |
 | People and access | `users`, `auth_sessions`, `invites`, `password_resets`, `project_members`, `team_people`, `workspace_members`, `access_tokens` |
 | Workers | `workers`, `worker_shares`, `worker_accounts`, `project_accounts` |
 | Other | `notifications`, `settings`, `contact_requests`, `server_errors` |

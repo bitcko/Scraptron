@@ -185,15 +185,28 @@ Set an agent's **Runs on** to Codex.
 - **How it runs:** each Codex session is one long-lived `codex app-server` process (JSON-RPC over stdio) in the session's worktree. Follow-up messages are new turns on the same thread, and after Stop or a restart the thread is resumed by its id (kept in `~/.scraptron/codex-threads/`).
 - **Permissions:** permission modes map to Codex sandboxes, and approvals are off (anything the sandbox doesn't allow fails instead of asking):
   - Ask and Plan only → `read-only`;
-  - Accept edits and Auto → `workspace-write`.
+  - Accept edits and Auto → `workspace-write`. In Auto its commands also get the network, but not on the machine the server runs on: Codex opens all of it or none, and Scraptron's database is there. On that machine it installs packages and starts apps with Scraptron's tools (below).
 - **Not available yet:** Codex reports no cost, so none is shown.
+
+## Agents build, run and look at your app
+
+Every project agent, on Claude Code, Codex, Gemini CLI or Antigravity CLI, has the same tools for its machine. There is nothing to set up per agent.
+- **Commands (Auto):** install packages, build, test, and start the app. The app gets a free port and stays up after the agent's turn. The chat shows what runs above the message box, with its address and **Stop app**.
+- **A browser (Accept edits and Auto):** open pages, click, type, read the console and take pictures, in a Chrome without a window that starts signed out. It needs Google Chrome or another Chromium browser on the machine.
+- **Phones (Accept edits and Auto):** a fresh iOS Simulator or Android emulator for the chat: open pages and apps, tap, type, swipe, take pictures. Installing an app needs **Auto**. iOS needs Xcode; tapping and typing there also need `idb`. Android needs Android Studio with a virtual device. Real phones aren't used.
+- **Pictures** the agent takes show in the chat.
+- **What a machine has,** and how to install what is missing, is on its card in **Settings → Workers**.
+- **What ends it:** **Stop app**, the agent, deleting the chat, the worker stopping, or two hours unused. At most 3 commands and 2 phones a chat. **Stop** on a chat also ends what the agent started in its own shell.
+- **Switches** (Workers → **Edit**, the machine's owner only): **Let agents use this machine to build and try apps** (on), and **Let my agents install their own apps on iOS Simulators** (off). A machine you share stays closed to the other person's agents until you tick **Let their agents use this machine to build and try apps** in the share.
+- **iOS Simulators are closed until you turn them on, also in the agent's own shell:** an app in a simulator runs outside Scraptron's sandbox and can read all your files, Scraptron's secrets too. Agents that ran `simctl` or `flutter run` on a simulator themselves need the switch. Without it they can still build for the simulator, and open web pages on one.
+- **Safety:** on a Mac these commands can't read Scraptron's secrets and write only in the project, temporary folders and package caches. Without the agent's **Git and GitHub** they can't commit or use your sign-ins for it. **Linux and Windows have no such limits**, so a command there can do anything you can. A page can hold text meant to mislead an agent: send agents only to sites you trust.
 
 ## Tools: MCP servers and skills for every agent
 
 **Tools** (**Settings**) keeps your MCP servers and skills once; give each to agents, teams or projects and it goes with **your own** chats there, whether the agent runs on Claude Code, Codex or Gemini CLI (on Antigravity CLI, skills and the MCP servers that need no key). Teammates' chats on the same project use their own.
 - **MCP servers:** a program (`npx -y @modelcontextprotocol/server-github`) or a remote `https://` address, with environment variables or headers kept encrypted and never shown again. Agents use their tools without asking in **Accept edits** and **Auto**; in **Ask** and **Plan only** they can't (nobody could approve). On a machine someone shared with you, they run only when its owner ticked **Let their agents use their own MCP servers**. The agent can read its own server settings, so give it only keys you'd give it anyway.
 - **Skills:** write one (a name, when to use it, the instructions) or **Bring in a SKILL.md**. Each save is a new version. Claude Code gets them as a plugin for the chat, Codex as an extra skills folder, Gemini CLI and Antigravity CLI in the chat folder's `.agents/skills/` for the message (hidden from git).
-- **A real browser:** give an agent Playwright or Chrome DevTools from the library, in **Accept edits** or **Auto**. Its machine needs Node.js and Chrome. A window opens unless the server has `--headless` in its arguments. On a Mac, agents run inside the worker's guard, where Chrome can't start its own sandbox, so the worker adds `--no-sandbox` there (not for Codex, whose servers run outside the guard): the guard still keeps Scraptron's secrets closed, but a harmful page is less contained, so send agents only to sites you trust.
+- **Another browser:** agents have a browser already (above). For more, give an agent Playwright or Chrome DevTools from the library, in **Accept edits** or **Auto**. Its machine needs Node.js and Chrome. A window opens unless the server has `--headless` in its arguments. On a Mac, agents run inside the worker's guard, where Chrome can't start its own sandbox, so the worker adds `--no-sandbox` there (not for Codex, whose servers run outside the guard): the guard still keeps Scraptron's secrets closed, but a harmful page is less contained, so send agents only to sites you trust.
 - A change reaches an agent at its next message.
 - **Add from library:** a starter library of well-known MCP servers (39: browsers and phones like Playwright, Chrome DevTools and Mobile; docs like Context7, AWS, Microsoft, OpenAI and Svelte; web search; databases like Postgres, Supabase, MongoDB and Redis; GitHub, Linear, Jira, Notion, Figma, Sentry, Grafana, Stripe, Cloudflare and more) and 31 skills (planning, user stories, design, code review, testing, debugging, security, privacy, databases, Docker, CI, incidents, research, data analysis and more). A skill is added at once; a server opens its dialog filled in, for you to type its key (if it needs one) and pick who gets it. Servers that run on the worker need Node.js (`npx`) or uv (`uvx`) there. Once added, each is yours to edit or delete.
 
@@ -211,7 +224,7 @@ Your own Claude Code, Codex, Gemini CLI, Claude Desktop, Cursor or VS Code can u
 An agent can also run on Google's Gemini CLI: edit it and set **Runs on** to **Gemini CLI** (a model like `gemini-2.5-pro`, or empty for Gemini's default).
 - **Set up a machine:** `npm install -g @google/gemini-cli` (needs Node.js), then give it a `GEMINI_API_KEY` (or sign in with a Gemini Code Assist licence). Since 2026-06-18 Google serves personal Google sign-ins in Antigravity CLI instead (below). The worker finds it within a minute; it is an extra, so a machine without it isn't flagged. A machine shared with someone runs Gemini agents only when the share ticks **Gemini CLI** (existing shares don't).
 - **How it runs:** one `gemini` run per message, the message on its input, resumed by the chat's id. Scraptron's chat tools (plan, ask, teammates, notes) come from the chat folder's `.gemini/settings.json`, which Scraptron writes for the message and puts back after it (a project's own file is kept; in a git project it is hidden from commits). The file names no secrets: they come from the environment. The agent's instructions open the first message of each chat. Antigravity calls every MCP tool through its own `call_mcp_tool`; the chat shows the tool really called, so a plan shows as a checklist and a question as a question.
-- **Permissions:** Ask → `default`, Plan only → `plan` (read-only), Accept edits → `auto_edit`. **Auto works as Accept edits for now**: Gemini's sandbox can't start inside the worker's guard, and running every command unchecked isn't offered. So a Gemini agent edits files but doesn't run shell commands or git; use a Claude Code or Codex agent for that.
+- **Permissions:** Ask → `default`, Plan only → `plan` (read-only), Accept edits → `auto_edit`. **Auto works as Accept edits** in Gemini's own shell: its sandbox can't start inside the worker's guard, and running every command unchecked isn't offered. In Auto it runs commands through Scraptron's tools instead (above).
 - **Not available yet:** importing Gemini's own agent files, local models, cost (Gemini reports none). A real Gemini chat hasn't been tried on this machine (no Gemini sign-in here); it was checked with a stand-in.
 
 ## Antigravity CLI agents
@@ -307,6 +320,8 @@ A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to kee
   - how many of their sessions may run at once.
 
   - whether their agents may use **Git and GitHub** there (off unless you turn it on: git can start other programs, and it uses your sign-ins). Off, their agents can't run git there. (Codex agents never commit or push from their sandbox, which keeps git's data read-only: their changes wait in the chat for a **Commit changes**.) Agents are told which.
+
+  - whether their agents may **build and try apps** there: commands, a browser and phones (off unless you turn it on).
 
   The invite page tells them what the share allows before they accept, and you get a notification when they do. In a chat someone else started on a machine that isn't yours, you see their messages and can start your own chat instead.
 
@@ -683,7 +698,8 @@ Nothing lives in a cloud, so keep your own copies:
 ## Known limits
 
 - **Linux and Windows have no sandbox** for agents: run the worker as a user of its own.
-- **Codex** runs outside the macOS sandbox (it brings its own, without network).
+- **Codex** runs outside the macOS sandbox (it brings its own; network only in Auto, on machines other than the server's).
+- **Agents' tools for apps and phones** were tried on a Mac only, not on Linux or Windows, and Gemini CLI only with a stand-in. Installing an app on an Android emulator wasn't tried.
 - **Tool accounts:** a sign-in cut short by a worker restart stays *Signing in* until you press **Sign in again**. On Linux and Windows agents aren't kept out of other accounts' folders (run the worker as a user of its own there).
 - The macOS sandbox keeps agents from what it names: this server's secrets, program, settings and database, and Docker. It doesn't keep them from your other files and programs.
 - A step too big to send (over 12 MB) is left out of the chat.

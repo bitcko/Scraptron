@@ -198,6 +198,8 @@ pub(super) struct Sessions {
     watched: Arc<Mutex<HashMap<Uuid, (PathBuf, super::repo_guard::Watch)>>>,
     /// Jobs under way (`job`).
     jobs: Arc<AtomicUsize>,
+    /// What chats run on this machine beside their agent.
+    pub(super) machine: super::machine::Machine,
 }
 
 /// One job under way, until dropped.
@@ -228,7 +230,8 @@ impl Sessions {
         guard::protect(&root);
         left::end_left(&root);
         let idle = idle_override().unwrap_or(IDLE_DEFAULT.as_secs());
-        Sessions { out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default(), jobs: Arc::default() }
+        let machine = super::machine::Machine::new(out.clone(), root.clone());
+        Sessions { machine, out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default(), jobs: Arc::default() }
     }
 
     /// The server's setting for this worker (`SCRAPTRON_IDLE_SECS` wins when set).
@@ -718,6 +721,7 @@ impl Sessions {
                         Err(e) => tracing::warn!("skills not available for {id}: {e}"),
                     }
                     extra.extend(["--allowedTools".into(), "mcp__scraptron__update_plan".into(), "mcp__scraptron__ask_user".into(), "mcp__scraptron__list_teammates".into(), "mcp__scraptron__ask_agent".into(), "mcp__scraptron__remember".into(), "mcp__scraptron__recall".into(), "mcp__scraptron__forget".into(), "mcp__scraptron__review_task".into(), "mcp__scraptron__list_attachments".into(), "mcp__scraptron__read_attachment".into()]);
+                    extra.extend(crate::mcp::MACHINE_TOOLS.iter().map(|t| format!("mcp__scraptron__{t}")));
                     own = Some(cfg);
                     if agent.git_access {
                         extra.extend(GIT_TOOLS.iter().map(|t| t.to_string()));
@@ -735,7 +739,7 @@ impl Sessions {
         }
         loop {
             let (account, env) = self.account(Tool::Claude, agent)?;
-            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref());
+            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref(), agent.simulators);
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &env);
             let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
@@ -880,6 +884,8 @@ impl Sessions {
             // Codex asks before any MCP tool; with approvals off that means "no". These are Scraptron's
             // own tools (the server checks who may message whom), so approve them up front.
             m["default_tools_approval_mode"] = serde_json::json!("approve");
+            // Starting a phone takes longer than the minute Codex gives a tool.
+            m["tool_timeout_sec"] = serde_json::json!(120);
             // An assistant has Scraptron's tools only: the person's own Codex servers are switched off here too.
             let mut all = if assistant { codex::others_off(&codex::read_config()) } else { super::mcp_servers::codex(&agent.mcp, &agent.permission_mode) };
             all.insert("scraptron".into(), m);
@@ -953,7 +959,7 @@ impl Sessions {
         loop {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
             let (account, account_env) = self.account(Tool::Gemini, agent)?;
-            let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect);
+            let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect, agent.simulators);
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &account_env);
             let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
@@ -1049,7 +1055,7 @@ impl Sessions {
         let mut conversation = if new { None } else { std::fs::read_to_string(&file).ok().map(|c| c.trim().to_string()).filter(|c| antigravity::valid_id(c)) };
         let mut tried = false;
         loop {
-            let mut cmd = guard::command(bin, &self.root, None, account.0, protect);
+            let mut cmd = guard::command(bin, &self.root, None, account.0, protect, agent.simulators);
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, account.1);
             let mut child = antigravity::spawn(cmd, agent, conversation.as_deref(), cwd).map_err(|e| format!("Could not start {}: {e}", Tool::Antigravity))?;
@@ -1195,6 +1201,7 @@ impl Sessions {
         for id in ids {
             self.stop(id);
         }
+        self.machine.end_all();
     }
 
     /// Removes a session's worktree when nothing in it would be lost, unless the session is alive.
@@ -1210,6 +1217,7 @@ impl Sessions {
         match git::clean_worktree(&self.root, Path::new(worktree), branch).await {
             Ok(true) => {
                 tracing::info!("worker: the old worktree {worktree} is gone");
+                self.machine.end_chat(id).await;
                 self.out.send(WorkerMsg::Cleaned { session_id: id });
             }
             Ok(false) => {}

@@ -278,6 +278,9 @@ fn list_of(input: &Value, key: &str) -> Value {
 /// A tool call as a chat event: the agent's to-do list and its questions get their own cards;
 /// other tools a step with the useful parts of their input (long text is clipped).
 pub fn tool_event(name: &str, input: &Value) -> SessionEvent {
+    if let Some(e) = name.strip_prefix("mcp__scraptron__").and_then(|t| machine_step(t, input)) {
+        return e;
+    }
     match name {
         "TodoWrite" | "mcp__scraptron__update_plan" => SessionEvent::Todos { items: list_of(input, "todos") },
         "AskUserQuestion" | "mcp__scraptron__ask_user" => SessionEvent::Question { questions: list_of(input, "questions") },
@@ -297,6 +300,33 @@ pub fn tool_event(name: &str, input: &Value) -> SessionEvent {
             SessionEvent::Tool { summary: tool_summary(name, input), detail: Some(serde_json::json!({ "name": name, "input": keep })) }
         }
     }
+}
+
+/// A call of one of Scraptron's machine tools, so the chat says what was run or opened: "Run · npm install",
+/// "Browser · open http://localhost:5200", "Phone · tap". `None` for other tools.
+pub fn machine_step(tool: &str, input: &Value) -> Option<SessionEvent> {
+    if !crate::mcp::MACHINE_TOOLS.contains(&tool) {
+        return None;
+    }
+    let (who, does) = match tool.split_once('_') {
+        Some(("browser", d)) => ("Browser", d),
+        Some(("phone", d)) => ("Phone", d),
+        _ => ("Run", if tool == "run" { "" } else { tool }),
+    };
+    // What was typed is told nowhere: it may be a test password.
+    let mut shown = input.clone();
+    if tool.ends_with("_type") && shown["text"].is_string() {
+        shown["text"] = "(hidden)".into();
+    }
+    let on = ["command", "url", "target", "path", "device"].iter().find_map(|k| input[*k].as_str()).or_else(|| input["text"].as_str().filter(|_| tool == "browser_click")).unwrap_or("");
+    let said = clip(&format!("{} {on}", does.replace('_', " ")), 90);
+    // Named after the tools whose icon and details fit.
+    let (name, detail) = match (who, tool) {
+        (_, "run") => ("Bash", serde_json::Map::from_iter([("command".to_string(), Value::String(input["command"].as_str().unwrap_or("").chars().take(MAX_ARGS).collect()))])),
+        ("Browser", _) => ("WebFetch", shown_args(&shown)),
+        _ => (tool, shown_args(&shown)),
+    };
+    Some(SessionEvent::Tool { summary: format!("{who} · {said}"), detail: Some(serde_json::json!({ "name": name, "input": detail })) })
 }
 
 /// What a tool was called with, as the step's `content`: its fields as readable JSON, clipped, with values whose
@@ -378,6 +408,24 @@ pub fn tool_summary(name: &str, input: &Value) -> String {
 mod tests {
 
     #[test]
+    fn machine_steps_say_what_was_done() {
+        let line = |name: &str, input: Value| match tool_event(name, &input) {
+            SessionEvent::Tool { summary, .. } => summary,
+            e => panic!("{e:?}"),
+        };
+        assert_eq!(line("mcp__scraptron__run", serde_json::json!({ "command": "npm install ms" })), "Run · npm install ms");
+        assert_eq!(line("mcp__scraptron__browser_open", serde_json::json!({ "url": "http://localhost:5200" })), "Browser · open http://localhost:5200");
+        assert_eq!(line("mcp__scraptron__browser_type", serde_json::json!({ "text": "hunter2", "ref": 1 })), "Browser · type");
+        for t in ["browser_type", "phone_type"] {
+            let SessionEvent::Tool { detail, .. } = machine_step(t, &serde_json::json!({ "text": "hunter2" })).unwrap() else { panic!() };
+            let said = detail.unwrap().to_string();
+            assert!(!said.contains("hunter2") && said.contains("(hidden)"), "{said}");
+        }
+        assert_eq!(line("mcp__scraptron__phone_read_screen", serde_json::json!({})), "Phone · read screen");
+        assert!(line("mcp__other__run", serde_json::json!({ "command": "x" })).starts_with("mcp__other__run"));
+    }
+
+    #[test]
     fn approves_plain_git_and_gh_only() {
         for ok in ["git push origin scraptron/dev/1", "git status", "  gh pr create --fill", "git commit -m \"Add the done command\"", "gh"] {
             assert!(super::plain_git(ok), "{ok}");
@@ -431,7 +479,7 @@ mod tests {
             kind: "agent".into(),
             pm_token: String::new(),
             git_access: false,
-            local: String::new(), mcp: Vec::new(), skills: Vec::new(), account: None
+            local: String::new(), mcp: Vec::new(), skills: Vec::new(), simulators: false, guest: false, account: None
         }
     }
 

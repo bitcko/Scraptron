@@ -71,7 +71,13 @@ export function WorkersScreen() {
             setEditing(null)
           }
         }}
-        onSubmit={(name, max, idle, notify) => (editing ? vm.update.execute(editing.id, { name, max_sessions: max, idle_minutes: idle, notify }) : vm.add.execute({ name, max_sessions: max }))}
+        onSubmit={(v) => {
+          if (!editing) return vm.add.execute({ name: v.name, max_sessions: v.max })
+          // Only what changed: turning these on is the owner's, and the server refuses it from an admin.
+          const allow_machine = v.machine !== editing.allow_machine ? v.machine : undefined
+          const allow_simulator_apps = v.simulators !== editing.allow_simulator_apps ? v.simulators : undefined
+          return vm.update.execute(editing.id, { name: v.name, max_sessions: v.max, idle_minutes: v.idle, notify: v.notify, allow_machine, allow_simulator_apps })
+        }}
       />
       <ShareDialog worker={sharing} projects={projects} onOpenChange={(o) => !o && setSharing(null)} />
       <SecretDialog secret={vm.secret} networkOn={!!vm.network?.enabled} onClose={vm.closeSecret} />

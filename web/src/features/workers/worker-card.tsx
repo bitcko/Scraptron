@@ -8,6 +8,7 @@ import { timeAgo } from '@/ui/format'
 import { Card } from '@/ui/molecules'
 import { MissingTools } from './missing-tools'
 import { WorkerAccounts } from './worker-accounts'
+import { WorkerDevTools } from './worker-dev-tools'
 
 /** One machine: its status, tools, local models and speech, what to install, its accounts, and what you may do with it. */
 export function WorkerCard({ w, onEdit, onRotate, onRemove, onShare, onLeave }: { w: Worker; onEdit: () => void; onRotate: () => void; onRemove: () => void; onShare?: () => void; onLeave: () => void }) {
@@ -59,6 +60,7 @@ export function WorkerCard({ w, onEdit, onRotate, onRemove, onShare, onLeave }: 
         <span className="font-medium text-fg">{t('speech')}:</span>{' '}
         {w.tools.speech ? (w.tools.speech.model ? `${w.tools.speech.engine} (${w.tools.speech.model})` : w.tools.speech.engine) : t('noSpeech')}
       </p>
+      <WorkerDevTools worker={w} />
       {mine && <MissingTools worker={w} />}
       {own && <WorkerAccounts worker={w} />}
       <div className="mt-3 flex flex-wrap items-center gap-2">

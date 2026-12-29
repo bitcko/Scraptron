@@ -58,6 +58,28 @@ pub fn note(root: &Path, session: Uuid, pid: u32) {
     }
 }
 
+/// The name of a simulator made for a chat.
+pub fn simulator_name(mark: Uuid) -> String {
+    format!("Scraptron {mark}")
+}
+
+/// A simulator is about to be made for a chat of this worker.
+pub fn note_simulator(root: &Path, mark: Uuid) {
+    let d = dir(root);
+    let text = serde_json::json!({ "worker": me().0, "worker_born": me().1, "simulator": true });
+    if std::fs::create_dir_all(&d).and_then(|_| std::fs::write(d.join(mark.to_string()), text.to_string())).is_err() {
+        tracing::warn!("worker: {} not written", d.display());
+    }
+}
+
+/// Deletes it, running or not. By its name, which no simulator of the person's has.
+pub fn delete_simulator(mark: Uuid) {
+    let run = |args: &[&str]| std::process::Command::new("/usr/bin/xcrun").arg("simctl").args(args).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+    let name = simulator_name(mark);
+    let _ = run(&["shutdown", &name]);
+    let _ = run(&["delete", &name]);
+}
+
 /// It ended.
 pub fn forget(root: &Path, session: Uuid) {
     let _ = std::fs::remove_file(dir(root).join(session.to_string()));
@@ -74,6 +96,11 @@ pub fn end_left(root: &Path) {
                 continue;
             }
         }
+        if v["simulator"] == true {
+            if let Ok(mark) = f.file_name().to_string_lossy().parse() {
+                std::thread::spawn(move || delete_simulator(mark));
+            }
+        }
         if let Some((agent, at)) = one("agent", "agent_born").filter(|(pid, _)| *pid > 1) {
             match born(agent) {
                 Err(()) => continue,
@@ -83,6 +110,8 @@ pub fn end_left(root: &Path) {
                 }
                 Ok(_) => {}
             }
+            // What it started may outlive it, and the mark is its alone.
+            crate::os::end_marked(crate::os::CHAT_MARK, &f.file_name().to_string_lossy());
         }
         let _ = std::fs::remove_file(f.path());
     }

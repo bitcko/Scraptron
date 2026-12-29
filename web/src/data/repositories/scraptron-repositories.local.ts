@@ -878,7 +878,7 @@ export class LocalSessionRepository implements SessionRepository {
     const s: SessionDetail = {
       id: this.db.id(), agent_id: agent.id, agent_name: agent.name, project_id: project.id, project_name: project.name, task_id: null, worker_id: null, worker_name: null,
       provider: agent.provider, title: b.prompt.slice(0, 80), status: 'idle', ...(project.workspace_kind === 'git' ? { branch: `scraptron/${agent.name}/1`, worktree: '/tmp/wt', base_commit: '' } : { branch: '', worktree: project.folder || `~/.scraptron/workspaces/${project.name}/files`, base_commit: 'a1b2c3d' }), cost_usd: 0, error: '', merged_at: null, pr_url: '', asleep: false,
-      created_at: now, updated_at: now, live: '', queued: [],
+      created_at: now, updated_at: now, live: '', queued: [], apps: [],
       messages: [{ id: 1, role: 'user', text: b.prompt || 'Here are some files.', created_at: now }, { id: 2, role: 'assistant', text: `Hi, I am ${agent.display_name || agent.name}.`, created_at: now }],
     }
     const at = await this.placed(agent.id, project.id, b)
@@ -898,7 +898,7 @@ export class LocalSessionRepository implements SessionRepository {
     const s: SessionDetail = {
       id: this.db.id(), agent_id: agentId, agent_name: 'ceo-manager', project_id: null, project_name: '', task_id: null, worker_id: null, worker_name: null,
       provider: 'claude', title: (prompt || 'Here are some files.').slice(0, 80), status: 'idle', branch: '', worktree: '', base_commit: '', cost_usd: 0, error: '', merged_at: null, pr_url: '', asleep: false,
-      created_at: now, updated_at: now, live: '', queued: [],
+      created_at: now, updated_at: now, live: '', queued: [], apps: [],
       messages: [{ id: 1, role: 'user', text: prompt || 'Here are some files.', created_at: now }, { id: 2, role: 'assistant', text: 'Hi, I am your CEO Manager.', created_at: now }],
     }
     Object.assign(s, at.value)
@@ -935,6 +935,13 @@ export class LocalSessionRepository implements SessionRepository {
     s.status = 'idle'
     return this.turn(s, s.queued)
   }
+  stopApp = async (id: string, app: string): Promise<Result<void>> => {
+    const s = this.sessions.find((x) => x.id === id)
+    if (!s?.apps.some((a) => a.id === app)) return notFound('App')
+    s.apps = s.apps.filter((a) => a.id !== app)
+    return ok(undefined)
+  }
+  pictureUrl = (id: string, picture: string) => `/api/sessions/${id}/pictures/${picture}`
   removeQueued = async (id: string, q: number): Promise<Result<void>> => {
     const s = this.sessions.find((x) => x.id === id)
     if (s) s.queued = s.queued.filter((x) => x.id !== q)
@@ -1013,7 +1020,7 @@ export class LocalSessionRepository implements SessionRepository {
 
 /** Workers in memory: this Mac plus any added in a test. */
 export class LocalWorkerRepository implements WorkerRepository {
-  workers: Worker[] = [{ id: 'w1', name: 'This Mac', hostname: 'this-mac', os: 'macos', version: '0.1.0', is_local: true, tools: { claude: '2.1', codex: null, git: '2.50', local: [{ provider: 'ollama', name: 'qwen3:8b' }] }, max_sessions: 4, idle_minutes: 30, notify: true, last_seen: null, online: true, running: 0 }]
+  workers: Worker[] = [{ id: 'w1', name: 'This Mac', hostname: 'this-mac', os: 'macos', version: '0.1.0', is_local: true, tools: { claude: '2.1', codex: null, git: '2.50', local: [{ provider: 'ollama', name: 'qwen3:8b' }] }, max_sessions: 4, idle_minutes: 30, notify: true, allow_machine: true, allow_simulator_apps: false, last_seen: null, online: true, running: 0 }]
   net: WorkerNetwork = { enabled: false, address: '0.0.0.0:4781', urls: [], hosted: false }
   private n = 1
   /** Builds the server has, as `make worker-binaries` names them. */
@@ -1030,7 +1037,7 @@ export class LocalWorkerRepository implements WorkerRepository {
   create = async (i: WorkerInput): Promise<Result<NewWorker>> => {
     const name = (i.name ?? '').trim()
     if (!name) return invalid('Name is required.')
-    const w: Worker = { id: `w${++this.n}`, name, hostname: '', os: '', version: '', is_local: false, tools: {}, max_sessions: i.max_sessions ?? 4, idle_minutes: 30, notify: true, last_seen: null, online: false, running: 0 }
+    const w: Worker = { id: `w${++this.n}`, name, hostname: '', os: '', version: '', is_local: false, tools: {}, max_sessions: i.max_sessions ?? 4, idle_minutes: 30, notify: true, allow_machine: true, allow_simulator_apps: false, last_seen: null, online: false, running: 0 }
     this.workers.push(w)
     const token = `tok${this.n}`
     return ok(this.secret(w, token))

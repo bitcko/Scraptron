@@ -23,10 +23,11 @@ See [signing in safely](/docs/security/sign-in) to turn on two-factor sign-in, a
 
 ## Agents
 
-- Permission modes come from a fixed list. New agents may edit files in their own worktree (Accept edits), because nobody is there to approve each change; running other commands still needs Auto, and skipping all permission checks is never offered.
+- Permission modes come from a fixed list. New agents may edit files in their own worktree (Accept edits), because nobody is there to approve each change; running other commands and starting apps still needs Auto, and skipping all permission checks is never offered.
 - Each chat's tools get their own token that acts only as that chat's person, only during its turns.
 - Claude Code agents may read, never change, their project's workspace and, for a project in a folder on your machine, that folder. Its `.env`, `.env.*`, `*.pem` and `*.key` files stay closed to them.
 - On macOS, agents run in a system sandbox that keeps them away from the server's secrets, other chats' tokens and Docker. On Linux and Windows there is no such guard: run the worker as a user of its own.
+- Programs in an iOS Simulator run outside that sandbox. So on macOS agents can't use simulators from their own shell, or install apps on them, until the machine's owner turns that on. See [let agents run your app](/docs/guides/run-your-app).
 - Agents never change the git settings or hooks of a project's own folder (`.git/config`, `.git/hooks`, `.git/info`), which would run as you the next time you use git there. On macOS the sandbox refuses it; on every system the worker puts back whatever an agent's turn changed there when the turn ends, and tells the chat. This matters most with **Worktrees in the project folder**, where agents' branches live in that repository.
 - What agents write is shown as text, never run as HTML, and pictures from the web load only after a click.
 

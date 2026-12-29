@@ -28,7 +28,7 @@ To give someone the same role on every project you have, now and later: **Settin
 - Change their role or **Remove** them on the same card. They find "Workspaces you're in" on their own account page, and can **Leave**.
 - Your projects carry your name for them ("Sam's project"), so they can tell yours from their own.
 
-To run agents on your machines they also need a worker share: **Settings → Workers → Share** on the machine. The share says which tools and projects they may use, the most an agent may do there, and how many of their chats may run at once.
+To run agents on your machines they also need a worker share: **Settings → Workers → Share** on the machine. The share says which tools and projects they may use, the most an agent may do there, and how many of their chats may run at once. Their agents may [run apps there](/docs/guides/run-your-app) only when you tick it.
 
 ## Teams
 

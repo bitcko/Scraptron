@@ -1,11 +1,11 @@
 import { useState } from 'react'
-import { ArrowLeftRight, Check, CheckCircle2, Copy, ChevronRight, Circle, FilePen, FileText, Globe, ListChecks, Loader2, MessageCircleQuestion, Search, Send, SquareTerminal, Users, Wrench } from 'lucide-react'
+import { ArrowLeftRight, Check, CheckCircle2, Copy, ChevronRight, Circle, Eye, FilePen, FileText, Globe, ListChecks, Loader2, MessageCircleQuestion, Search, Send, SquareTerminal, Users, Wrench } from 'lucide-react'
 import { Markdown } from '@/ui/markdown'
 import { useTranslations } from 'use-intl'
 import { cn } from '@/lib/utils'
 import { Button, Input } from '@/ui/atoms'
 
-type ToolDetail = { name?: string; input?: Record<string, string> }
+type ToolDetail = { name?: string; input?: Record<string, string>; picture?: string }
 
 const ICONS: Record<string, typeof Wrench> = {
   Bash: SquareTerminal,
@@ -23,12 +23,13 @@ const ICONS: Record<string, typeof Wrench> = {
 }
 
 /** One step the agent took (a command, a file it read or changed…); click to see the details. */
-export function ToolStep({ text, data }: { text: string; data: unknown }) {
+export function ToolStep({ text, data, pictureUrl }: { text: string; data: unknown; pictureUrl?: (id: string) => string }) {
   const d = (data ?? {}) as ToolDetail
   const [open, setOpen] = useState(false)
   const Icon = ICONS[d.name ?? ''] ?? Wrench
   const input = d.input ?? {}
   const has = Object.keys(input).length > 0
+  if (typeof d.picture === 'string' && pictureUrl) return <PictureStep text={text} url={pictureUrl(d.picture)} />
   return (
     <div className="self-stretch">
       <button
@@ -59,6 +60,22 @@ export function ToolStep({ text, data }: { text: string; data: unknown }) {
         </div>
       )}
     </div>
+  )
+}
+
+/** A page or a phone the agent looked at, as it saw it; click for the full size. */
+function PictureStep({ text, url }: { text: string; url: string }) {
+  const t = useTranslations('Chat')
+  const [gone, setGone] = useState(false)
+  return (
+    <figure className="self-start px-1 py-0.5">
+      <figcaption className="flex items-center gap-2 text-[12px] text-muted"><Eye size={13} aria-hidden className="shrink-0 text-accent" /> {text}{gone && ` (${t('pictureGone')})`}</figcaption>
+      {!gone && (
+        <a href={url} target="_blank" rel="noopener noreferrer" title={t('openPicture')} className="mt-1 ml-5 block w-fit overflow-hidden rounded-lg border border-line">
+          <img src={url} alt={text} loading="lazy" onError={() => setGone(true)} className="max-h-64 max-w-full object-contain" />
+        </a>
+      )}
+    </figure>
   )
 }
 

@@ -12,6 +12,7 @@ pub mod project_files;
 pub mod git;
 pub mod guard;
 pub mod local;
+pub mod machine;
 pub mod mcp_servers;
 pub mod models;
 pub mod notifier;
@@ -126,6 +127,7 @@ pub async fn told_to_end() {
 
 async fn serve_on(cfg: WorkerConfig, sessions: Sessions, out: Arc<Outbox>) {
     let me = Uuid::new_v4();
+    tokio::spawn(sessions.machine.clone().watch());
     let mut delay = 1;
     // When the connection was last seen working.
     let mut lost: Option<Instant> = None;
@@ -195,10 +197,11 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
         run: Some(me),
         busy: sessions.busy(),
         turns: Some(sessions.turns()),
-        can: vec![crate::protocol::CHANGE_MODEL.into()],
+        can: vec![crate::protocol::CHANGE_MODEL.into(), crate::protocol::MACHINE.into()],
     };
     sink.send(Message::Text(serde_json::to_string(&hello)?.into())).await?;
     *connected = true;
+    sessions.machine.tell_all();
     let _tools = AbortOnDrop(tokio::spawn(watch_tools(tools_of(&hello), out.clone(), home_of(&cfg.workspaces))));
     let _idle = AbortOnDrop(tokio::spawn(sessions.clone().watch_idle()));
     // Does the server confirm messages? An older one doesn't: then sent is as good as confirmed.
@@ -446,7 +449,28 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                         .await
                 });
             }
-            ServerMsg::Stop { session_id, turn } => sessions.stop_turn(session_id, turn),
+            ServerMsg::Stop { session_id, turn } => {
+                sessions.stop_turn(session_id, turn);
+                // Stopped means all of it: the apps it runs, its browser and its phones too.
+                let m = sessions.machine.clone();
+                tokio::spawn(async move { m.end_chat(session_id).await });
+            }
+            ServerMsg::Machine { request_id, session_id, cwd, ask, git, simulators, guest } => {
+                let m = sessions.machine.clone();
+                tokio::spawn(async move { m.answer(request_id, session_id, &cwd, ask, git, guard::Phones::of(simulators, guest)).await });
+            }
+            ServerMsg::StopApp { session_id, id } => {
+                let m = sessions.machine.clone();
+                tokio::spawn(async move { m.stop_running(session_id, &id).await });
+            }
+            ServerMsg::MachineEnd { session_ids } => {
+                let m = sessions.machine.clone();
+                tokio::spawn(async move {
+                    for id in session_ids {
+                        m.end_chat(id).await;
+                    }
+                });
+            }
             ServerMsg::GetDiff {
                 request_id,
                 worktree,
@@ -564,7 +588,8 @@ fn home_of(workspaces: &std::path::Path) -> PathBuf {
 async fn detect_tools(home: &std::path::Path) -> Tools {
     let home = home.to_path_buf();
     let speech = tokio::task::spawn_blocking(move || speech::detect(&home).map(|s| s.tool())).await.ok().flatten();
-    let mut tools = Tools { git: version_of("git").await, local: local::detect().await, speech, ..Default::default() };
+    let (git, local, dev) = tokio::join!(version_of("git"), local::detect(), machine::detect::detect());
+    let mut tools = Tools { git, local, speech, dev, ..Default::default() };
     for tool in Tool::ALL {
         if let Some(p) = find(*tool) {
             if let Some(v) = version_of(&p.to_string_lossy()).await {

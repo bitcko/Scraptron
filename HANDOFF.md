@@ -1,5 +1,37 @@
 # Handoff: Scraptron
 
+## Latest (2026-12-29): agents build, run and look at apps
+
+Branch `feat/device-tools`. Migration `0064_machine_tools.sql`; the worker changed; no new dependency. Design: `docs/superpowers/specs/2026-12-28-device-tools-design.md`.
+
+- **Machine tools** for every project agent, the same on all four tools: `run` and its companions, `browser_*`, `phone_*` (`src/mcp.rs` `machine_tools`, `src/routes/machine.rs`, `src/worker/machine/`). The server decides by permission mode, the owner's switch and the share.
+- **Switches:** `workers.allow_machine` (on), `worker_shares.allow_machine` (off), `workers.allow_simulator_apps` (off).
+- **Changed for existing agents:** on a Mac, agents can't use iOS Simulators from their own shell (`simctl`, `flutter run`) until the owner turns on **Let my agents install their own apps on iOS Simulators**. An app there runs outside the guard and could read Scraptron's secrets.
+- **Repairs:** Stop and deleting a chat end what the agent left in the background; Codex has the network in Auto on Linux and Windows workers other than the server's machine; Antigravity may open addresses when a person's MCP servers go along.
+- **Web:** running apps with **Stop app** above the message box (`chat-apps.tsx`, on the chat page and the small chat), pictures in the steps, what each machine has on its Workers card (`worker-dev-tools.tsx`), the switches in Edit and Share.
+
+Checked live on a throwaway server on this Mac, with real agents in Auto:
+
+| | Claude Code | Codex | Antigravity CLI | Gemini CLI |
+| --- | --- | --- | --- | --- |
+| Install a package, start the app, use it in the browser | yes | yes | yes | stand-in only |
+| App still up after the turn | yes | yes | yes | stand-in only |
+| Sees the picture (words drawn on a canvas) | yes | yes | yes | not tried |
+| A phone | iPhone: installed the app, tapped, read the count | the same | Android: opened a page and read it | not tried |
+
+Also: the refusals (iOS install with the switch off, `run` in Accept edits), **Stop app**, nothing left after the server stopped, and the pages in dark, light and 390 px. Tests: `agents_use_the_machine_as_far_as_their_mode_goes`, `on_a_shared_machine_agents_use_it_only_when_its_owner_says_so`, the ones in `worker/machine/` (real shell, guard and Chrome; `real_iphone` and `real_android` by hand), `machine-tools.test.tsx`.
+
+**Security review** (an independent read of the whole change) found ten problems, all fixed with tests:
+
+- **Ways around the guard:** simulators' app files, `idb`'s sockets and the person's adb server are closed to agents (`guard::Phones`); agents' Android tools use an adb server inside the guard, on a port of its own; Codex's own shell stays without network on a Mac. In `real_android`, a phone reaches an ordinary socket of the Mac through adb, and not one named like Docker's.
+- **Things that stayed:** `npm run dev &` ends with its chat, a removed share or a switch turned off while the machine was offline ends what runs there, and a phone made while its chat is stopped is ended.
+- **Chats kept apart:** a shared machine's guests use only phones their chat started; browsers are driven through a pipe, with a closed profile folder; two emulators never get the same port.
+- Turning the simulators switch off stops the owner's chats there. Text typed with `browser_type` and `phone_type` isn't kept in the chat.
+
+These fixes were checked with tests, a real Xcode build, a real simulator and a real emulator, not again with live agents.
+
+**Not tried:** Gemini CLI with a real sign-in (this Mac has no `GEMINI_API_KEY`), Linux and Windows (no guard there), a real shared machine, installing an app on an Android emulator, Codex's network in Auto on a second machine.
+
 ## Docs (2026-12-28): every page and picture for the new app
 
 Branch `docs/new-ui-docs`. The README, `docs/APP-FLOWS-GUIDE.md`, `docs/E2E.md`, the website docs, the landing page's examples and the in-app guides name the pages where they are now (Settings → …), and tell of picking a worker, the Chats tab and plans in the chat. The README has pictures. All docs pictures are retaken with real agents, and `chat-home`, `project-chats`, `settings` and `phone-chat` are new (`scripts/docs-media/shots.json`). Pictures show the test server's folders as `/Users/you/projects`.
@@ -12,7 +44,7 @@ Checked: web and landing tests, typecheck, lint and builds; each picture looked 
 
 Branch `fix/worker-installer-retry`. `src/install.sh` said "wrong token, or the server has no build" for every failed download, also when the connection was cut partway through the 29 MB file (seen on the live server: the token was accepted, the client's side reset the connection twice). Now a cut download is tried 3 times, the terminal shows its progress, and each reason has its own words: a cut connection, a token the server doesn't know (401), no build for this system (404). Checked with `tests/installer.rs` (a server that cuts, refuses or answers). `src/install.ps1` (Windows) is unchanged: there was no Windows machine to try it on.
 
-## Latest (2026-12-28): a project's Chats tab, and the phone (step 5 of 5)
+## Previous (2026-12-28): a project's Chats tab, and the phone (step 5 of 5)
 
 Branch `feat/project-chats-phone`, on top of `feat/settings-area`. No migration, no new dependency, no worker change.
 

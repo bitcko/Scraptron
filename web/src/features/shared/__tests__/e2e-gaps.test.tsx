@@ -84,7 +84,7 @@ describe('Who wrote a chat message', () => {
 })
 
 describe('What a share allows, in words', () => {
-  const share = { access: 'run' as const, providers: ['codex'], max_permission_mode: 'acceptEdits', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, cap_turns: 5, cap_hours: null }
+  const share = { access: 'run' as const, providers: ['codex'], max_permission_mode: 'acceptEdits', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, allow_machine: false, cap_turns: 5, cap_hours: null }
 
   it('tells the person what they may do, caps included', () => {
     renderApp(<p><ShareSummary share={share} /></p>)

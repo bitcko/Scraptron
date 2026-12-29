@@ -7,6 +7,7 @@ import type { Agent } from '@/domain/models'
 import { displayName } from '@/domain/services'
 import { ChatChangesDialog } from '@/features/chat/components/chat-changes-dialog'
 import { ChatComposer, ChatReadOnlyNotice } from '@/features/chat/components/chat-composer'
+import { ChatApps } from '@/features/chat/components/chat-apps'
 import { ChatMessageList } from '@/features/chat/components/chat-message-list'
 import { ChatPickers } from '@/features/chat/components/chat-pickers'
 import { ChatQueue } from '@/features/chat/components/chat-queue'
@@ -71,6 +72,7 @@ function Conversation({ chat, agent }: { chat: ReturnType<typeof useChatScreen>;
       <ChatStatusBar s={s} base={panel.base} manager={isBoss} aloud={panel.aloud} onChanges={() => { panel.setDiffOpen(true); void vm.diff.refetch() }} />
       <ChatMessageList panel={panel} agent={agent} projects={projects} manager={isBoss} className={COLUMN} cards={cards} />
       <div className="mx-auto w-full max-w-[52rem]">
+        {vm.apps.length > 0 && <ChatApps vm={vm} />}
         {vm.queued.length > 0 && <ChatQueue vm={vm} name={panel.name} focusBox={panel.focusBox} />}
         {vm.readOnly ? <ChatReadOnlyNotice author={panel.author} name={panel.name} onNewChat={vm.newChat} /> : <ChatComposer panel={panel} pickers={!chat.assistant && <ChatPickers agent={agent} vm={vm} />} />}
       </div>

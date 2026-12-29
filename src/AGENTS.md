@@ -19,6 +19,7 @@
 | `workers.rs` | Workers CRUD, shares, the network listener, the worker WebSocket (`run_socket`, heartbeat, self-update: `offer_update`, `watch_binaries`), the SSE stream `/events` (with its per-person filter), `check_repo_on`, folder browsing. |
 | `manager.rs` | CEO Manager: chat, plans (propose, decide), `/pm/company`, `/pm/plans`, `/pm/tasks`, `/pm/projects`, settings, `on_session_settled` (what happens when any turn ends). |
 | `team.rs` | Agents messaging agents: `/pm/team`, `/pm/ask`, delivery, the inbox, `after_turn`. |
+| `machine.rs` | What agents do on the machine through Scraptron: `/pm/machine` (commands, a browser, phones), the chat's running apps (stop) and pictures, and the brief agents get about it (`for_chat`). |
 | `memory.rs` | Notes: `/memory` (people) and `/pm/memory` (agent tools). |
 | `product_owner.rs` | The Product Owner: `/product-owner`, its instructions, and its tools `/pm/po/context`, `/pm/po/backlog`, `/pm/po/stories` (a plan of kind `stories`, decided in `manager::decide_stories`). |
 | `issues.rs` | GitHub issues: `/projects/{id}/issues` (GET: a worker lists them, `ServerMsg::ListIssues`; POST: opens one) and `/projects/{id}/issues/import` (as they are, or to the Product Owner). |
@@ -64,7 +65,8 @@ Errors: `AppError` (`src/error.rs`) maps to the status and a JSON `{error}` body
 - **`sessions.rs`:** the agents. One Claude process, or one Codex app-server, per session (Gemini CLI and Antigravity CLI: one process per turn); setting up, stopping, restarting under other settings, and how an end is reported. Closes processes idle longer than the worker's `idle_minutes` (`sleep_idle`, `WorkerMsg::Asleep`); a closed one is `replaced`, so its end is no news and the next prompt resumes it. Writes the MCP config files under `~/.scraptron/mcp/`.
 - **`outbox.rs`:** what the server hasn't confirmed yet.
 - **`guard.rs`:** the macOS sandbox and the environment agents get. A new rule needs a test that shows the way is open without it, and the folders of a guarded path pinned (`pinned`).
-- **`left.rs`:** agents a killed worker left behind.
+- **`left.rs`:** agents, commands and simulators a killed worker left behind.
+- **`machine/`:** what agents do on the machine through Scraptron: `commands.rs` (`run`; apps on ports 5200 to 5439), `browser.rs` (headless Chrome over a DevTools pipe, never a port other chats could open), `phones.rs` (fresh iOS Simulators and read-only Android emulators), `detect.rs` (what the machine has, `Tools.dev`). Everything it starts goes through `guard::work_command` and carries the chat's mark (`os::CHAT_MARK`), so it can be ended. `real_iphone` and `real_android` in `phones.rs` run on real simulators: `cargo test --lib real_iphone -- --ignored`.
 - **`claude.rs`:**
   - `claude -p --output-format stream-json`, with `--session-id` for a new chat and `--resume` after that.
   - Builds the arguments (`args`), including `--append-system-prompt` for the instructions.

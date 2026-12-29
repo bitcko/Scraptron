@@ -497,8 +497,8 @@ describe('Teammate messages', () => {
 
 describe('Whose machine', () => {
   it("offers an admin someone else's worker only as far as it is shared with them", () => {
-    const base = { id: 'w', name: 'Bob PC', hostname: '', os: '', version: '', is_local: false, tools: { claude: '2', codex: '1' }, max_sessions: 4, idle_minutes: 30, notify: true, last_seen: null, online: true, running: 0, mine: true, own: false }
-    const share = { access: 'run' as const, providers: ['codex'], max_permission_mode: 'plan', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, cap_turns: null, cap_hours: null }
+    const base = { id: 'w', name: 'Bob PC', hostname: '', os: '', version: '', is_local: false, tools: { claude: '2', codex: '1' }, max_sessions: 4, idle_minutes: 30, notify: true, allow_machine: true, allow_simulator_apps: false, last_seen: null, online: true, running: 0, mine: true, own: false }
+    const share = { access: 'run' as const, providers: ['codex'], max_permission_mode: 'plan', project_ids: null, max_sessions: 1, allow_git: false, allow_mcp: false, allow_machine: false, cap_turns: null, cap_hours: null }
     expect(usableWorkers([base], 'p1')).toEqual([])
     expect(usableWorkers([{ ...base, share }], 'p1')).toHaveLength(1)
     expect(workerTools({ ...base, share })).toEqual(['codex'])

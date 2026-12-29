@@ -168,7 +168,7 @@ impl Codex {
         cmd.arg("app-server")
             .args(if assistant { assistant_args(&read_config()) } else { Vec::new() })
             // Its commands' sandbox, kept from Scraptron's secrets and other accounts like the guard keeps Claude Code.
-            .args(if profiles { super::guard::codex_for_worker(sandbox) } else { Vec::new() })
+            .args(if profiles { super::guard::codex_for_worker(sandbox, agent.permission_mode == "auto") } else { Vec::new() })
             .args(super::local::codex_args(&agent.local, &agent.model))
             .current_dir(cwd)
             .stdin(Stdio::piped())
@@ -283,7 +283,7 @@ async fn profiles_work(bin: &Path) -> bool {
             };
             let ok = std::fs::write(dir.join("token"), "open").is_ok() && {
                 let mut c = Command::new(bin);
-                c.args(super::guard::codex_args(std::slice::from_ref(&dir), "read-only"))
+                c.args(super::guard::codex_args(std::slice::from_ref(&dir), "read-only", false))
                     .args(["sandbox", "--", "/bin/cat"])
                     .arg(dir.join("token"))
                     .current_dir(&dir)
@@ -439,6 +439,7 @@ fn mcp_event(item: &Value) -> Vec<SessionEvent> {
         ("scraptron", "update_plan") => vec![SessionEvent::Todos { items: list("todos") }],
         ("scraptron", "ask_user") => vec![SessionEvent::Question { questions: list("questions") }],
         ("scraptron", "ask_agent") => vec![],
+        ("scraptron", _) if super::claude::machine_step(tool, &args).is_some() => super::claude::machine_step(tool, &args).into_iter().collect(),
         (server, _) => vec![SessionEvent::Tool { summary: format!("{server} · {tool}"), detail: Some(json!({ "name": tool, "input": super::claude::shown_args(&args) })) }],
     }
 }

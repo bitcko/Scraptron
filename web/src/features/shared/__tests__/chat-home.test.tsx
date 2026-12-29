@@ -24,7 +24,7 @@ const chat = (over: Partial<SessionDetail>): SessionDetail => {
   const at = new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString()
   return {
     id: `c${n}`, agent_id: 'a1', agent_name: 'backend-dev', project_id: 'p1', project_name: 'Storefront', task_id: null, worker_id: 'w1', worker_name: 'This Mac', provider: 'claude',
-    title: `Chat ${n}`, status: 'idle', branch: '', worktree: '', base_commit: '', cost_usd: 0, error: '', merged_at: null, pr_url: '', asleep: false, created_at: at, updated_at: at, live: '', queued: [], messages: [], ...over,
+    title: `Chat ${n}`, status: 'idle', branch: '', worktree: '', base_commit: '', cost_usd: 0, error: '', merged_at: null, pr_url: '', asleep: false, created_at: at, updated_at: at, live: '', queued: [], apps: [], messages: [], ...over,
   }
 }
 const sidebar = () => within(screen.getByRole('region', { name: 'Your chats' }))
@@ -32,6 +32,15 @@ const box = () => screen.findByRole('textbox', { name: 'Message' }, { timeout: 4
 
 describe('Chat home', () => {
   beforeEach(() => localStorage.clear())
+
+  it('shows what the agent left running, on the main chat page', async () => {
+    const { db, project, agent } = await company()
+    const container = createContainer({ mode: 'local', db })
+    ;(container.sessions as LocalSessionRepository).sessions.push(chat({ id: 'c-run', agent_id: agent.id, project_id: project.id, apps: [{ id: 'a1', command: 'npm run dev', url: 'http://localhost:5200', here: true }] }))
+    renderApp(<AppRoutes />, { container, route: '/chat/c-run' })
+    const list = await screen.findByRole('list', { name: 'Running for this chat' }, { timeout: 4000 })
+    expect(within(list).getByRole('button', { name: 'Stop npm run dev' })).toBeInTheDocument()
+  })
 
   it('opens on a new chat with the CEO Manager, and goes to the chat once sent', async () => {
     const user = userEvent.setup()

@@ -114,7 +114,7 @@ describe('office and live sessions', () => {
   })
 
   it('streams text and keeps saved messages once', () => {
-    let d: import('@/domain/models').SessionDetail = { ...session('s', 'a', 'running'), messages: [], live: '', queued: [] }
+    let d: import('@/domain/models').SessionDetail = { ...session('s', 'a', 'running'), messages: [], live: '', queued: [], apps: [] }
     d = reduceSession(d, { type: 'delta', session_id: 's', text: 'Hel' })
     d = reduceSession(d, { type: 'delta', session_id: 's', text: 'lo' })
     expect(d.live).toBe('Hello')

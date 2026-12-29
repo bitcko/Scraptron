@@ -205,6 +205,10 @@ export interface SessionRepository {
   sendQueued(id: string): Promise<Result<Session>>
   /** Take a waiting message back. */
   removeQueued(id: string, queuedId: number): Promise<Result<void>>
+  /** Ends an app the agent left running (the chat's `apps` say when it is gone). */
+  stopApp(id: string, appId: string): Promise<Result<void>>
+  /** Where the browser finds a picture the agent took. */
+  pictureUrl(id: string, pictureId: string): string
   diff(id: string): Promise<Result<Diff>>
   /** Merges the chat's branch into the project's base branch (refused on conflicts). */
   merge(id: string): Promise<Result<BranchDone>>

@@ -22,14 +22,80 @@ pub fn scrub(cmd: &mut Command) {
     }
 }
 
+/// How far a chat's own commands reach into the phones of this machine.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Phones {
+    /// Everything: the machine's owner let their agents install apps on iOS Simulators.
+    All,
+    /// Its owner's chat: Android emulators, no iOS Simulators.
+    Own,
+    /// The chat of someone the machine is shared with: none. Its phones go through Scraptron's tools only.
+    Guest,
+}
+
+impl Phones {
+    pub fn of(simulators: bool, guest: bool) -> Phones {
+        if guest { Phones::Guest } else if simulators { Phones::All } else { Phones::Own }
+    }
+
+    /// A program in an iOS Simulator is started by the system, so it runs outside this guard, and it can read the
+    /// person's files. Without the owner's yes no agent reaches the simulators' service, where it could install
+    /// one, `idb`'s helpers, which do the same for whoever asks, or the files of apps that are installed.
+    /// Building for a simulator works without it. The person's own adb server is closed too: it runs outside the
+    /// guard, and connects a phone to any port or socket of this machine.
+    fn rules(self) -> String {
+        if self == Phones::All {
+            return String::new();
+        }
+        let mut p = String::from("(deny mach-lookup (global-name-regex #\"^com\\.apple\\.CoreSimulator\\.\"))\n");
+        for d in ["/tmp/idb", "/private/tmp/idb"] {
+            p.push_str(&format!("(deny network-outbound file-read* file-write* file-link (subpath \"{d}\"))\n"));
+        }
+        if let Some(h) = crate::os::home() {
+            let d = h.join("Library/Developer/CoreSimulator");
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&d.canonicalize().unwrap_or(d))));
+        }
+        let mut ports = vec![5037];
+        if self == Phones::Guest {
+            ports.push(adb_port());
+            ports.extend(EMULATORS);
+        }
+        for port in ports {
+            p.push_str(&format!("(deny network-outbound (remote ip \"*:{port}\"))\n"));
+        }
+        p
+    }
+}
+
+/// The ports emulators listen on: Android Studio's from 5554, chats' from 5600 (`worker/machine/phones.rs`).
+pub const EMULATORS: std::ops::Range<u16> = 5554..5682;
+
+/// The port of the adb server for agents: another than the person's (5037), the same for a workspaces folder
+/// every time, so one left running is used again.
+pub fn adb_port() -> u16 {
+    let roots = ROOTS.lock().unwrap();
+    5050 + (roots.first().map_or(0, |r| r.to_string_lossy().bytes().map(u32::from).sum::<u32>()) % 100) as u16
+}
+
+/// Has Android's programs use the agents' own adb server. Whoever starts it, it is inside the guard, and it
+/// knows emulators only: a real phone stays with the person's.
+fn own_adb(cmd: &mut Command) {
+    cmd.env_remove("ADB_SERVER_SOCKET");
+    cmd.env("ANDROID_ADB_SERVER_PORT", adb_port().to_string()).env("ADB_USB", "0").env("ADB_MDNS", "0").env("ADB_LOCAL_TRANSPORT_MAX_PORT", EMULATORS.end.to_string());
+}
+
+/// The browsers' profile folders (`worker/machine/browser.rs`): each is open to its own browser only, as the
+/// sign-ins of another chat may be in it.
+pub const BROWSER_DIR: &str = "scraptron-browser-";
+
 /// `bin`, kept from the secrets around `root` (the workspaces folder). `own`: the one secret it needs,
 /// its tools' configuration. `account`: the folder of the extra account it runs on, the only one it may use.
 /// `repo`: the project's own repository on this machine, whose git settings and hooks it may not change.
-pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>) -> Command {
+pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Path>, repo: Option<&Path>, phones: Phones) -> Command {
     let mut cmd = match wanted() {
         Ok(()) => {
             let mut c = Command::new(SANDBOX);
-            c.arg("-p").arg(profile(&homes(root), own, account, repo)).arg(bin);
+            c.arg("-p").arg(profile(&homes(root), own, account, repo) + &phones.rules()).arg(bin);
             c
         }
         Err(why) => {
@@ -39,6 +105,92 @@ pub fn command(bin: &Path, root: &Path, own: Option<&Path>, account: Option<&Pat
         }
     };
     scrub(&mut cmd);
+    if phones != Phones::All {
+        own_adb(&mut cmd);
+    }
+    cmd
+}
+
+/// Where a command an agent runs through Scraptron may write, below the person's home: caches and build folders
+/// of package managers and SDKs, nothing the person's own programs start from.
+/// (`CoreSimulator` is for the phone tools' own helper; `Phones::rules` closes it to agents.)
+const WORK_DIRS: &[&str] = &[
+    ".npm", ".cache", ".yarn", ".pnpm-store", ".bun/install", ".deno", ".node-gyp", ".cargo", ".rustup/tmp", ".rustup/downloads", "go/pkg", ".m2", ".gradle", ".konan", ".kotlin", ".android",
+    ".pub-cache", ".dartServer", ".dart-tool", ".flutter-devtools", ".cocoapods", ".gem", ".bundle/cache", ".swiftpm", ".nuget", ".expo", ".composer/cache", ".idb",
+    "Library/Caches", "Library/Developer/Xcode/DerivedData", "Library/Developer/CoreSimulator", "Library/Logs", "Library/pnpm/store", "Library/org.swift.swiftpm", ".local/share/pnpm/store", ".local/share/uv", ".local/state",
+];
+
+/// Closed again inside those: programs on the person's PATH, and settings that name programs to run.
+const WORK_CLOSED: &[&str] = &[".cargo/bin", ".cargo/config", ".cargo/config.toml", ".cargo/env", ".cargo/credentials.toml", ".bun/install/global", ".deno/bin", ".pub-cache/bin", ".gradle/init.d", ".gradle/init.gradle", ".gradle/gradle.properties", ".m2/settings.xml", ".android/adbkey"];
+
+/// The rules for `work_command`: writing only in `cwd` (and its repository's git folder), temporary folders and
+/// `WORK_DIRS`. They come first, so every rule about secrets after them still counts.
+fn work_rules(cwd: &Path, git_access: bool) -> String {
+    let real = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+    let mut open: Vec<PathBuf> = vec![real(cwd), "/private/tmp".into(), "/private/var/tmp".into(), "/private/var/folders".into(), "/dev".into()];
+    let git = repo_git(cwd);
+    open.extend(git.clone().filter(|_| git_access));
+    let mut p = String::from("(deny file-write* file-link)\n");
+    let home = crate::os::home();
+    open.extend(home.iter().flat_map(|h| WORK_DIRS.iter().map(|d| real(&h.join(d)))));
+    for d in open {
+        p.push_str(&format!("(allow file-write* file-link (subpath {}))\n", quote(&d)));
+    }
+    for f in home.iter().flat_map(|h| WORK_CLOSED.iter().map(|d| h.join(d))) {
+        p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&real(&f))));
+    }
+    // A repository's settings and hooks run as whoever uses git there next.
+    if let Some(git) = git {
+        for f in GIT_RUNS {
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&git.join(f))));
+        }
+        if !git_access {
+            p.push_str(&format!("(deny file-write* file-link (subpath {}))\n", quote(&git)));
+        }
+    }
+    p
+}
+
+/// For a chat without **Git and GitHub**: its commands use none of the person's sign-ins for them. Reading a
+/// repository and fetching public ones (packages from git) still work.
+fn no_sign_ins() -> String {
+    let mut p = String::from("(deny process-exec* (regex #\"/(gh|ssh|git-credential[^/]*)$\"))\n");
+    for f in crate::os::home().iter().flat_map(|h| [".ssh", ".config/gh", ".git-credentials", ".config/git/credentials", ".netrc"].map(|d| h.join(d))) {
+        p.push_str(&format!("(deny file-read* file-write* file-link (subpath {}))\n", quote(&f.canonicalize().unwrap_or(f))));
+    }
+    p
+}
+
+/// The shared git folder of the repository `cwd` is in.
+fn repo_git(cwd: &Path) -> Option<PathBuf> {
+    let o = std::process::Command::new("git").args(["rev-parse", "--git-common-dir"]).current_dir(cwd).stderr(std::process::Stdio::null()).output().ok().filter(|o| o.status.success())?;
+    let dir = cwd.join(String::from_utf8_lossy(&o.stdout).trim());
+    Some(dir.canonicalize().unwrap_or(dir))
+}
+
+/// `bin` for a chat working in `cwd`, started by the worker for its agent (`worker/machine`): guarded like an
+/// agent, and writing only where `work_rules` says. Where there is no guard it is the program itself.
+pub fn work_command(bin: &Path, root: &Path, cwd: &Path, git: bool, phones: Phones) -> Command {
+    work(bin, root, cwd, git, phones, None)
+}
+
+/// The same for a chat's browser, which alone opens its `profile` folder.
+pub fn browser_command(bin: &Path, root: &Path, cwd: &Path, profile: &Path) -> Command {
+    work(bin, root, cwd, false, Phones::Own, Some(profile))
+}
+
+fn work(bin: &Path, root: &Path, cwd: &Path, git: bool, phones: Phones, open: Option<&Path>) -> Command {
+    let mut cmd = match wanted() {
+        Ok(()) => {
+            let all = profile(&homes(root), None, None, None);
+            let mut c = Command::new(SANDBOX);
+            c.arg("-p").arg(all.replacen("(allow default)\n", &format!("(allow default)\n{}", work_rules(cwd, git)), 1) + &if git { String::new() } else { no_sign_ins() } + &phones.rules() + &open.map(|d| format!("(allow file-read* file-write* (subpath {}))\n", quote(&d.canonicalize().unwrap_or_else(|_| d.to_path_buf())))).unwrap_or_default()).arg(bin);
+            c
+        }
+        Err(_) => Command::new(bin),
+    };
+    scrub(&mut cmd);
+    own_adb(&mut cmd);
     cmd
 }
 
@@ -116,28 +268,40 @@ const SECRET_DIRS: [&str; 6] = ["mcp", "codex-threads", "antigravity-conversatio
 /// Codex's sandbox, for the commands it runs (`sandbox`: `read-only` or `workspace-write`), with the same
 /// secrets closed: a permission profile on its command line. A thread started with its own `sandbox` would
 /// leave them out, so threads are started without one.
-pub fn codex_args(homes: &[PathBuf], sandbox: &str) -> Vec<String> {
+pub fn codex_args(homes: &[PathBuf], sandbox: &str, network: bool) -> Vec<String> {
     let base = if sandbox == "workspace-write" { ":workspace" } else { ":read-only" };
     let mut closed: Vec<PathBuf> = homes.iter().flat_map(|h| SECRET_FILES.iter().chain(SECRET_DIRS.iter()).map(move |f| h.join(f))).collect();
     closed.extend(std::env::var_os("SCRAPTRON_GUARD_FILES").iter().flat_map(std::env::split_paths).filter(|f| f.is_absolute()));
     let table = closed.iter().map(|p| format!("{}=\"none\"", serde_json::Value::from(p.to_string_lossy().into_owned()))).collect::<Vec<_>>().join(",");
-    vec![
+    let mut a: Vec<String> = vec![
         "-c".into(),
         "default_permissions=\"scraptron\"".into(),
         "-c".into(),
         format!("permissions.scraptron.extends=\"{base}\""),
         "-c".into(),
         format!("permissions.scraptron.filesystem={{{table}}}"),
-    ]
+    ];
+    // Installing packages and running the project's app on a port of this machine. Never where it only reads.
+    if network && sandbox == "workspace-write" {
+        a.extend(["-c".into(), "permissions.scraptron.network={enabled=true}".into()]);
+    }
+    a
 }
 
-/// `codex_args` for this worker's own folders.
-pub fn codex_for_worker(sandbox: &str) -> Vec<String> {
+/// Ports of this machine no agent may reach (the server's database), from SCRAPTRON_GUARD_PORTS.
+pub fn closed_ports() -> Vec<u16> {
+    std::env::var("SCRAPTRON_GUARD_PORTS").unwrap_or_default().split(',').filter_map(|p| p.trim().parse().ok()).collect()
+}
+
+/// `codex_args` for this worker's own folders. `network`: wanted for its commands. Codex can only open all of
+/// it, Docker's socket and closed ports too, so where the guard keeps agents from those (a Mac, or the machine
+/// the server runs on) it stays off, and the agent runs commands through Scraptron's `run` tool, inside the guard.
+pub fn codex_for_worker(sandbox: &str, network: bool) -> Vec<String> {
     let roots = ROOTS.lock().unwrap().clone();
     let mut homes: Vec<PathBuf> = roots.iter().flat_map(|r| homes(r)).collect();
     homes.sort();
     homes.dedup();
-    codex_args(&homes, sandbox)
+    codex_args(&homes, sandbox, network && !on() && closed_ports().is_empty())
 }
 
 fn quote(p: &Path) -> String {
@@ -205,7 +369,7 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>, repo: 
         p.push_str(&format!("(deny file-read* file-write* file-link (literal {}))\n", quote(&f)));
         pinned.push(f);
     }
-    for port in std::env::var("SCRAPTRON_GUARD_PORTS").unwrap_or_default().split(',').filter_map(|p| p.trim().parse::<u16>().ok()) {
+    for port in closed_ports() {
         p.push_str(&format!("(deny network-outbound (remote ip \"*:{port}\"))\n"));
     }
     // Docker runs programs as it likes, outside any sandbox and with any folder of this machine.
@@ -221,6 +385,7 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>, repo: 
         // By name too, wherever it lies.
         p.push_str("(deny network-outbound (regex #\"/(docker|podman|containerd|dockerd)[^/]*\\.sock$\"))\n");
     }
+    p.push_str(&format!("(deny file-read* file-write* file-link (regex #\"/{BROWSER_DIR}\"))\n"));
     // These have others start programs, which would then run outside.
     for f in ["/bin/launchctl", "/usr/bin/osascript", "/usr/bin/open", "/usr/bin/at", "/usr/bin/crontab"] {
         p.push_str(&format!("(deny process-exec* (literal \"{f}\"))\n"));
@@ -387,14 +552,22 @@ mod tests {
 
     #[test]
     fn codex_is_told_the_same_secrets() {
-        let a = codex_args(&[PathBuf::from("/h")], "workspace-write");
+        let a = codex_args(&[PathBuf::from("/h")], "workspace-write", false);
         assert_eq!(a[..4], ["-c", "default_permissions=\"scraptron\"", "-c", "permissions.scraptron.extends=\":workspace\""]);
-        assert!(codex_args(&[PathBuf::from("/h")], "read-only")[3].ends_with("\":read-only\""));
+        assert!(codex_args(&[PathBuf::from("/h")], "read-only", true)[3].ends_with("\":read-only\""));
         let fs = &a[5];
         assert!(fs.starts_with("permissions.scraptron.filesystem={"), "{fs}");
         for f in ["/h/token", "/h/secret.key", "/h/accounts", "/h/mcp", "/h/codex-threads", "/h/access-token"] {
             assert!(fs.contains(&format!("\"{f}\"=\"none\"")), "{f}: {fs}");
         }
+    }
+
+    #[test]
+    fn codex_gets_the_network_only_where_it_writes() {
+        let net = "permissions.scraptron.network={enabled=true}".to_string();
+        assert!(codex_args(&[PathBuf::from("/h")], "workspace-write", true).contains(&net));
+        assert!(!codex_args(&[PathBuf::from("/h")], "workspace-write", false).contains(&net));
+        assert!(!codex_args(&[PathBuf::from("/h")], "read-only", true).contains(&net));
     }
 
     /// Codex's own sandbox, run for real with those rules, when Codex is on this machine.
@@ -410,7 +583,7 @@ mod tests {
         std::fs::write(h.join("accounts/a/auth.json"), "x").unwrap();
         std::fs::write(h.join("workspaces/readme"), "ok").unwrap();
         let out = std::process::Command::new(codex)
-            .args(codex_args(std::slice::from_ref(&h), "workspace-write"))
+            .args(codex_args(std::slice::from_ref(&h), "workspace-write", true))
             .args(["sandbox", "--", "/bin/sh", "-c", "cat token; cat accounts/a/auth.json; cat workspaces/readme"])
             .current_dir(&h)
             .output()

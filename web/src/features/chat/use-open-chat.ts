@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRepositories } from '@/composition/repositories'
-import type { QueuedMessage, SessionDetail } from '@/domain/models'
+import type { QueuedMessage, RunningApp, SessionDetail } from '@/domain/models'
 import { unwrap } from '@/domain/result'
 import { isActiveSession, isOwnWorker, reduceSession } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
@@ -9,6 +9,7 @@ import { useLiveEvent } from '@/features/shared/live-context'
 import { useAction } from '@/features/shared/use-action'
 
 const NONE: QueuedMessage[] = []
+const NO_APPS: RunningApp[] = []
 
 /** One chat by its id (null: none yet), live, with everything a person does in it but the first message. */
 export function useOpenChat(sessionId: string | null) {
@@ -26,6 +27,11 @@ export function useOpenChat(sessionId: string | null) {
   const stop = useAction(async () => sessionId && unwrap(await sessions.stop(sessionId)))
   const sendQueued = useAction(async () => sessionId && unwrap(await sessions.sendQueued(sessionId)))
   const removeQueued = useAction(async (q: number) => sessionId && unwrap(await sessions.removeQueued(sessionId, q)))
+  const stopApp = useAction(async (app: string) => {
+    if (!sessionId) return
+    unwrap(await sessions.stopApp(sessionId, app))
+    await detail.refetch()
+  })
   const diff = useQuery({ queryKey: ['diff', sessionId], queryFn: async () => unwrap(await sessions.diff(sessionId!)), enabled: false, retry: false })
   // Bringing the chat's work home: into the project's base branch, or as a pull request.
   const merge = useAction(async () => unwrap(await sessions.merge(sessionId!)), (r) => r.message)
@@ -55,6 +61,9 @@ export function useOpenChat(sessionId: string | null) {
     working: !!d && sessionId === d.id && isActiveSession(d),
     readOnly,
     queued: d?.queued ?? NONE,
+    apps: d?.apps ?? NO_APPS,
+    pictureUrl: (picture: string) => sessions.pictureUrl(sessionId ?? '', picture),
+    stopApp,
     stop,
     sendQueued,
     removeQueued,

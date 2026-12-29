@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslations } from 'use-intl'
 import type { Agent, Project, Task, TaskStatus } from '@/domain/models'
+import { nameWithRole } from '@/domain/services'
 import { Button } from '@/ui/atoms'
 import { useBoard, lanesOf } from '../use-board'
 import type { Actions } from './board-helpers'
@@ -41,7 +42,7 @@ export function KanbanBoard({ tasks, agents, projects, projectId, actions, onOpe
     noStory: t('Board.noStory'),
     unassigned: t('Common.unassigned'),
     priority: (p) => t(`Status.${p}`),
-    agent: (id) => { const a = byAgent.get(id); return a ? a.display_name || a.name : undefined },
+    agent: (id) => { const a = byAgent.get(id); return a ? nameWithRole(a) : undefined },
   })
 
   return (

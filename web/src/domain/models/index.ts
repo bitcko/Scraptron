@@ -453,7 +453,7 @@ export const SprintSchema = z.object({
   status: z.enum(['proposed', 'active', 'done', 'rejected']).catch('proposed'),
   task_ids: z.array(z.string()).default([]),
   /** `agent`: who has it; on a proposed sprint, who the Scrum Master suggests when nobody has it yet. */
-  items: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), status: z.string(), points: z.number().nullable().default(null), agent: z.string().nullable().default(null) })).default([]),
+  items: z.array(z.object({ id: z.string(), title: z.string(), kind: z.string(), status: z.string(), points: z.number().nullable().default(null), agent: z.string().nullable().default(null), agent_role: z.string().nullable().default(null) })).default([]),
   /** Its retrospective, once it has closed. */
   retro: RetroSchema.nullable().default(null),
 })

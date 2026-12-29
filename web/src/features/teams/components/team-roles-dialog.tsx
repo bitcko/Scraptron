@@ -9,6 +9,7 @@ import { AgentAvatar } from '@/features/shared/status'
 import { Badge, Button, Input } from '@/ui/atoms'
 import { BesideField, Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
+import { AgentName } from '@/features/shared/agent-name'
 import { useTeamRoles } from './use-team-roles'
 
 /**
@@ -99,7 +100,7 @@ function AgentRoleRow({ agent, value, editable, onSave }: { agent: Agent; value:
   return (
     <li className="flex items-center gap-3 px-3 py-2">
       <AgentAvatar agent={agent} size={26} />
-      <span className="min-w-0 flex-1 truncate font-medium">{agent.display_name || agent.name}</span>
+      <AgentName agent={agent} className="flex-1 font-medium" />
       {editable ? (
         <Input
           aria-label={t('TeamRoles.roleOf', { name: agent.display_name || agent.name })}

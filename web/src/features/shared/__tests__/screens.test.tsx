@@ -135,7 +135,8 @@ describe('Project page', () => {
 
     const column = await screen.findByRole('region', { name: 'To do' })
     expect(await within(column).findByText('Auth API')).toBeInTheDocument()
-    expect(within(column).getByText(/MyApp · backend-dev/)).toBeInTheDocument()
+    expect(within(column).getByText('backend-dev')).toBeInTheDocument()
+    expect(within(column).getByText('MyApp')).toBeInTheDocument()
   })
 })
 

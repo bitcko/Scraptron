@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom'
 import { Link, useParams } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
-import { displayName } from '@/domain/services'
+import { nameWithRole } from '@/domain/services'
 import { ChatChangesDialog } from '@/features/chat/components/chat-changes-dialog'
 import { ChatComposer, ChatReadOnlyNotice } from '@/features/chat/components/chat-composer'
 import { ChatApps } from '@/features/chat/components/chat-apps'
@@ -95,7 +95,7 @@ function ChatHeader({ chat, agent, actions }: { chat: ReturnType<typeof useChatS
   const [renaming, setRenaming] = useState(false)
   const s = chat.vm.session!
   const title = s.title || t('untitled')
-  const name = displayName(agent)
+  const name = nameWithRole(agent)
   const mayRename = !chat.vm.readOnly
   const parts = (
     <>

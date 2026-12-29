@@ -9,6 +9,7 @@ import { robotHeadOf } from '@/ui/robot-avatars'
 import { Button } from '@/ui/atoms'
 import { buttonLook } from '@/ui/atoms/button-look'
 import { timeAgo } from '@/ui/format'
+import { AgentName } from '@/features/shared/agent-name'
 import { agentShape } from '../scene/robot-shape'
 import type { CompanionScene } from '../scene/companion'
 import { useCompanion, type BusyAgent } from '../use-companion'
@@ -186,7 +187,7 @@ export function AgentCompanion() {
                         <AgentStateDot state={b.status.state} className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium">{displayName(b.agent)}</span>
+                        <span className="block truncate text-[13px] font-medium"><AgentName agent={b.agent} /></span>
                         <span className="block truncate text-[11.5px] text-muted">{b.status.title}</span>
                       </span>
                     </button>
@@ -272,7 +273,7 @@ function WorkingRow({ agents, count }: { agents: readonly BusyAgent[]; count: nu
                   <AgentAvatar agent={b.agent} size={26} />
                   <AgentStateDot decorative state="working" className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5" />
                 </span>
-                <span className="max-w-28 truncate max-sm:hidden">{name}</span>
+                <AgentName agent={b.agent} className="max-w-44 max-sm:hidden" />
               </Link>
             </li>
           )

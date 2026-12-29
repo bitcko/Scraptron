@@ -363,6 +363,7 @@ To do the same in one step on AWS, [deploy/terraform](deploy/terraform/README.md
 - **Teams and roles:** Settings → Teams → People and roles.
   - People in a team get their team role (viewer, editor, manager) on every project the team works on, or their own role there if it is higher.
   - Agents can have a role in a team (e.g. "Lead"); it shows on the team card.
+- **An agent's role is beside its name** ("Sara · Frontend dev") on the board, in task lists, plans, sprints, chats, the sidebar, the office and the lists you pick an agent from. Set it in the agent's **Edit**.
 
 ## Project templates and files
 

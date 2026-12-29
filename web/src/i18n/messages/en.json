@@ -2140,7 +2140,7 @@
         "title": "Agents",
         "tip": "Your AI employees: each one is Claude Code, Codex, Gemini CLI or Antigravity CLI on a worker.",
         "steps": [
-          "Press New agent: give it a name, a role, the tool it runs on, a model and its instructions.",
+          "Press New agent: give it a name, a role (it shows beside the name everywhere), the tool it runs on, a model and its instructions.",
           "Permissions decide what it may do without asking. Accept edits is a safe default for chats nobody watches.",
           "Import agents brings in the agent files you already have in Claude Code or Codex.",
           "Open an agent and press Chat to start a chat with it; pick the project under the box."

@@ -12,7 +12,7 @@ import { KanbanBoard } from '@/features/tasks/components/kanban-board'
 import { TaskFormDialog } from '@/features/tasks/components/task-form'
 import { useTaskActions } from '@/features/tasks/use-tasks-view-model'
 import type { Task } from '@/domain/models'
-import { displayName, isOpenTask } from '@/domain/services'
+import { isOpenTask } from '@/domain/services'
 import { Button } from '@/ui/atoms'
 import { Card, CardHeader, CheckList, Empty, LoadMore, Tabs } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
@@ -32,6 +32,7 @@ import { LinkRepoDialog } from './link-repo-dialog'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 import { Badge } from '@/ui/atoms'
 import { PageGuide } from '@/features/shared/page-guide'
+import { AgentName } from '@/features/shared/agent-name'
 
 const TABS = ['chats', 'board', 'plan', 'people', 'knowledge', 'activity'] as const
 type Tab = (typeof TABS)[number]
@@ -178,7 +179,7 @@ export function ProjectScreen() {
                     {vm.projectAgents.length === 0 && <p className="text-[13px] text-muted">{t('Projects.noAgents')}</p>}
                     {vm.projectAgents.map((a) => (
                       <Link key={a.id} to={routes.agent(a.id)} className="inline-flex items-center gap-2 rounded-full border border-line py-0.5 pr-3 pl-0.5 text-[13px] hover:border-accent/50">
-                        <AgentAvatar agent={a} size={22} /> {displayName(a)}
+                        <AgentAvatar agent={a} size={22} /> <AgentName agent={a} />
                       </Link>
                     ))}
                   </div>
@@ -216,7 +217,7 @@ export function ProjectScreen() {
                 render={(tm) => (<><span className="h-2.5 w-2.5 rounded-full" style={{ background: tm.color }} /><span className="flex-1">{tm.name}</span></>)} />
             ) : (
               <CheckList label={t('Projects.agentsTitle')} items={vm.agents} selected={p.agent_ids} empty={t('Teams.noAgents')} onToggle={(aid, on) => vm.toggleAgent.execute(aid, on)}
-                render={(a) => (<><AgentAvatar agent={a} size={24} /><span className="flex-1">{displayName(a)}</span><span className="text-[12px] text-muted">{a.role}</span></>)} />
+                render={(a) => (<><AgentAvatar agent={a} size={24} /><AgentName agent={a} className="flex-1" /></>)} />
             )}
             <DialogFooter><Button onClick={() => setManaging(null)}>{t('Common.close')}</Button></DialogFooter>
           </Dialog>

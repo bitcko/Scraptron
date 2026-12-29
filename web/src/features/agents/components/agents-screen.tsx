@@ -10,10 +10,10 @@ import { Card, Empty, LoadMore, NoResults, PageHeader, SearchInput } from '@/ui/
 import { cn } from '@/lib/utils'
 import type { AgentState } from '@/domain/services'
 import { useAgentsViewModel } from '../use-agents-view-model'
-import { displayName } from '@/domain/services'
 import { AgentFormDialog } from './agent-form'
 import { ImportAgentsDialog } from './import-dialog'
 import { PageGuide } from '@/features/shared/page-guide'
+import { AgentName } from '@/features/shared/agent-name'
 
 /** The status filter's choices: everyone, then each state. */
 const STATE_FILTERS: readonly (AgentState | '')[] = ['', 'working', 'active', 'inactive']
@@ -85,10 +85,10 @@ export function AgentsScreen() {
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                <p className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent">{displayName(a)}{a.display_name && <span className="ml-1.5 text-[12px] font-normal text-muted">{a.name}</span>}</p>
+                                <p className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent"><AgentName agent={a} /></p>
                                 {vm.statusReady && <AgentStateBadge status={st} />}
                               </div>
-                              <p className="truncate text-[12.5px] text-muted">{st.state === 'working' && st.title ? s('workingOn', { title: st.title }) : a.role || a.description}</p>
+                              <p className="truncate text-[12.5px] text-muted">{st.state === 'working' && st.title ? s('workingOn', { title: st.title }) : [a.display_name && a.name, a.description].filter(Boolean).join(' · ')}</p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 <ProviderBadge provider={a.provider} local={a.local} />
                                 <span className="text-[12px] text-muted">{t('openTasks', { n: a.open_tasks })}</span>

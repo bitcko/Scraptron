@@ -12,7 +12,7 @@ import { useConfirm } from '@/ui/organisms/confirm'
 import { useAgentViewModel } from '../use-agents-view-model'
 import { buttonLook } from '@/ui/atoms/button-look'
 import { AgentChats } from './agent-chats'
-import { displayName, ownsAgent } from '@/domain/services'
+import { ownsAgent } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
 import { PROVIDERS, TOOL_INFO, type Provider } from '@/domain/models'
 import { AgentFormDialog } from './agent-form'
@@ -20,6 +20,7 @@ import { AgentTasks } from '@/features/office/components/agent-tasks'
 import { AgentMemoryCard } from '@/features/memory/memory-cards'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
 import { PageGuide } from '@/features/shared/page-guide'
+import { AgentName } from '@/features/shared/agent-name'
 
 /** The badge of an agent imported from a tool's own agent files. */
 const IMPORTED_FROM = { claude: 'fromClaude', codex: 'fromCodex', gemini: null, antigravity: null } as const satisfies Record<Provider, string | null>
@@ -66,11 +67,11 @@ export function AgentScreen() {
             </span>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                <h1 className="text-[22px] font-semibold tracking-tight">{displayName(a)}</h1>
+                <h1 className="text-[22px] font-semibold tracking-tight"><AgentName agent={a} className="whitespace-normal" /></h1>
                 <PageGuide page="agent" />
                 {vm.statusReady && <AgentStateBadge status={vm.status} showTitle />}
               </div>
-              <p className="text-muted">{a.display_name ? `${a.name} · ` : ''}{a.role}</p>
+              {a.display_name && <p className="text-muted">{a.name}</p>}
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <ProviderBadge provider={a.provider} local={a.local} />
                 <Badge>{t(`Modes.${a.permission_mode}`)}</Badge>

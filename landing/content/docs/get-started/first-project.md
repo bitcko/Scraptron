@@ -16,7 +16,7 @@ Make a project from a repository, add an agent, and have it change something you
 
 ## 2. An agent
 
-**Settings → Agents → New agent:** a name, a role, the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands. To see your app running, [let agents run it](/docs/guides/run-your-app).
+**Settings → Agents → New agent:** a name, a role (such as "Frontend dev"; it shows beside the name on tasks, chats and lists), the tool it runs on (Claude Code, Codex, Gemini CLI or Antigravity CLI), a model, and instructions. **Permissions** decide what it may do: **Accept edits** (the default) changes files without asking; **Ask** refuses anything that would need a permission, since nobody is there to answer; **Plan only** plans without changing anything; **Auto** also runs commands. To see your app running, [let agents run it](/docs/guides/run-your-app).
 
 **Git and GitHub** lets a Claude Code or Antigravity CLI agent commit, push its branch and open pull requests. Codex and Gemini CLI agents can't: use **Commit changes** in the chat.
 

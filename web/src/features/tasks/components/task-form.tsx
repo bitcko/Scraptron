@@ -14,6 +14,7 @@ import { Combobox, DateTimePicker, Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { useConfirm } from '@/ui/organisms/confirm'
 import { RichTextField, RichTextView } from '@/ui/rich-text/field'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import type { useTaskActions } from '../use-tasks-view-model'
 import { WorkWarning } from './task-board'
 import { ReviewLine, ReviewPanel } from './review-panel'
@@ -49,6 +50,7 @@ export function TaskFormDialog({ open, onOpenChange, task, projects, teams, agen
 }) {
   const projectOptions = useProjectOptions()
   const t = useTranslations()
+  const agentLabel = useAgentLabel()
   const confirm = useConfirm()
   const defaults: Values = {
     project_id: task?.project_id ?? defaultProjectId ?? projects[0]?.id ?? '',
@@ -149,7 +151,7 @@ export function TaskFormDialog({ open, onOpenChange, task, projects, teams, agen
                     {task.chats.map((c) => (
                       <li key={c.id}>
                         <Link to={routes.chat(c.id)} onClick={() => onOpenChange(false)} className="flex items-center gap-2 rounded-md px-2 py-1.5 text-[13px] hover:bg-surface-2">
-                          <span className="font-medium">{c.agent_name}</span>
+                          <span className="font-medium">{agentLabel(c.agent_id, c.agent_name)}</span>
                           <span className="text-muted">{t(`Chat.status.${c.status}`)} · {timeAgo(c.created_at)}</span>
                         </Link>
                       </li>

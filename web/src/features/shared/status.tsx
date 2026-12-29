@@ -7,6 +7,7 @@ import { routes } from '@/lib/routes'
 import { cn } from '@/lib/utils'
 import { Avatar, Badge, type Tone } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
+import { useAgentLabel } from './use-agent-label'
 
 const TASK_TONE: Record<TaskStatus, Tone> = {
   backlog: 'slate', proposed: 'violet', approved: 'slate', queued: 'blue', running: 'green', review: 'amber', done: 'emerald', rejected: 'rose', failed: 'red',
@@ -82,6 +83,7 @@ export function ActivityList({ items, showProject = true, empty }: { items: read
 }
 
 export function TaskRow({ task, onClick }: { task: Task; onClick?: () => void }) {
+  const agentLabel = useAgentLabel()
   const t = useTranslations('Common')
   return (
     <button type="button" onClick={onClick} className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface-2">
@@ -89,7 +91,7 @@ export function TaskRow({ task, onClick }: { task: Task; onClick?: () => void })
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{task.title}</p>
         <p className="truncate text-[12px] text-muted">
-          {task.project_name} · {task.assignee_name ?? t('unassigned')}
+          {task.project_name} · {agentLabel(task.assignee_id, task.assignee_name) ?? t('unassigned')}
         </p>
       </div>
       <TaskStatusBadge status={task.status} />

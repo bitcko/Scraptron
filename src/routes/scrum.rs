@@ -102,6 +102,8 @@ struct SprintItem {
     points: Option<i32>,
     /// Who has it; on a proposed sprint, who the Scrum Master suggests when nobody has it yet.
     agent: Option<String>,
+    /// That agent's role, shown beside its name.
+    agent_role: Option<String>,
 }
 
 #[derive(Serialize, FromRow)]
@@ -128,7 +130,7 @@ pub struct Sprint {
 async fn with_items(db: &sqlx::PgPool, mut sp: Sprint) -> Result<Sprint, sqlx::Error> {
     sp.items = if sp.status == "proposed" || sp.status == "rejected" {
         sqlx::query_as(
-            "SELECT t.id, t.title, t.kind, t.status, t.points, COALESCE(NULLIF(a.display_name, ''), a.name) AS agent
+            "SELECT t.id, t.title, t.kind, t.status, t.points, COALESCE(NULLIF(a.display_name, ''), a.name) AS agent, a.role AS agent_role
              FROM tasks t LEFT JOIN agents a ON a.id = COALESCE(t.assignee_id, ($2::jsonb ->> t.id::text)::uuid)
              WHERE t.id = ANY($1) ORDER BY array_position($1, t.id)",
         )
@@ -138,7 +140,7 @@ async fn with_items(db: &sqlx::PgPool, mut sp: Sprint) -> Result<Sprint, sqlx::E
         .await?
     } else {
         sqlx::query_as(
-            "SELECT t.id, t.title, t.kind, t.status, t.points, COALESCE(NULLIF(a.display_name, ''), a.name) AS agent
+            "SELECT t.id, t.title, t.kind, t.status, t.points, COALESCE(NULLIF(a.display_name, ''), a.name) AS agent, a.role AS agent_role
              FROM tasks t LEFT JOIN agents a ON a.id = t.assignee_id
              WHERE t.sprint_id = $1 AND t.kind <> 'subtask' ORDER BY t.position, t.created_at",
         )

@@ -7,6 +7,7 @@ import { routes } from '@/lib/routes'
 import { Button } from '@/ui/atoms'
 import { buttonLook } from '@/ui/atoms/button-look'
 import { Card, Combobox, Empty, LoadMore, SearchInput } from '@/ui/molecules'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import { useAgentNames } from '../use-history'
 import { STATES, useProjectChats, type State } from '../use-project-chats'
 import { ChatList } from './chat-list'
@@ -16,6 +17,7 @@ const FILTER = 'w-40 max-sm:w-[calc(50%-0.25rem)]'
 /** A project's chats, from everyone on it: filters, a search, and a new one. */
 export function ProjectChats({ projectId, canStart }: { projectId: string; canStart: boolean }) {
   const t = useTranslations('ProjectChats')
+  const agentLabel = useAgentLabel()
   const chat = useTranslations('Chat')
   const history = useTranslations('Nav.history')
   const me = useMe()
@@ -28,7 +30,7 @@ export function ProjectChats({ projectId, canStart }: { projectId: string; canSt
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <SearchInput className="w-56 max-sm:w-full" value={vm.query} onChange={vm.setQuery} label={t('search')} placeholder={history('search')} />
-        <Combobox sheet size="sm" className={FILTER} aria-label={t('agent')} value={vm.picks.agent} onChange={(agent) => vm.pick({ agent })} options={named(t('anyAgent'), vm.choices.agents)} />
+        <Combobox sheet size="sm" className={FILTER} aria-label={t('agent')} value={vm.picks.agent} onChange={(agent) => vm.pick({ agent })} options={named(t('anyAgent'), vm.choices.agents.map((a) => ({ id: a.id, name: agentLabel(a.id, a.name) ?? a.name })))} />
         <Combobox sheet size="sm" className={FILTER} aria-label={t('person')} value={vm.picks.person} onChange={(person) => vm.pick({ person })} options={named(t('anyone'), vm.choices.people)} />
         <Combobox sheet size="sm" className={FILTER} aria-label={t('worker')} value={vm.picks.worker} onChange={(worker) => vm.pick({ worker })} options={named(t('anyWorker'), vm.choices.workers)} />
         <Combobox sheet searchable={false} size="sm" className={FILTER} aria-label={t('status')} value={vm.picks.state} onChange={(s) => vm.pick({ state: s as State | '' })}

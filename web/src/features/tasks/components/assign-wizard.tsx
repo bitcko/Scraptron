@@ -3,7 +3,7 @@ import { Controller, useForm, useWatch } from 'react-hook-form'
 import { Check, ChevronRight, Cpu, FolderKanban, ListTodo, Plus, Search, Server, Sparkles, UserRound } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import { PRIORITIES, PROVIDERS, type Agent, type Provider, type Priority, type Project, type Task } from '@/domain/models'
-import { displayName, isOwnWorker, matchesSearch, usableWorkers, workerTools } from '@/domain/services'
+import { displayName, nameWithRole, isOwnWorker, matchesSearch, usableWorkers, workerTools } from '@/domain/services'
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
 import { useCatalog } from '@/features/shared/use-action'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,8 @@ import { Badge, Button, Input } from '@/ui/atoms'
 import { Field, Select } from '@/ui/molecules'
 import { Dialog, DialogFooter } from '@/ui/organisms'
 import { RichTextEditor } from '@/ui/rich-text/editor'
+import { AgentName } from '@/features/shared/agent-name'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import { useAssignWizard } from './use-assign-wizard'
 
 type Tool = Provider
@@ -29,6 +31,7 @@ const OPEN: string[] = ['proposed', 'approved', 'queued', 'failed', 'review']
 /** `taskId`: start from an existing task (its project is chosen for you). */
 export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedAgent, task: fixedTask }: { onClose: () => void; projectId?: string; agentId?: string; task?: Task }) {
   const t = useTranslations('Assign')
+  const agentLabel = useAgentLabel()
   const tc = useTranslations()
   const catalog = useCatalog()
   const presetAgent = catalog.agents.find((a) => a.id === fixedAgent)
@@ -80,7 +83,7 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
     project: project?.name ?? t('project'),
     worker: worker?.name ?? t('autoShort'),
     tool: tool ? t(`tool.${tool}`) : t('tool.label'),
-    agent: agent ? displayName(agent) : t('agent'),
+    agent: agent ? nameWithRole(agent) : t('agent'),
     task: existing !== 'new' && chosen ? chosen.title : t('task'),
   }
   const icon: Record<Step, ReactNode> = { project: <FolderKanban size={14} />, worker: <Server size={14} />, tool: <Cpu size={14} />, agent: <UserRound size={14} />, task: <ListTodo size={14} /> }
@@ -171,8 +174,8 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
               key={a.id}
               selected={a.id === agentId}
               onClick={() => { setAgent(a.id); next('agent') }}
-              title={displayName(a)}
-              sub={[a.display_name ? a.name : null, a.role, a.project_ids.includes(projectId ?? '') ? t('onProject') : null].filter(Boolean).join(' · ')}
+              title={<AgentName agent={a} />}
+              sub={[a.display_name ? a.name : null, a.project_ids.includes(projectId ?? '') ? t('onProject') : null].filter(Boolean).join(' · ')}
               icon={<AgentAvatar agent={a} size={28} />}
               right={a.open_tasks > 0 ? <Badge>{t('openTasks', { n: a.open_tasks })}</Badge> : undefined}
             />
@@ -199,7 +202,7 @@ export function AssignWizard({ onClose, projectId: fixedProject, agentId: fixedA
                   selected={existing === x.id}
                   onClick={() => setExisting(x.id)}
                   title={x.title}
-                  sub={x.assignee_id ? (x.assignee_id === agentId ? t('alreadyTheirs') : t('assignedTo', { name: x.assignee_name ?? '?' })) : t('noAgentYet')}
+                  sub={x.assignee_id ? (x.assignee_id === agentId ? t('alreadyTheirs') : t('assignedTo', { name: agentLabel(x.assignee_id, x.assignee_name) ?? '?' })) : t('noAgentYet')}
                   icon={<ListTodo size={16} className="text-muted" />}
                   right={<TaskStatusBadge status={x.status} />}
                 />
@@ -251,7 +254,7 @@ function Choices({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-function Choice({ title, sub, icon, right, selected, disabled, onClick }: { title: string; sub?: string; icon?: ReactNode; right?: ReactNode; selected: boolean; disabled?: boolean; onClick: () => void }) {
+function Choice({ title, sub, icon, right, selected, disabled, onClick }: { title: ReactNode; sub?: string; icon?: ReactNode; right?: ReactNode; selected: boolean; disabled?: boolean; onClick: () => void }) {
   return (
     <button
       type="button"

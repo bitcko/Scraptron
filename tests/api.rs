@@ -4884,7 +4884,7 @@ async fn a_projects_files_are_shown_to_who_may_see_it_and_use_its_machine(db: Pg
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn the_scrum_master_plans_sprints_and_schedules_repeat(db: PgPool) {
     let w = world(db).await;
-    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara", "role": "Frontend dev"})).await;
     Call::new("PUT", &format!("/api/projects/{}/agents/{sara}", w.project)).as_user(&w.cookie).send(&w.app).await;
     let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
     sqlx::query("UPDATE workers SET is_local = true WHERE id = $1").bind(wid).execute(&w.db).await.unwrap();
@@ -4949,7 +4949,7 @@ async fn the_scrum_master_plans_sprints_and_schedules_repeat(db: PgPool) {
         assert_eq!((t["status"].as_str(), t["sprint_id"].clone()), (Some("approved"), json!(sprint)));
     }
     assert_eq!(task(story).await["assignee_id"], json!(sara), "approving it assigns the story as suggested");
-    assert_eq!(v["items"][0]["agent"], "Sara");
+    assert_eq!((&v["items"][0]["agent"], &v["items"][0]["agent_role"]), (&json!("Sara"), &json!("Frontend dev")));
     assert_eq!(task(other).await["status"], "backlog");
     // One sprint at a time.
     let (_, v) = w.pm(chat, "POST", "/api/pm/sm/sprint", Some(json!({"name": "Sprint 2", "tasks": [other]}))).await;

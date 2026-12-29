@@ -249,12 +249,12 @@ export class LocalProjectRepository implements ProjectRepository {
   }
   sprints = async (id: string): Promise<Result<Sprint[]>> =>
     ok(this.db.sprints.filter((s) => s.project_id === id && s.status !== 'rejected').map((s) => ({ ...s, items: s.status === 'proposed' ? s.task_ids.map((t) => this.item(t, s.id)).filter((x) => !!x) : this.db.tasks.filter((t) => t.sprint_id === s.id && t.kind !== 'subtask').map((t) => this.item(t.id)!) })))
-  private agentName = (id: string | null | undefined) => ((a) => (a ? a.display_name || a.name : null))(this.db.agents.find((a) => a.id === id))
+  private agentOf = (id: string | null | undefined) => this.db.agents.find((a) => a.id === id)
   /** A sprint's item; `suggestedIn`: a proposed sprint whose suggestion shows when nobody has it yet. */
   private item = (id: string, suggestedIn?: string) => {
     const t = this.db.tasks.find((x) => x.id === id)
-    const agent = this.agentName(t?.assignee_id) ?? (suggestedIn ? this.agentName(this.db.sprintAssignees[suggestedIn]?.[id]) : null)
-    return t ? { id: t.id, title: t.title, kind: t.kind ?? 'task', status: t.status, points: t.points ?? null, agent } : undefined
+    const a = this.agentOf(t?.assignee_id) ?? (suggestedIn ? this.agentOf(this.db.sprintAssignees[suggestedIn]?.[id]) : undefined)
+    return t ? { id: t.id, title: t.title, kind: t.kind ?? 'task', status: t.status, points: t.points ?? null, agent: a ? a.display_name || a.name : null, agent_role: a?.role ?? null } : undefined
   }
   decideSprint = async (sid: string, approve: boolean, taskIds?: string[]): Promise<Result<Sprint>> => {
     const s = this.db.sprints.find((x) => x.id === sid)

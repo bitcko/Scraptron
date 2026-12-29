@@ -116,28 +116,40 @@ const SECRET_DIRS: [&str; 6] = ["mcp", "codex-threads", "antigravity-conversatio
 /// Codex's sandbox, for the commands it runs (`sandbox`: `read-only` or `workspace-write`), with the same
 /// secrets closed: a permission profile on its command line. A thread started with its own `sandbox` would
 /// leave them out, so threads are started without one.
-pub fn codex_args(homes: &[PathBuf], sandbox: &str) -> Vec<String> {
+pub fn codex_args(homes: &[PathBuf], sandbox: &str, network: bool) -> Vec<String> {
     let base = if sandbox == "workspace-write" { ":workspace" } else { ":read-only" };
     let mut closed: Vec<PathBuf> = homes.iter().flat_map(|h| SECRET_FILES.iter().chain(SECRET_DIRS.iter()).map(move |f| h.join(f))).collect();
     closed.extend(std::env::var_os("SCRAPTRON_GUARD_FILES").iter().flat_map(std::env::split_paths).filter(|f| f.is_absolute()));
     let table = closed.iter().map(|p| format!("{}=\"none\"", serde_json::Value::from(p.to_string_lossy().into_owned()))).collect::<Vec<_>>().join(",");
-    vec![
+    let mut a: Vec<String> = vec![
         "-c".into(),
         "default_permissions=\"scraptron\"".into(),
         "-c".into(),
         format!("permissions.scraptron.extends=\"{base}\""),
         "-c".into(),
         format!("permissions.scraptron.filesystem={{{table}}}"),
-    ]
+    ];
+    // Installing packages and running the project's app on a port of this machine. Never where it only reads.
+    if network && sandbox == "workspace-write" {
+        a.extend(["-c".into(), "permissions.scraptron.network={enabled=true}".into()]);
+    }
+    a
 }
 
-/// `codex_args` for this worker's own folders.
-pub fn codex_for_worker(sandbox: &str) -> Vec<String> {
+/// Ports of this machine no agent may reach (the server's database), from SCRAPTRON_GUARD_PORTS.
+fn closed_ports() -> Vec<u16> {
+    std::env::var("SCRAPTRON_GUARD_PORTS").unwrap_or_default().split(',').filter_map(|p| p.trim().parse().ok()).collect()
+}
+
+/// `codex_args` for this worker's own folders. `network`: wanted for its commands. Codex can only open all of
+/// it, so where a port must stay closed (the machine the server runs on) it stays off, and the agent runs
+/// commands through Scraptron's `run` tool, inside the guard.
+pub fn codex_for_worker(sandbox: &str, network: bool) -> Vec<String> {
     let roots = ROOTS.lock().unwrap().clone();
     let mut homes: Vec<PathBuf> = roots.iter().flat_map(|r| homes(r)).collect();
     homes.sort();
     homes.dedup();
-    codex_args(&homes, sandbox)
+    codex_args(&homes, sandbox, network && closed_ports().is_empty())
 }
 
 fn quote(p: &Path) -> String {
@@ -205,7 +217,7 @@ fn profile(homes: &[PathBuf], own: Option<&Path>, account: Option<&Path>, repo: 
         p.push_str(&format!("(deny file-read* file-write* file-link (literal {}))\n", quote(&f)));
         pinned.push(f);
     }
-    for port in std::env::var("SCRAPTRON_GUARD_PORTS").unwrap_or_default().split(',').filter_map(|p| p.trim().parse::<u16>().ok()) {
+    for port in closed_ports() {
         p.push_str(&format!("(deny network-outbound (remote ip \"*:{port}\"))\n"));
     }
     // Docker runs programs as it likes, outside any sandbox and with any folder of this machine.
@@ -387,14 +399,22 @@ mod tests {
 
     #[test]
     fn codex_is_told_the_same_secrets() {
-        let a = codex_args(&[PathBuf::from("/h")], "workspace-write");
+        let a = codex_args(&[PathBuf::from("/h")], "workspace-write", false);
         assert_eq!(a[..4], ["-c", "default_permissions=\"scraptron\"", "-c", "permissions.scraptron.extends=\":workspace\""]);
-        assert!(codex_args(&[PathBuf::from("/h")], "read-only")[3].ends_with("\":read-only\""));
+        assert!(codex_args(&[PathBuf::from("/h")], "read-only", true)[3].ends_with("\":read-only\""));
         let fs = &a[5];
         assert!(fs.starts_with("permissions.scraptron.filesystem={"), "{fs}");
         for f in ["/h/token", "/h/secret.key", "/h/accounts", "/h/mcp", "/h/codex-threads", "/h/access-token"] {
             assert!(fs.contains(&format!("\"{f}\"=\"none\"")), "{f}: {fs}");
         }
+    }
+
+    #[test]
+    fn codex_gets_the_network_only_where_it_writes() {
+        let net = "permissions.scraptron.network={enabled=true}".to_string();
+        assert!(codex_args(&[PathBuf::from("/h")], "workspace-write", true).contains(&net));
+        assert!(!codex_args(&[PathBuf::from("/h")], "workspace-write", false).contains(&net));
+        assert!(!codex_args(&[PathBuf::from("/h")], "read-only", true).contains(&net));
     }
 
     /// Codex's own sandbox, run for real with those rules, when Codex is on this machine.
@@ -410,7 +430,7 @@ mod tests {
         std::fs::write(h.join("accounts/a/auth.json"), "x").unwrap();
         std::fs::write(h.join("workspaces/readme"), "ok").unwrap();
         let out = std::process::Command::new(codex)
-            .args(codex_args(std::slice::from_ref(&h), "workspace-write"))
+            .args(codex_args(std::slice::from_ref(&h), "workspace-write", true))
             .args(["sandbox", "--", "/bin/sh", "-c", "cat token; cat accounts/a/auth.json; cat workspaces/readme"])
             .current_dir(&h)
             .output()

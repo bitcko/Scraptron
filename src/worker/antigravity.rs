@@ -50,6 +50,10 @@ pub fn settings(permission: &str, git: bool, servers: &[McpServerSpec]) -> Strin
     let theirs: Vec<String> = super::mcp_servers::antigravity(servers, permission).0.keys().map(|name| format!("mcp({name}/*)")).collect();
     let mut allow = vec![ALLOW_SCRAPTRON];
     allow.extend(theirs.iter().map(String::as_str));
+    // A browser server's calls name addresses, which Antigravity asks about on their own.
+    if !theirs.is_empty() {
+        allow.push(ALLOW_ADDRESSES);
+    }
     if permission == "auto" {
         allow.push(ALLOW_COMMANDS);
     } else if git {
@@ -60,6 +64,9 @@ pub fn settings(permission: &str, git: bool, servers: &[McpServerSpec]) -> Strin
 
 /// The allow rule for every shell command (Auto only).
 const ALLOW_COMMANDS: &str = "command(*)";
+
+/// The allow rule for opening addresses, when the person's own servers go along (Accept edits and Auto).
+const ALLOW_ADDRESSES: &str = "execute_url(*)";
 
 /// The allow rules for git and the GitHub CLI (git access on).
 const ALLOW_GIT: [&str; 2] = ["command(git)", "command(gh)"];
@@ -533,8 +540,10 @@ mod tests {
             McpServerSpec { name: "github".into(), transport: "http".into(), url: "https://example.com".into(), env: [("Authorization".to_string(), "Bearer k".to_string())].into(), ..Default::default() },
         ];
         let v: Value = serde_json::from_str(&settings("acceptEdits", false, &a.mcp)).unwrap();
-        assert_eq!(v["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "mcp(context7/*)"]));
-        assert!(!settings("plan", false, &a.mcp).contains("context7"));
+        assert_eq!(v["permissions"]["allow"], json!([ALLOW_SCRAPTRON, "mcp(context7/*)", ALLOW_ADDRESSES]));
+        assert!(v["permissions"]["allow"].as_array().unwrap().contains(&json!("execute_url(*)")), "a browser server opens pages: {v}");
+        assert!(!settings("plan", false, &a.mcp).contains("context7") && !settings("plan", false, &a.mcp).contains("execute_url"));
+        assert!(!settings("auto", false, &[]).contains("execute_url"));
         let first = stdin_line(&a, "Hi", true);
         assert!(first.contains("not available in this chat: github.") && !first.contains("Bearer k"), "{first}");
         assert!(!stdin_line(&a, "Hi", false).contains("github"), "said once");

@@ -80,6 +80,7 @@ pub fn end_left(root: &Path) {
                 Ok(b) if b == Some(at) => {
                     tracing::warn!("worker: ending an agent an earlier worker left running (process {agent})");
                     crate::os::end_tree(agent, true);
+                    crate::os::end_marked(crate::os::CHAT_MARK, &f.file_name().to_string_lossy());
                 }
                 Ok(_) => {}
             }

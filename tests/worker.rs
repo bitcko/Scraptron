@@ -94,6 +94,10 @@ PY
       done_ ;;
     *SKETCH*) echo sketch > sketch.txt; say sketching; sleep 2; say sketched; done_ ;;
     *DRAW*) echo '<svg/>' > drawing.svg; rm -f brief.md; say drew; done_ ;;
+    *LEAVE*)
+      # An app in a group of its own, whose shell is gone at once: like a dev server started in the background.
+      python3 -c 'import subprocess; subprocess.Popen(["python3", "-c", "import os,time; open(os.environ[\"SCRAPTRON_FAKE_DIR\"]+\"/left-\"+os.environ[\"SCRAPTRON_CHAT\"],\"w\").write(str(os.getpid())); time.sleep(600)"], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)'
+      say left; done_ ;;
     *FOREVER*) say started; sleep 600 & wait ;;
     *WHICHACCOUNT*) say "account=${CLAUDE_CONFIG_DIR:-default}"; done_ ;;
     *LOCALENV*) say "base=${ANTHROPIC_BASE_URL%%:*} model=$ANTHROPIC_SMALL_FAST_MODEL key=$ANTHROPIC_AUTH_TOKEN"; done_ ;;
@@ -999,6 +1003,20 @@ async fn stop_reaches_an_agent_that_does_not_listen(db: PgPool) {
     o.state.hub.send(o.worker, ServerMsg::Stop { session_id: chat, turn: 0 });
     o.until("stopped", 5, || async { o.status(chat).await == "stopped" }).await;
     assert!(!alive(&starts(chat)[0].0));
+}
+
+/// A dev server an agent put in the background outlives its shell, in a group of its own: Stop ends it too.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn stop_ends_what_the_agent_left_in_the_background(db: PgPool) {
+    let o = Office::new(db).await;
+    let chat = o.chat("LEAVE").await;
+    let file = fake_dir().join(format!("left-{chat}"));
+    let left = || std::fs::read_to_string(&file).unwrap_or_default();
+    o.until("the app runs", 10, || async { !left().is_empty() && o.status(chat).await == "idle" }).await;
+    let app = left();
+    assert!(alive(&app), "it goes on between turns");
+    o.state.hub.send(o.worker, ServerMsg::Stop { session_id: chat, turn: 0 });
+    o.until("the app ended", 8, || async { !alive(&app) }).await;
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

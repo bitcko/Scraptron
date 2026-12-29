@@ -72,6 +72,64 @@ pub fn end_tree(pid: u32, force: bool) {
     }
 }
 
+/// Names, in the environment of an agent and of all it starts, the chat they belong to.
+pub const CHAT_MARK: &str = "SCRAPTRON_CHAT";
+
+/// The processes whose environment has `key=value`, with their groups. An app put in the background leaves its
+/// agent's group and, once its shell is gone, its family too: what it was started with is all that still tells.
+/// Empty on Windows, where `taskkill /T` ends the family.
+fn marked(key: &str, value: &str) -> Vec<(u32, u32)> {
+    let want = format!("{key}={value}");
+    #[cfg(target_os = "linux")]
+    {
+        let has = |pid: u32| std::fs::read(format!("/proc/{pid}/environ")).is_ok_and(|e| e.split(|b| *b == 0).any(|v| v == want.as_bytes()));
+        let group = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?.rsplit_once(')')?.1.split_whitespace().nth(2)?.parse().ok();
+        let pids = std::fs::read_dir("/proc").into_iter().flatten().flatten().filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok());
+        pids.filter(|p| has(*p)).filter_map(|p| Some((p, group(p)?))).collect()
+    }
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        let Ok(out) = std::process::Command::new("/bin/ps").args(["-axwwE", "-o", "pid=,pgid=,command="]).output() else { return vec![] };
+        let line = |l: &str| {
+            let mut w = l.split_whitespace();
+            let (pid, group) = (w.next()?.parse().ok()?, w.next()?.parse().ok()?);
+            w.any(|x| x == want).then_some((pid, group))
+        };
+        String::from_utf8_lossy(&out.stdout).lines().filter_map(line).collect()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = want;
+        vec![]
+    }
+}
+
+/// Ends everything started with `key=value` in its environment, and the groups it is in: asked now, made to
+/// 3 seconds later.
+pub fn end_marked(key: &'static str, value: &str) {
+    fn signal(found: &[(u32, u32)], how: &str) {
+        let me = std::process::id();
+        let own = found.iter().find(|(p, _)| *p == me).map(|(_, g)| *g);
+        let mut to: Vec<String> = found.iter().filter(|(p, _)| *p != me).map(|(p, _)| p.to_string()).collect();
+        to.extend(found.iter().filter(|(p, g)| *p != me && *g > 1 && Some(*g) != own).map(|(_, g)| format!("-{g}")));
+        to.sort();
+        to.dedup();
+        if !to.is_empty() {
+            let _ = std::process::Command::new("kill").arg(how).arg("--").args(to).stderr(std::process::Stdio::null()).status();
+        }
+    }
+    let found = marked(key, value);
+    if found.is_empty() {
+        return;
+    }
+    signal(&found, "-TERM");
+    let value = value.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        signal(&marked(key, &value), "-KILL");
+    });
+}
+
 /// Starts the command in a group of its own, so `end_tree` reaches what it starts and Ctrl-C in the worker's
 /// terminal doesn't reach it. On Windows it also gets no console window of its own.
 pub fn own_group(cmd: &mut tokio::process::Command) {

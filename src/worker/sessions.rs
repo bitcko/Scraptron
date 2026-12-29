@@ -736,6 +736,7 @@ impl Sessions {
         loop {
             let (account, env) = self.account(Tool::Claude, agent)?;
             let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref());
+            cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &env);
             let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
             if !self.born(id, &child) {
@@ -846,6 +847,8 @@ impl Sessions {
     }
 
     fn finish(&self, id: Uuid, failure: String) {
+        // Its process is gone; an app it left in the background (a dev server) would go on, and keep its port.
+        crate::os::end_marked(crate::os::CHAT_MARK, &id.to_string());
         let mut t = self.table.lock().unwrap();
         let how = ending(t.running.get(&id));
         // Told before it leaves the table, so it is never neither busy nor reported.
@@ -884,7 +887,8 @@ impl Sessions {
         });
         let skills = super::skills::session_dir(self.root.parent().unwrap_or(&self.root), id, &agent.skills).map_err(|e| format!("Could not set up the agent's skills: {e}"))?;
         let skills_root = skills.map(|d| d.join("skills"));
-        let (_, env) = self.account(Tool::Codex, agent)?;
+        let (_, mut env) = self.account(Tool::Codex, agent)?;
+        env.push((crate::os::CHAT_MARK.into(), id.to_string()));
         let c = codex::Codex::start(bin, cwd, agent, resume.as_deref(), mcp, skills_root.as_deref(), &env, |child| self.born(id, child)).await?;
         let _ = tokio::fs::write(&thread_file, &c.thread_id).await;
         let codex::Codex { mut child, stdin, mut lines, thread_id, .. } = c;
@@ -950,6 +954,7 @@ impl Sessions {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
             let (account, account_env) = self.account(Tool::Gemini, agent)?;
             let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect);
+            cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &account_env);
             let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
             if !self.born(id, &child) {
@@ -1045,6 +1050,7 @@ impl Sessions {
         let mut tried = false;
         loop {
             let mut cmd = guard::command(bin, &self.root, None, account.0, protect);
+            cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, account.1);
             let mut child = antigravity::spawn(cmd, agent, conversation.as_deref(), cwd).map_err(|e| format!("Could not start {}: {e}", Tool::Antigravity))?;
             if !self.born(id, &child) {

@@ -43,6 +43,9 @@ pub struct AgentSpec {
     /// says why it is asked).
     #[serde(default)]
     pub simulators: bool,
+    /// Its person is someone the machine is shared with: its commands reach none of the phones there.
+    #[serde(default)]
+    pub guest: bool,
 }
 
 /// One skill as its folder: `SKILL.md` and the files beside it, by path.
@@ -397,6 +400,9 @@ pub enum ServerMsg {
         /// See `AgentSpec::simulators`.
         #[serde(default)]
         simulators: bool,
+        /// See `AgentSpec::guest`.
+        #[serde(default)]
+        guest: bool,
     },
     /// A person ends one app of a chat.
     StopApp {

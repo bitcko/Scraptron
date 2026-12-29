@@ -77,7 +77,7 @@ This matches today's rules: MCP servers work from Accept edits up, and commands 
 - **What gets wider:** in Auto, Codex and Gemini agents could run commands outside their own sandbox. Claude Code and Antigravity already do in Auto.
 - **What holds:** commands and Chrome run inside the worker's guard, so Scraptron's secrets, other accounts and Docker stay closed. On top, `run` may write only in the chat's folder, temp and package caches. The exact cache list is settled while building.
 - **Linux and Windows have no guard**, as today. The app and docs will say so.
-- **Codex network** goes on in Auto only, and only if Scraptron's database port can be kept closed to it. If it can't, it stays off and Codex uses `run`. *Found while building: Codex opens all of the network or none, so it stays off on the machine the server runs on and goes on on other workers.*
+- **Codex network** goes on in Auto only, and only if Scraptron's database port can be kept closed to it. If it can't, it stays off and Codex uses `run`. *Found while building: Codex opens all of the network or none, so it stays off on Macs (Docker's socket) and on the machine the server runs on, and goes on on other workers.*
 - **Chrome** runs with `--no-sandbox` inside the guard, as Playwright does today: agents should open only sites the person trusts.
 
 ### Switches
@@ -120,4 +120,5 @@ Tests come first in each. Each ends with a live check on every tool that can sig
 - **Programs in an iOS Simulator run outside the Mac guard** and can read any of the person's files, Scraptron's secrets too. Agents could already do this from their own shell in Auto. So simulators are closed to agents' shells and to `run`. `phone_*` tools go through the worker, and installing an app needs a switch of the owner's (`allow_simulator_apps`, off), never through a share.
 - **Git:** `run` follows **Git and GitHub** (the agent's and the share's). Without it, on a Mac, commands can't commit and can't reach the sign-ins.
 - **Codex** calls tools from a script, where a picture printed as text is only letters. Its brief says to pass pictures to `image()`.
+- **Other ways to a simulator or out of the guard**, found by a review: the files of installed apps, `idb`'s sockets, and adb's server, which connects a phone to any port or socket. All closed; agents have an adb server of their own, inside the guard.
 - **Android** emulators just started are too busy to be read for a while; the tool waits up to 30 seconds, then says so.

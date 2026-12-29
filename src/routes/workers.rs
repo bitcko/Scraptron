@@ -513,6 +513,7 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             });
             tell_missing(s, worker_id, &missing).await?;
             super::accounts::on_connect(s, worker_id).await?;
+            super::machine::end_unallowed(s, worker_id).await?;
             // A different scraptron for its platform: tell it to update between turns (this Mac's own worker
             // always runs the server's binary, so it never needs to). Builds that appear later are offered
             // by `watch_binaries`.
@@ -922,6 +923,10 @@ pub async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid
     };
     if i.allow_machine == Some(false) || i.allow_simulator_apps == Some(false) {
         super::machine::end_on(&s, id, None).await;
+        // An agent that runs keeps the guard it was started with: with the simulators open, it stops.
+        if let (true, Some(owner)) = (w.allow_machine && w.allow_simulator_apps, w.owner_id) {
+            super::sessions::stop_user_sessions(&s, owner, Some(id)).await;
+        }
     }
     if i.idle_minutes.is_some() {
         s.hub.send(id, ServerMsg::Settings { idle_minutes: idle.max(0) as u32 });
@@ -1215,6 +1220,7 @@ pub async fn remove_share(State(s): State<AppState>, actor: Actor, Path((id, use
         return Err(AppError::not_found("Share"));
     }
     super::sessions::stop_user_sessions(&s, user_id, Some(id)).await;
+    super::machine::end_on(&s, id, Some(user_id)).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

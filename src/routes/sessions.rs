@@ -1211,6 +1211,7 @@ pub async fn agent_spec(s: &AppState, agent_id: Uuid) -> ApiResult<AgentSpec> {
         account: None,
         // Said once the worker is known (`machine::for_chat`).
         simulators: false,
+        guest: false,
     })
 }
 

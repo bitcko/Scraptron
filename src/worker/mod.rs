@@ -455,9 +455,9 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                 let m = sessions.machine.clone();
                 tokio::spawn(async move { m.end_chat(session_id).await });
             }
-            ServerMsg::Machine { request_id, session_id, cwd, ask, git, simulators } => {
+            ServerMsg::Machine { request_id, session_id, cwd, ask, git, simulators, guest } => {
                 let m = sessions.machine.clone();
-                tokio::spawn(async move { m.answer(request_id, session_id, &cwd, ask, git, simulators).await });
+                tokio::spawn(async move { m.answer(request_id, session_id, &cwd, ask, git, guard::Phones::of(simulators, guest)).await });
             }
             ServerMsg::StopApp { session_id, id } => {
                 let m = sessions.machine.clone();

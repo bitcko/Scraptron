@@ -185,7 +185,7 @@ Set an agent's **Runs on** to Codex.
 - **How it runs:** each Codex session is one long-lived `codex app-server` process (JSON-RPC over stdio) in the session's worktree. Follow-up messages are new turns on the same thread, and after Stop or a restart the thread is resumed by its id (kept in `~/.scraptron/codex-threads/`).
 - **Permissions:** permission modes map to Codex sandboxes, and approvals are off (anything the sandbox doesn't allow fails instead of asking):
   - Ask and Plan only → `read-only`;
-  - Accept edits and Auto → `workspace-write`. In Auto its commands also get the network, but not on the machine the server runs on: Codex opens all of it or none, and Scraptron's database is there. On that machine it installs packages and starts apps with Scraptron's tools (below).
+  - Accept edits and Auto → `workspace-write`. Its own commands get the network only in Auto, on a Linux or Windows worker that isn't the server's machine: Codex opens all of it or none, Docker and Scraptron's database too. Everywhere else it installs packages and starts apps with Scraptron's tools (below).
 - **Not available yet:** Codex reports no cost, so none is shown.
 
 ## Agents build, run and look at your app
@@ -198,7 +198,7 @@ Every project agent, on Claude Code, Codex, Gemini CLI or Antigravity CLI, has t
 - **What a machine has,** and how to install what is missing, is on its card in **Settings → Workers**.
 - **What ends it:** **Stop app**, the agent, deleting the chat, the worker stopping, or two hours unused. At most 3 commands and 2 phones a chat. **Stop** on a chat also ends what the agent started in its own shell.
 - **Switches** (Workers → **Edit**, the machine's owner only): **Let agents use this machine to build and try apps** (on), and **Let my agents install their own apps on iOS Simulators** (off). A machine you share stays closed to the other person's agents until you tick **Let their agents use this machine to build and try apps** in the share.
-- **iOS Simulators are closed until you turn them on, also in the agent's own shell:** an app in a simulator runs outside Scraptron's sandbox and can read all your files, Scraptron's secrets too. Agents that ran `simctl` or `flutter run` on a simulator themselves need the switch. Without it they can still build for the simulator, and open web pages on one.
+- **iOS Simulators are closed until you turn them on, also in the agent's own shell:** an app in a simulator runs outside Scraptron's sandbox and can read all your files, Scraptron's secrets too. Agents that ran `simctl` or `flutter run` on a simulator themselves need the switch. Without it they can still build for the simulator, and open web pages on one. Android tools in their shell then reach emulators only, not a phone on a cable. Turning the switch off stops your agents' chats on that machine.
 - **Safety:** on a Mac these commands can't read Scraptron's secrets and write only in the project, temporary folders and package caches. Without the agent's **Git and GitHub** they can't commit or use your sign-ins for it. **Linux and Windows have no such limits**, so a command there can do anything you can. A page can hold text meant to mislead an agent: send agents only to sites you trust.
 
 ## Tools: MCP servers and skills for every agent
@@ -698,7 +698,7 @@ Nothing lives in a cloud, so keep your own copies:
 ## Known limits
 
 - **Linux and Windows have no sandbox** for agents: run the worker as a user of its own.
-- **Codex** runs outside the macOS sandbox (it brings its own; network only in Auto, on machines other than the server's).
+- **Codex** runs outside the macOS sandbox (it brings its own; network only in Auto, on Linux and Windows workers other than the server's machine).
 - **Agents' tools for apps and phones** were tried on a Mac only, not on Linux or Windows, and Gemini CLI only with a stand-in. Installing an app on an Android emulator wasn't tried.
 - **Tool accounts:** a sign-in cut short by a worker restart stays *Signing in* until you press **Sign in again**. On Linux and Windows agents aren't kept out of other accounts' folders (run the worker as a user of its own there).
 - The macOS sandbox keeps agents from what it names: this server's secrets, program, settings and database, and Docker. It doesn't keep them from your other files and programs.

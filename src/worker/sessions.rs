@@ -41,11 +41,13 @@ struct Launch {
     /// The person's own MCP servers and skills: a change starts the process again.
     mcp: Vec<crate::protocol::McpServerSpec>,
     skills: Vec<crate::protocol::SkillSpec>,
+    /// What its guard leaves open.
+    phones: guard::Phones,
 }
 
 impl Launch {
     fn of(a: &AgentSpec) -> Launch {
-        Launch { tool: Tool::of(&a.provider), permission_mode: a.permission_mode.clone(), account: a.account, git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone() }
+        Launch { tool: Tool::of(&a.provider), permission_mode: a.permission_mode.clone(), account: a.account, git_access: a.git_access, model: a.model.clone(), token: a.pm_token.clone(), local: a.local.clone(), mcp: a.mcp.clone(), skills: a.skills.clone(), phones: guard::Phones::of(a.simulators, a.guest) }
     }
 }
 
@@ -739,7 +741,7 @@ impl Sessions {
         }
         loop {
             let (account, env) = self.account(Tool::Claude, agent)?;
-            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref(), agent.simulators);
+            let mut cmd = guard::command(bin, &self.root, own.as_deref(), account.as_deref(), git::protected(workspace).as_deref(), guard::Phones::of(agent.simulators, agent.guest));
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &env);
             let mut child = claude::spawn(cmd, agent, &id.to_string(), resume, cwd, &extra).map_err(|e| format!("Could not start {}: {e}", Tool::Claude))?;
@@ -959,7 +961,7 @@ impl Sessions {
         loop {
             let (_, env) = if agent.kind == "agent" { super::mcp_servers::gemini(&agent.mcp, &agent.permission_mode) } else { Default::default() };
             let (account, account_env) = self.account(Tool::Gemini, agent)?;
-            let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect, agent.simulators);
+            let mut cmd = guard::command(bin, &self.root, None, account.as_deref(), protect, guard::Phones::of(agent.simulators, agent.guest));
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, &account_env);
             let mut child = gemini::spawn(cmd, agent, &id.to_string(), resume, cwd, &self.server, &env, policy.as_deref()).map_err(|e| format!("Could not start {}: {e}", Tool::Gemini))?;
@@ -1055,7 +1057,7 @@ impl Sessions {
         let mut conversation = if new { None } else { std::fs::read_to_string(&file).ok().map(|c| c.trim().to_string()).filter(|c| antigravity::valid_id(c)) };
         let mut tried = false;
         loop {
-            let mut cmd = guard::command(bin, &self.root, None, account.0, protect, agent.simulators);
+            let mut cmd = guard::command(bin, &self.root, None, account.0, protect, guard::Phones::of(agent.simulators, agent.guest));
             cmd.env(crate::os::CHAT_MARK, id.to_string());
             super::accounts::apply(&mut cmd, account.1);
             let mut child = antigravity::spawn(cmd, agent, conversation.as_deref(), cwd).map_err(|e| format!("Could not start {}: {e}", Tool::Antigravity))?;
@@ -1384,7 +1386,7 @@ mod tests {
     use super::*;
 
     fn running(in_turn: bool) -> Running {
-        let launch = Launch { tool: Tool::Claude, permission_mode: String::new(), account: None, git_access: false, model: String::new(), token: String::new(), local: String::new(), mcp: vec![], skills: vec![] };
+        let launch = Launch { tool: Tool::Claude, permission_mode: String::new(), account: None, git_access: false, model: String::new(), token: String::new(), local: String::new(), mcp: vec![], skills: vec![], phones: guard::Phones::Own };
         Running { stdin: None, pid: None, launch, stopping: false, replaced: false, in_turn, block: String::new(), turn: 1, codex_thread: None, idle_since: None }
     }
 

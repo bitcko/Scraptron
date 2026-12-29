@@ -27,7 +27,7 @@ The app stays up after the agent answers, so you can open it yourself. Its addre
 - **iPhone and iPad:** a Mac with Xcode and an iOS version added in it. To tap and type there, also install `idb`.
 - **Android:** Android Studio with a virtual device.
 
-Each chat gets a fresh simulator or emulator, deleted when it ends. Scraptron never uses a simulator you have open, or a real phone.
+Each chat gets a fresh simulator or emulator, deleted when it ends. An agent uses a simulator you already have open only if it names that one, so tell it which to use. These tools never use a real phone.
 
 ## When things stop
 
@@ -38,9 +38,9 @@ Each chat gets a fresh simulator or emulator, deleted when it ends. Scraptron ne
 A machine's owner decides, in **Settings → Workers → Edit**:
 
 - **Let agents use this machine to build and try apps** is on. Turn it off to take commands, the browser and phones away from these tools.
-- **Let my agents install their own apps on iOS Simulators** is off. An app in a simulator can read all your files, also the ones Scraptron keeps from agents, so turn it on only for projects you trust. While it is off, agents can't use simulators from their own shell either (`simctl`, `flutter run`). They can still build for them, and open web pages on one.
+- **Let my agents install their own apps on iOS Simulators** is off. An app in a simulator can read all your files, also the ones Scraptron keeps from agents, so turn it on only for projects you trust. While it is off, agents can't use simulators from their own shell either (`simctl`, `flutter run`). They can still build for them, and open web pages on one. On a Mac, `adb` in their shell then reaches emulators only, not a phone on a cable. Turning the switch off stops your agents' chats on that machine.
 
-On a machine you share, the other person's agents get none of this until you tick **Let their agents use this machine to build and try apps**. They can never install apps on its iOS Simulators.
+On a machine you share, the other person's agents get none of this until you tick **Let their agents use this machine to build and try apps**. They can never install apps on its iOS Simulators, and they use only phones their own chat started, never one you have open.
 
 > **Take care:** on a Mac, these commands can't read Scraptron's secrets, and they write only in the project, temporary folders and package caches. On Linux and Windows nothing holds them back, so run the worker as a user of its own. A web page can hold text meant to mislead an agent: send agents only to sites you trust.
 

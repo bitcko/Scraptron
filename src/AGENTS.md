@@ -66,7 +66,7 @@ Errors: `AppError` (`src/error.rs`) maps to the status and a JSON `{error}` body
 - **`outbox.rs`:** what the server hasn't confirmed yet.
 - **`guard.rs`:** the macOS sandbox and the environment agents get. A new rule needs a test that shows the way is open without it, and the folders of a guarded path pinned (`pinned`).
 - **`left.rs`:** agents, commands and simulators a killed worker left behind.
-- **`machine/`:** what agents do on the machine through Scraptron: `commands.rs` (`run`; apps on ports 5200 to 5999), `browser.rs` (headless Chrome over its DevTools protocol), `phones.rs` (fresh iOS Simulators and read-only Android emulators), `detect.rs` (what the machine has, `Tools.dev`). Everything it starts goes through `guard::work_command` and carries the chat's mark (`os::CHAT_MARK`), so it can be ended. `real_iphone` and `real_android` in `phones.rs` run on real simulators: `cargo test --lib real_iphone -- --ignored`.
+- **`machine/`:** what agents do on the machine through Scraptron: `commands.rs` (`run`; apps on ports 5200 to 5439), `browser.rs` (headless Chrome over a DevTools pipe, never a port other chats could open), `phones.rs` (fresh iOS Simulators and read-only Android emulators), `detect.rs` (what the machine has, `Tools.dev`). Everything it starts goes through `guard::work_command` and carries the chat's mark (`os::CHAT_MARK`), so it can be ended. `real_iphone` and `real_android` in `phones.rs` run on real simulators: `cargo test --lib real_iphone -- --ignored`.
 - **`claude.rs`:**
   - `claude -p --output-format stream-json`, with `--session-id` for a new chat and `--resume` after that.
   - Builds the arguments (`args`), including `--append-system-prompt` for the instructions.

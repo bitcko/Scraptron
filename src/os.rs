@@ -78,7 +78,7 @@ pub const CHAT_MARK: &str = "SCRAPTRON_CHAT";
 /// The processes whose environment has `key=value`, with their groups. An app put in the background leaves its
 /// agent's group and, once its shell is gone, its family too: what it was started with is all that still tells.
 /// Empty on Windows, where `taskkill /T` ends the family.
-fn marked(key: &str, value: &str) -> Vec<(u32, u32)> {
+pub fn marked(key: &str, value: &str) -> Vec<(u32, u32)> {
     let want = format!("{key}={value}");
     #[cfg(target_os = "linux")]
     {

@@ -16,18 +16,27 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::guard::Phones;
 use super::outbox::Outbox;
 use crate::protocol::{MachineAsk, Picture, WorkerMsg};
 
 /// What a chat started ends when it asked for nothing for this long.
 const UNUSED: Duration = Duration::from_secs(2 * 3600);
 
-#[derive(Default)]
 struct Chat {
     apps: Vec<commands::App>,
     browser: Arc<tokio::sync::Mutex<Option<browser::Browser>>>,
     phones: Vec<phones::Phone>,
-    used: Option<Instant>,
+    /// When it last asked for something.
+    used: Instant,
+    /// Of someone the machine is shared with: it gets phones of its own only.
+    guest: bool,
+}
+
+impl Default for Chat {
+    fn default() -> Chat {
+        Chat { apps: vec![], browser: Arc::default(), phones: vec![], used: Instant::now(), guest: false }
+    }
 }
 
 #[derive(Clone)]
@@ -35,39 +44,46 @@ pub struct Machine {
     out: Arc<Outbox>,
     root: PathBuf,
     chats: Arc<Mutex<HashMap<Uuid, Chat>>>,
+    /// The agents' own adb server was started.
+    adb: Arc<std::sync::atomic::AtomicBool>,
 }
 
 type Answer = Result<(Value, Option<Picture>), String>;
 
 impl Machine {
     pub fn new(out: Arc<Outbox>, root: PathBuf) -> Machine {
-        Machine { out, root, chats: Arc::default() }
+        Machine { out, root, chats: Arc::default(), adb: Arc::default() }
     }
 
     /// Does one tool call and tells the server.
-    pub async fn answer(&self, request_id: Uuid, chat: Uuid, cwd: &str, ask: MachineAsk, git: bool, simulators: bool) {
-        let r = self.act(chat, cwd, ask, git, simulators).await;
+    pub async fn answer(&self, request_id: Uuid, chat: Uuid, cwd: &str, ask: MachineAsk, git: bool, phones: Phones) {
+        let r = self.act(chat, cwd, ask, git, phones).await;
         self.out.send(match r {
             Ok((data, picture)) => WorkerMsg::MachineDone { request_id, ok: true, data, picture, error: String::new() },
             Err(error) => WorkerMsg::MachineDone { request_id, ok: false, data: Value::Null, picture: None, error },
         });
     }
 
-    async fn act(&self, chat: Uuid, cwd: &str, ask: MachineAsk, git: bool, simulators: bool) -> Answer {
+    async fn act(&self, chat: Uuid, cwd: &str, ask: MachineAsk, git: bool, phones: Phones) -> Answer {
         // A chat's folder is always one of this worker's own.
         let dir = Path::new(cwd).canonicalize().ok().filter(|d| self.root.canonicalize().is_ok_and(|r| d.starts_with(&r) && *d != r)).ok_or("The chat's folder isn't on this machine any more.")?;
         let cwd = dir.as_path();
-        self.chats.lock().unwrap().entry(chat).or_default().used = Some(Instant::now());
+        {
+            let mut t = self.chats.lock().unwrap();
+            let c = t.entry(chat).or_default();
+            c.used = Instant::now();
+            c.guest = phones == Phones::Guest;
+        }
         let plain = |v: Value| Ok((v, None));
         let seen = |p: Picture| Ok((json!({}), Some(p)));
         match ask {
-            MachineAsk::Run { command } => plain(self.run(chat, cwd, &command, git, simulators).await?),
+            MachineAsk::Run { command } => plain(self.run(chat, cwd, &command, git, phones).await?),
             MachineAsk::ListRunning {} => plain(self.list_running(chat)),
             MachineAsk::ReadOutput { id, lines } => plain(self.read_output(chat, &id, lines).await?),
             MachineAsk::StopRunning { id } => plain(self.stop_running(chat, &id).await?),
             MachineAsk::PhoneList {} => plain(self.phone_list(chat, cwd).await?),
             MachineAsk::PhoneStart { device } => plain(self.phone_start(chat, cwd, &device).await?),
-            MachineAsk::PhoneInstall { path, device } => plain(self.phone_install(chat, cwd, &path, device.as_deref(), simulators).await?),
+            MachineAsk::PhoneInstall { path, device } => plain(self.phone_install(chat, cwd, &path, device.as_deref(), phones == Phones::All).await?),
             MachineAsk::PhoneOpen { target, device } => plain(self.phone_open(chat, cwd, &target, device.as_deref()).await?),
             MachineAsk::PhoneScreenshot { device } => seen(self.phone_screenshot(chat, cwd, device.as_deref()).await?),
             MachineAsk::PhoneReadScreen { device } => plain(self.phone_read(chat, cwd, device.as_deref()).await?),
@@ -142,8 +158,10 @@ impl Machine {
     pub fn end_all(&self) {
         let all: Vec<Chat> = self.chats.lock().unwrap().drain().map(|(_, c)| c).collect();
         for c in all {
-            for a in c.apps.iter().filter(|a| a.ended.is_none()) {
-                crate::os::end_tree(a.pid, true);
+            for a in c.apps.iter().filter(|a| a.lives()) {
+                if a.ended.is_none() {
+                    crate::os::end_tree(a.pid, true);
+                }
                 crate::os::end_marked(crate::os::CHAT_MARK, &a.id.to_string());
                 super::left::forget(&self.root, a.id);
             }
@@ -152,13 +170,14 @@ impl Machine {
             }
             c.phones.iter().for_each(|p| p.end(&self.root));
         }
+        self.end_adb();
     }
 
     /// Ends what nobody has used for a while, from time to time.
     pub async fn watch(self) {
         loop {
             tokio::time::sleep(Duration::from_secs(300)).await;
-            let old: Vec<Uuid> = self.chats.lock().unwrap().iter().filter(|(_, c)| c.used.is_some_and(|u| u.elapsed() > UNUSED)).map(|(id, _)| *id).collect();
+            let old: Vec<Uuid> = self.chats.lock().unwrap().iter().filter(|(_, c)| c.used.elapsed() > UNUSED).map(|(id, _)| *id).collect();
             for chat in old {
                 tracing::info!(session = %chat, "worker: ending what it left running, unused for two hours");
                 self.end_chat(chat).await;

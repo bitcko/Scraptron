@@ -313,14 +313,18 @@ pub fn machine_step(tool: &str, input: &Value) -> Option<SessionEvent> {
         Some(("phone", d)) => ("Phone", d),
         _ => ("Run", if tool == "run" { "" } else { tool }),
     };
-    // Typed text isn't in the line: it may be a test password.
+    // What was typed is told nowhere: it may be a test password.
+    let mut shown = input.clone();
+    if tool.ends_with("_type") && shown["text"].is_string() {
+        shown["text"] = "(hidden)".into();
+    }
     let on = ["command", "url", "target", "path", "device"].iter().find_map(|k| input[*k].as_str()).or_else(|| input["text"].as_str().filter(|_| tool == "browser_click")).unwrap_or("");
     let said = clip(&format!("{} {on}", does.replace('_', " ")), 90);
     // Named after the tools whose icon and details fit.
     let (name, detail) = match (who, tool) {
         (_, "run") => ("Bash", serde_json::Map::from_iter([("command".to_string(), Value::String(input["command"].as_str().unwrap_or("").chars().take(MAX_ARGS).collect()))])),
-        ("Browser", _) => ("WebFetch", shown_args(input)),
-        _ => (tool, shown_args(input)),
+        ("Browser", _) => ("WebFetch", shown_args(&shown)),
+        _ => (tool, shown_args(&shown)),
     };
     Some(SessionEvent::Tool { summary: format!("{who} · {said}"), detail: Some(serde_json::json!({ "name": name, "input": detail })) })
 }
@@ -412,6 +416,11 @@ mod tests {
         assert_eq!(line("mcp__scraptron__run", serde_json::json!({ "command": "npm install ms" })), "Run · npm install ms");
         assert_eq!(line("mcp__scraptron__browser_open", serde_json::json!({ "url": "http://localhost:5200" })), "Browser · open http://localhost:5200");
         assert_eq!(line("mcp__scraptron__browser_type", serde_json::json!({ "text": "hunter2", "ref": 1 })), "Browser · type");
+        for t in ["browser_type", "phone_type"] {
+            let SessionEvent::Tool { detail, .. } = machine_step(t, &serde_json::json!({ "text": "hunter2" })).unwrap() else { panic!() };
+            let said = detail.unwrap().to_string();
+            assert!(!said.contains("hunter2") && said.contains("(hidden)"), "{said}");
+        }
         assert_eq!(line("mcp__scraptron__phone_read_screen", serde_json::json!({})), "Phone · read screen");
         assert!(line("mcp__other__run", serde_json::json!({ "command": "x" })).starts_with("mcp__other__run"));
     }
@@ -470,7 +479,7 @@ mod tests {
             kind: "agent".into(),
             pm_token: String::new(),
             git_access: false,
-            local: String::new(), mcp: Vec::new(), skills: Vec::new(), simulators: false, account: None
+            local: String::new(), mcp: Vec::new(), skills: Vec::new(), simulators: false, guest: false, account: None
         }
     }
 

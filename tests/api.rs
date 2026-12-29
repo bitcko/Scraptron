@@ -8858,7 +8858,13 @@ async fn agents_use_the_machine_as_far_as_their_mode_goes(db: PgPool) {
     let (_, on) = Call::new("PATCH", &settings).as_user(&w.cookie).json(json!({"allow_machine": true, "allow_simulator_apps": true})).send(&w.app).await;
     assert_eq!((&on["allow_machine"], &on["allow_simulator_apps"]), (&json!(true), &json!(true)));
     assert_eq!(ask(run).await.0, StatusCode::OK);
-    assert!(matches!(seen.lock().unwrap().iter().rev().find(|m| matches!(m, ServerMsg::Machine { .. })), Some(ServerMsg::Machine { simulators: true, .. })));
+    assert!(matches!(seen.lock().unwrap().iter().rev().find(|m| matches!(m, ServerMsg::Machine { .. })), Some(ServerMsg::Machine { simulators: true, guest: false, .. })));
+    // Simulators closed again: a running agent still has the guard it was started with, so it stops.
+    let stops = || seen.lock().unwrap().iter().filter(|m| matches!(m, ServerMsg::Stop { session_id, .. } if *session_id == chat)).count();
+    assert_eq!(stops(), 0);
+    assert_eq!(Call::new("PATCH", &settings).as_user(&w.cookie).json(json!({"allow_simulator_apps": false})).send(&w.app).await.0, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(stops(), 1);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
@@ -8880,7 +8886,7 @@ async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPoo
     let path = format!("/api/workers/{box_}/shares/{}", w.owner);
     assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(true)).send(&w.app).await.0, StatusCode::NO_CONTENT);
     assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open.clone())).await.0, StatusCode::OK);
-    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::Machine { simulators: false, .. })), "their apps on its simulators stay its owner's alone");
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::Machine { simulators: false, guest: true, .. })), "their apps on its simulators stay its owner's alone");
     // Git needs the agent's yes and the owner's.
     let git = |seen: &std::sync::Mutex<Vec<ServerMsg>>| seen.lock().unwrap().iter().rev().find_map(|m| if let ServerMsg::Machine { git, .. } = m { Some(*git) } else { None }).unwrap();
     sqlx::query("UPDATE agents SET git_access = true WHERE id = $1").bind(agent).execute(&w.db).await.unwrap();
@@ -8897,7 +8903,23 @@ async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPoo
     assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(false)).send(&w.app).await.0, StatusCode::NO_CONTENT);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))));
+    // Revoked, or switched off while the machine was away: a chat that isn't running any more has things there too.
+    assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(true)).send(&w.app).await.0, StatusCode::NO_CONTENT);
+    sqlx::query("UPDATE sessions SET status = 'failed' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    let ends = |seen: &std::sync::Mutex<Vec<ServerMsg>>| seen.lock().unwrap().iter().filter(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))).count();
+    let before = ends(&seen);
+    let back = || scraptron::routes::machine::end_unallowed(&w.state, box_);
+    back().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(ends(&seen), before, "allowed: it goes on");
+    assert_eq!(Call::new("DELETE", &path).as_user(&eve_cookie).send(&w.app).await.0, StatusCode::NO_CONTENT);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(ends(&seen), before + 1);
+    back().await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert_eq!(ends(&seen), before + 2);
     // The manager's chats have no such tools.
+    w.share(box_, w.owner, "acceptEdits").await;
     let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
     let chat = w.session(mgr, w.owner, box_, "running").await;
     assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open)).await.0, StatusCode::FORBIDDEN);

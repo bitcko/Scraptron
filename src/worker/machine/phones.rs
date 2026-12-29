@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
@@ -20,7 +21,7 @@ const MAX_PHONES: usize = 2;
 /// How long one answer waits for a phone to start.
 const START: Duration = Duration::from_secs(45);
 const STEP: Duration = Duration::from_secs(30);
-/// Console ports for emulators of chats (Android Studio takes them from 5554 up).
+/// Console ports for emulators of chats (Android Studio takes them from 5554 up). Within `guard::EMULATORS`.
 const PORTS: std::ops::Range<u16> = 5600..5680;
 /// The longer side of a picture of an Android screen, about.
 const SIDE: f64 = 1000.0;
@@ -191,7 +192,7 @@ fn screen_size(said: &str) -> Option<(f64, f64)> {
 impl Machine {
     /// Runs one of the phone programs, guarded like the chat's own commands, and gives what it printed.
     async fn tool(&self, cwd: &Path, bin: &Path, args: &[&str], mark: Option<Uuid>, limit: Duration) -> Result<Vec<u8>, String> {
-        let mut c = guard::work_command(bin, &self.root, cwd, false, true);
+        let mut c = guard::work_command(bin, &self.root, cwd, false, guard::Phones::All);
         c.args(args).current_dir(cwd).env("PATH", super::path()).stdin(Stdio::null()).kill_on_drop(true);
         if let Some(m) = mark {
             // `idb` leaves a helper running for the phone: it ends with it.
@@ -232,6 +233,14 @@ impl Machine {
         self.tool(cwd, &bin, &all, mark, STEP).await
     }
 
+    /// The worker ends, and with it the adb server its emulators needed.
+    pub(super) fn end_adb(&self) {
+        let Ok(adb) = android("adb") else { return };
+        if self.adb.swap(false, Ordering::Relaxed) {
+            let _ = guard::work_command(&adb, &self.root, &self.root, false, guard::Phones::Own).as_std_mut().arg("kill-server").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        }
+    }
+
     async fn all_sims(&self, cwd: &Path) -> Result<Vec<Sim>, String> {
         let out = self.simctl(cwd, &["list", "devices", "available", "-j"], STEP).await.map_err(|_| no_xcode())?;
         Ok(sims(&serde_json::from_slice(&out).unwrap_or_default()))
@@ -246,6 +255,10 @@ impl Machine {
     /// Every phone chats started, with whose it is.
     fn phones(&self) -> Vec<(Uuid, Phone)> {
         self.chats.lock().unwrap().iter().flat_map(|(c, t)| t.phones.iter().map(|p| (*c, p.clone()))).collect()
+    }
+
+    fn guest(&self, chat: Uuid) -> bool {
+        self.chats.lock().unwrap().get(&chat).is_some_and(|c| c.guest)
     }
 
     pub async fn phone_list(&self, chat: Uuid, cwd: &Path) -> Result<Value, String> {
@@ -265,7 +278,11 @@ impl Machine {
         can.truncate(60);
         can.extend(droid.iter().flatten().map(|n| json!({ "device": n, "system": "Android" })));
         let mine: Vec<Value> = all.iter().filter(|(c, _)| *c == chat).map(|(_, p)| json!({ "device": p.name, "id": p.id })).collect();
-        let mut v = json!({ "yours": mine, "can_start": can, "running_already": running });
+        let mut v = json!({ "yours": mine, "can_start": can });
+        // What the person has open there is not for people the machine is shared with.
+        if !self.guest(chat) {
+            v["running_already"] = json!(running);
+        }
         let missing: Vec<String> = [ios.err(), droid.err()].into_iter().flatten().collect();
         if !missing.is_empty() {
             v["missing"] = json!(missing);
@@ -296,7 +313,11 @@ impl Machine {
             let why = [ios.err(), droid.err()].into_iter().flatten().collect::<Vec<_>>().join(" ");
             return Err(format!("No phone called \"{device}\" is on this machine. phone_list names them. {why}").trim_end().to_string());
         };
-        self.chats.lock().unwrap().entry(chat).or_default().phones.push(phone.clone());
+        if let Some(phone) = self.hold(chat, phone.clone()) {
+            let root = self.root.clone();
+            let _ = tokio::task::spawn_blocking(move || phone.end(&root)).await;
+            return Err("The chat was stopped.".into());
+        }
         if let Kind::Ios(id) = kind(&phone.id) {
             if let Err(e) = self.simctl(cwd, &["boot", &id], START).await {
                 self.phone_stop(chat, cwd, Some(&id)).await.ok();
@@ -306,14 +327,35 @@ impl Machine {
         self.wait_started(cwd, &phone).await
     }
 
+    /// Makes the phone the chat's. Given back when the chat ended while it was made: nobody else would end it.
+    fn hold(&self, chat: Uuid, phone: Phone) -> Option<Phone> {
+        match self.chats.lock().unwrap().get_mut(&chat) {
+            Some(c) => c.phones.push(phone),
+            None => return Some(phone),
+        }
+        None
+    }
+
     async fn start_emulator(&self, cwd: &Path, name: &str, mark: Uuid) -> Result<Phone, String> {
         let adb = android("adb")?;
-        // adb's own helper serves the person's phones too: it runs as they would start it, not in a chat's guard.
-        let mut server = tokio::process::Command::new(&adb);
-        guard::scrub(&mut server);
-        let _ = tokio::time::timeout(STEP, server.arg("start-server").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()).await;
-        let port = PORTS.step_by(2).find(|p| [*p, p + 1].iter().all(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok())).ok_or("Too many emulators run on this machine.")?;
-        let mut c = guard::work_command(&android("emulator")?, &self.root, cwd, false, false);
+        let quiet = |mut c: tokio::process::Command| async move {
+            let _ = tokio::time::timeout(STEP, c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()).await;
+        };
+        // The key emulators ask for, on a machine that never used adb: written before the guard, which closes it.
+        if let Some(key) = crate::os::home().map(|h| h.join(".android/adbkey")).filter(|k| !k.exists()) {
+            let _ = key.parent().map(std::fs::create_dir_all);
+            let mut c = tokio::process::Command::new(&adb);
+            guard::scrub(&mut c);
+            c.arg("keygen").arg(&key);
+            quiet(c).await;
+        }
+        // Agents' own adb server, inside the guard: it connects phones to ports of this machine for whoever asks.
+        self.adb.store(true, Ordering::Relaxed);
+        let mut server = guard::work_command(&adb, &self.root, cwd, false, guard::Phones::Own);
+        server.arg("start-server");
+        quiet(server).await;
+        let port = emulator_port().ok_or("Too many emulators run on this machine.")?;
+        let mut c = guard::work_command(&android("emulator")?, &self.root, cwd, false, guard::Phones::Own);
         // Read-only: what the chat does there is gone with it, and the person's device stays as it is.
         c.args(["-avd", name, "-read-only", "-no-window", "-no-audio", "-no-boot-anim", "-port", &port.to_string()])
             .current_dir(cwd)
@@ -367,6 +409,9 @@ impl Machine {
         if all.iter().any(|(_, p)| p.id == d) {
             return Err("Another chat uses that phone. Start one of your own with phone_start.".into());
         }
+        if self.guest(chat) {
+            return Err("On a machine shared with you, a chat uses phones it started itself. Start one with phone_start.".into());
+        }
         if d.strip_prefix("emulator-").is_some_and(|n| n.parse::<u16>().is_ok()) {
             return Ok(Kind::Android(d.into()));
         }
@@ -415,6 +460,9 @@ impl Machine {
             Kind::Android(id) if url => {
                 // The emulator's own localhost is another machine: this port leads here.
                 if let Some(p) = local_port(target) {
+                    if guard::closed_ports().contains(&p) {
+                        return Err("That port isn't open to agents.".into());
+                    }
                     let p = format!("tcp:{p}");
                     self.adb(cwd, &id, &["reverse", &p, &p]).await?;
                 }
@@ -561,6 +609,13 @@ impl Machine {
     }
 }
 
+/// Two ports nothing listens on, not given to another chat a moment ago.
+fn emulator_port() -> Option<u16> {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let pairs = PORTS.len() as u16 / 2;
+    (0..pairs).map(|_| PORTS.start + NEXT.fetch_add(1, Ordering::Relaxed) % pairs * 2).find(|p| [*p, p + 1].iter().all(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok()))
+}
+
 impl Phone {
     /// Ends it and all it left. Takes a moment (a simulator is deleted): off the runtime.
     pub fn end(&self, root: &Path) {
@@ -634,6 +689,26 @@ mod tests {
         assert_eq!(local_port("https://example.com:80"), None);
     }
 
+    #[tokio::test]
+    async fn a_guest_gets_phones_of_its_own_only() {
+        let (m, cwd) = place();
+        let (guest, owner) = (Uuid::new_v4(), Uuid::new_v4());
+        m.chats.lock().unwrap().entry(guest).or_default().guest = true;
+        assert!(m.phone(guest, &cwd, Some("emulator-5554")).await.unwrap_err().contains("shared with you"));
+        assert_eq!(m.phone(owner, &cwd, Some("emulator-5554")).await.unwrap(), Kind::Android("emulator-5554".into()));
+    }
+
+    #[test]
+    fn a_phone_made_too_late_is_given_back_and_ports_differ() {
+        let (m, _) = place();
+        let chat = Uuid::new_v4();
+        let phone = Phone { name: "Pixel".into(), id: "emulator-5600".into(), mark: Uuid::new_v4(), pid: None };
+        assert!(m.hold(chat, phone.clone()).is_some() && m.phones().is_empty());
+        m.chats.lock().unwrap().entry(chat).or_default();
+        assert!(m.hold(chat, phone).is_none() && m.phones().len() == 1);
+        assert_ne!(emulator_port().unwrap(), emulator_port().unwrap());
+    }
+
     /// Real phones of this machine, by hand: `SCRAPTRON_TEST_APP=…/Hello.app cargo test --lib real_ -- --ignored --nocapture`.
     /// Takes an iOS app with an "Add one" button that counts.
     #[cfg(target_os = "macos")]
@@ -642,6 +717,7 @@ mod tests {
     async fn real_iphone() {
         let (m, cwd) = place();
         let chat = Uuid::new_v4();
+        m.chats.lock().unwrap().entry(chat).or_default();
         let app = std::env::var("SCRAPTRON_TEST_APP").unwrap();
         assert!(std::process::Command::new("cp").args(["-R", &app, &cwd.to_string_lossy()]).status().unwrap().success());
         let name = Path::new(&app).file_name().unwrap().to_string_lossy().into_owned();
@@ -673,6 +749,7 @@ mod tests {
     async fn real_android() {
         let (m, cwd) = place();
         let chat = Uuid::new_v4();
+        m.chats.lock().unwrap().entry(chat).or_default();
         let name = std::env::var("SCRAPTRON_TEST_AVD").unwrap();
         let t = Instant::now();
         if name.starts_with("emulator-") {
@@ -685,6 +762,26 @@ mod tests {
             v = m.phone_start(chat, &cwd, &name).await.unwrap();
         }
         println!("ready in {:?}: {v}", t.elapsed());
+        // The phone's adb server connects it to a socket of this machine, but not to Docker's (here a stand-in).
+        #[cfg(target_os = "macos")]
+        {
+            let dir = std::path::PathBuf::from(format!("/private/tmp/sc-{}", &Uuid::new_v4().simple().to_string()[..8]));
+            std::fs::create_dir_all(&dir).unwrap();
+            for f in ["plain.sock", "docker.sock"] {
+                let l = std::os::unix::net::UnixListener::bind(dir.join(f)).unwrap();
+                std::thread::spawn(move || l.incoming().flatten().for_each(|mut c| drop(std::io::Write::write_all(&mut c, b"reached\n"))));
+            }
+            let (adb, id) = (android("adb").unwrap(), v["id"].as_str().unwrap().to_string());
+            let mut said = vec![];
+            for f in ["plain.sock", "docker.sock"] {
+                let a = format!("'{}' -s {id}", adb.display());
+                let ask = format!("{a} reverse tcp:7001 localfilesystem:{}/{f}; {a} shell 'sleep 1 | nc -w 2 127.0.0.1 7001'; echo end", dir.display());
+                said.push(m.run(chat, &cwd, &ask, true, guard::Phones::Own).await.unwrap()["output"].as_str().unwrap().to_string());
+            }
+            println!("{said:?}");
+            assert!(said[0].contains("reached") && !said[1].contains("reached") && said[1].ends_with("end"), "{said:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
         m.phone_open(chat, &cwd, "com.android.settings", None).await.unwrap();
         let seen = m.phone_read(chat, &cwd, None).await.unwrap();
         println!("{seen}");
@@ -697,6 +794,8 @@ mod tests {
         std::fs::write(std::env::temp_dir().join("scraptron-android.jpg"), crate::b64::decode(&p.data).unwrap()).unwrap();
         m.phone_stop(chat, &cwd, None).await.unwrap();
         assert!(m.phone_screenshot(chat, &cwd, None).await.unwrap_err().contains("no phone"));
+        m.end_all();
+        assert!(std::net::TcpStream::connect(("127.0.0.1", guard::adb_port())).is_err(), "the adb server goes with the worker");
     }
 
     fn place() -> (Machine, PathBuf) {

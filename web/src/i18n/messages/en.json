@@ -977,7 +977,7 @@
     "machineLabel": "Let agents use this machine to build and try apps",
     "machineHint": "Agents in Auto can install packages, run commands and start apps here. In Auto and Accept edits they also get a browser, iOS Simulators and Android emulators of their own. On a Mac, Scraptron's secrets stay closed to them; on Linux and Windows their commands can do anything you can.",
     "simulatorsLabel": "Let my agents install their own apps on iOS Simulators",
-    "simulatorsHint": "An app in a simulator can read all your files, also those Scraptron keeps from agents. Turn this on only for projects you trust. Without it agents can still open web pages on a simulator.",
+    "simulatorsHint": "An app in a simulator can read all your files, also those Scraptron keeps from agents. Turn this on only for projects you trust. Without it agents can still open web pages on a simulator. Turning it off stops your agents' chats on this machine.",
     "devTools": "For building and trying apps",
     "devNone": "Commands only.",
     "devOff": "Off for agents on this machine.",

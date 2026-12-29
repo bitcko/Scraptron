@@ -41,6 +41,8 @@ struct May {
     /// Git and GitHub, as far as the machine's owner goes.
     git: bool,
     simulators: bool,
+    /// The machine is someone else's.
+    guest: bool,
 }
 
 /// How people know a permission mode.
@@ -64,8 +66,8 @@ async fn may(s: &AppState, person: Uuid, worker: Uuid, mode: &str) -> ApiResult<
         return Err(off());
     }
     Ok(match found {
-        WorkerAccess::Owner => May { mode: access::strictest(mode, mode), git: true, simulators: apps },
-        WorkerAccess::Shared(sh) if sh.allow_machine => May { mode: access::strictest(mode, &sh.max_permission_mode), git: sh.allow_git, simulators: false },
+        WorkerAccess::Owner => May { mode: access::strictest(mode, mode), git: true, simulators: apps, guest: false },
+        WorkerAccess::Shared(sh) if sh.allow_machine => May { mode: access::strictest(mode, &sh.max_permission_mode), git: sh.allow_git, simulators: false, guest: true },
         WorkerAccess::Shared(_) => return Err(off()),
     })
 }
@@ -74,6 +76,11 @@ async fn may(s: &AppState, person: Uuid, worker: Uuid, mode: &str) -> ApiResult<
 /// Simulators where the owner allowed that. `agent.permission_mode` is already the one it runs in.
 pub async fn for_chat(s: &AppState, agent: &mut crate::protocol::AgentSpec, person: Option<Uuid>, worker: Uuid) {
     let Some(person) = person.filter(|_| agent.kind == "agent") else { return };
+    // Also where the share allows no commands: its own shell is one.
+    agent.guest = match crate::auth::actor_by_id(&s.db, person).await {
+        Ok(Some(a)) => !matches!(access::run_access(&s.db, &a, worker).await, Ok(Some(WorkerAccess::Owner))),
+        _ => true,
+    };
     let Ok(m) = may(s, person, worker, &agent.permission_mode).await else { return };
     agent.simulators = m.simulators;
     let run = "`run` installs packages, builds, and starts the project's app: it gives the app a free port in PORT and returns its address, and the app stays up after your turn. Start apps with it rather than in your own shell (`list_running`, `read_output`, `stop_running`). ";
@@ -135,7 +142,7 @@ async fn act(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Jso
     let request_id = Uuid::new_v4();
     let rx = s.hub.expect_files(request_id);
     let title = shown_as(&ask);
-    if !s.hub.send(worker, ServerMsg::Machine { request_id, session_id: session.id, cwd: session.worktree.clone(), ask, git: git && m.git, simulators: m.simulators }) {
+    if !s.hub.send(worker, ServerMsg::Machine { request_id, session_id: session.id, cwd: session.worktree.clone(), ask, git: git && m.git, simulators: m.simulators, guest: m.guest }) {
         s.hub.forget_files(request_id);
         return Err(AppError::Conflict("The machine is offline. Try again in a moment.".into()));
     }
@@ -203,6 +210,22 @@ pub async fn told(s: &AppState, worker: Uuid, session_id: Uuid, apps: Vec<Runnin
     let apps: Vec<RunningApp> = apps.into_iter().take(20).map(|a| RunningApp { id: a.id.chars().take(40).collect(), command: a.command.chars().take(300).collect(), url: a.url.chars().take(200).collect(), here }).collect();
     s.hub.set_apps(worker, session_id, apps.clone());
     s.hub.emit(UiEvent::Apps { session_id, apps });
+    Ok(())
+}
+
+/// A worker is back: ends what runs there for chats that lost the right to it while it was away.
+pub async fn end_unallowed(s: &AppState, worker: Uuid) -> Result<(), sqlx::Error> {
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT s.id FROM sessions s JOIN workers w ON w.id = s.worker_id
+         WHERE w.id = $1 AND 'machine' = ANY(w.can) AND (NOT w.allow_machine OR (w.owner_id IS NOT NULL AND s.user_id IS DISTINCT FROM w.owner_id
+             AND NOT EXISTS (SELECT 1 FROM worker_shares sh WHERE sh.worker_id = w.id AND sh.user_id = s.user_id AND sh.allow_machine)))",
+    )
+    .bind(worker)
+    .fetch_all(&s.db)
+    .await?;
+    if !ids.is_empty() {
+        s.hub.send(worker, ServerMsg::MachineEnd { session_ids: ids });
+    }
     Ok(())
 }
 

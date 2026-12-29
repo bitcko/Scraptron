@@ -295,7 +295,7 @@ mod tests {
     use super::*;
 
     fn agent(mode: &str) -> AgentSpec {
-        AgentSpec { name: "writer".into(), display_name: "Ana".into(), provider: "gemini".into(), instructions: "Write clearly.".into(), model: "gemini-2.5-pro".into(), permission_mode: mode.into(), kind: "agent".into(), pm_token: "tok".into(), git_access: false, local: String::new() , mcp: Vec::new(), skills: Vec::new(), account: None, simulators: false }
+        AgentSpec { name: "writer".into(), display_name: "Ana".into(), provider: "gemini".into(), instructions: "Write clearly.".into(), model: "gemini-2.5-pro".into(), permission_mode: mode.into(), kind: "agent".into(), pm_token: "tok".into(), git_access: false, local: String::new() , mcp: Vec::new(), skills: Vec::new(), account: None, simulators: false, guest: false }
     }
 
     #[test]

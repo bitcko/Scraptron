@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 //! A browser for a chat (`browser_*`): this machine's Chrome without a window, in a fresh profile that goes with
-//! the chat, never the person's own. Driven over Chrome's DevTools protocol (a WebSocket on this machine).
+//! the chat, never the person's own. Driven over Chrome's DevTools protocol, through a pipe: a port would be open
+//! to every program of this machine, other chats' too. (Windows has no such pipe for us: a WebSocket there.)
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
-use tokio_tungstenite::tungstenite::Message;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::protocol::Picture;
 use crate::worker::{guard, left};
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+/// Messages to the browser and from it. Closed when it ends.
+type Line = (mpsc::UnboundedSender<String>, mpsc::Receiver<String>);
 
 /// How long the browser gets for one step.
 const STEP: Duration = Duration::from_secs(20);
@@ -53,7 +55,7 @@ pub fn find() -> Option<PathBuf> {
 }
 
 pub struct Browser {
-    ws: Socket,
+    line: Line,
     /// The page's session.
     page: String,
     next: u64,
@@ -69,6 +71,70 @@ pub struct Browser {
     /// It ended: the next page needs a new one.
     pub closed: bool,
     _child: tokio::process::Child,
+}
+
+/// Talks through the browser's own pipe: messages end with a zero byte.
+fn pipe(mut to: tokio::process::ChildStdin, from: tokio::process::ChildStdout) -> Line {
+    let (tx, mut asked) = mpsc::unbounded_channel::<String>();
+    let (said, rx) = mpsc::channel(256);
+    tokio::spawn(async move {
+        while let Some(m) = asked.recv().await {
+            if to.write_all(&[m.as_bytes(), b"\0"].concat()).await.is_err() {
+                return;
+            }
+        }
+    });
+    tokio::spawn(async move {
+        let mut from = tokio::io::BufReader::new(from);
+        let mut m = vec![];
+        while from.read_until(0, &mut m).await.is_ok_and(|n| n > 0) {
+            m.pop();
+            if said.send(String::from_utf8_lossy(&m).into_owned()).await.is_err() {
+                return;
+            }
+            m.clear();
+        }
+    });
+    (tx, rx)
+}
+
+/// Talks through the port the browser took, which it writes in its `profile`.
+async fn socket(profile: &Path) -> Result<Line, String> {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::{protocol::WebSocketConfig, Message};
+    let since = Instant::now();
+    let address = loop {
+        if let Some((port, path)) = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok().and_then(|t| t.split_once('\n').map(|(p, w)| (p.trim().to_string(), w.trim().to_string()))).filter(|(_, w)| !w.is_empty()) {
+            break format!("ws://127.0.0.1:{port}{path}");
+        }
+        if since.elapsed() > STEP {
+            return Err("The browser didn't start on this machine.".into());
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    };
+    // Pictures are bigger than the usual limit on one message.
+    let config = WebSocketConfig::default().max_message_size(Some(64 << 20)).max_frame_size(Some(64 << 20));
+    let (ws, _) = tokio::time::timeout(STEP, tokio_tungstenite::connect_async_with_config(&address, Some(config), false)).await.map_err(|_| "The browser didn't answer.")?.map_err(|e| format!("The browser didn't answer: {e}"))?;
+    let (mut to, mut from) = ws.split();
+    let (tx, mut asked) = mpsc::unbounded_channel::<String>();
+    let (said, rx) = mpsc::channel(256);
+    tokio::spawn(async move {
+        while let Some(m) = asked.recv().await {
+            if to.send(Message::Text(m.into())).await.is_err() {
+                return;
+            }
+        }
+    });
+    tokio::spawn(async move {
+        while let Some(Ok(m)) = from.next().await {
+            if let Message::Text(t) = m {
+                if said.send(t.to_string()).await.is_err() {
+                    return;
+                }
+            }
+        }
+    });
+    Ok((tx, rx))
 }
 
 impl Drop for Browser {
@@ -88,15 +154,22 @@ impl Browser {
     pub async fn start(root: &Path, cwd: &Path) -> Result<Browser, String> {
         let bin = find().ok_or("This machine has no Chrome (or Chromium, Edge or Brave). Its owner can install Google Chrome; then try again.")?;
         let mark = Uuid::new_v4();
-        let profile = std::env::temp_dir().join(format!("scraptron-browser-{mark}"));
+        let profile = std::env::temp_dir().join(format!("{}{mark}", guard::BROWSER_DIR));
         crate::os::make_private_dir(&profile).map_err(|e| format!("Could not make the browser's folder: {e}"))?;
-        let mut cmd = guard::work_command(&bin, root, cwd, false, false);
-        cmd.args(["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--password-store=basic", "--use-mock-keychain", "--window-size=1280,800"])
+        // Chrome reads file 3 and writes file 4: the shell puts them on what this worker holds.
+        let mut cmd = if cfg!(unix) {
+            let mut c = guard::browser_command(Path::new("/bin/sh"), root, cwd, &profile);
+            c.args(["-c", "exec \"$@\" 3<&0 4>&1 </dev/null >/dev/null", "sh"]).arg(&bin).arg("--remote-debugging-pipe").stdin(Stdio::piped()).stdout(Stdio::piped());
+            c
+        } else {
+            let mut c = guard::browser_command(&bin, root, cwd, &profile);
+            c.arg("--remote-debugging-port=0").stdin(Stdio::null()).stdout(Stdio::null());
+            c
+        };
+        cmd.args(["--headless=new", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio", "--password-store=basic", "--use-mock-keychain", "--window-size=1280,800"])
             .arg(format!("--user-data-dir={}", profile.display()))
             .current_dir(&profile)
             .env(crate::os::CHAT_MARK, mark.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
         if guard::on() {
@@ -105,25 +178,22 @@ impl Browser {
         }
         cmd.arg("about:blank");
         crate::os::own_group(&mut cmd);
-        let child = cmd.spawn().map_err(|e| format!("Could not start the browser: {e}"))?;
+        let mut child = cmd.spawn().map_err(|e| format!("Could not start the browser: {e}"))?;
         let pid = child.id().unwrap_or(0);
         left::note(root, mark, pid);
-        let since = Instant::now();
-        let address = loop {
-            if let Some((port, path)) = std::fs::read_to_string(profile.join("DevToolsActivePort")).ok().and_then(|t| t.split_once('\n').map(|(p, w)| (p.trim().to_string(), w.trim().to_string()))).filter(|(_, w)| !w.is_empty()) {
-                break format!("ws://127.0.0.1:{port}{path}");
-            }
-            if since.elapsed() > STEP {
-                crate::os::end_tree(pid, true);
-                let _ = std::fs::remove_dir_all(&profile);
-                return Err("The browser didn't start on this machine.".into());
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+        let line = match (child.stdin.take(), child.stdout.take()) {
+            (Some(i), Some(o)) => pipe(i, o),
+            _ => match socket(&profile).await {
+                Ok(l) => l,
+                Err(e) => {
+                    crate::os::end_tree(pid, true);
+                    left::forget(root, mark);
+                    let _ = std::fs::remove_dir_all(&profile);
+                    return Err(e);
+                }
+            },
         };
-        // Pictures are bigger than the usual limit on one message.
-        let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default().max_message_size(Some(64 << 20)).max_frame_size(Some(64 << 20));
-        let (ws, _) = tokio::time::timeout(STEP, tokio_tungstenite::connect_async_with_config(&address, Some(config), false)).await.map_err(|_| "The browser didn't answer.")?.map_err(|e| format!("The browser didn't answer: {e}"))?;
-        let mut b = Browser { ws, page: String::new(), next: 0, console: vec![], loaded: false, opened: false, mark, pid, profile, root: root.to_path_buf(), closed: false, _child: child };
+        let mut b = Browser { line, page: String::new(), next: 0, console: vec![], loaded: false, opened: false, mark, pid, profile, root: root.to_path_buf(), closed: false, _child: child };
         let targets = b.call("Target.getTargets", json!({})).await?;
         let page = targets["targetInfos"].as_array().into_iter().flatten().find(|t| t["type"] == "page").and_then(|t| t["targetId"].as_str()).ok_or("The browser has no page.")?.to_string();
         let s = b.call("Target.attachToTarget", json!({ "targetId": page, "flatten": true })).await?;
@@ -159,7 +229,7 @@ impl Browser {
         if !self.page.is_empty() {
             m["sessionId"] = json!(self.page);
         }
-        match self.ws.send(Message::Text(m.to_string().into())).await {
+        match self.line.0.send(m.to_string()) {
             Ok(()) => Ok(()),
             Err(_) => Err(self.gone()),
         }
@@ -173,8 +243,7 @@ impl Browser {
     /// The next message, with what it tells about the page noted.
     async fn message(&mut self) -> Result<Value, String> {
         loop {
-            let Some(Ok(m)) = self.ws.next().await else { return Err(self.gone()) };
-            let Message::Text(t) = m else { continue };
+            let Some(t) = self.line.1.recv().await else { return Err(self.gone()) };
             let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
             let p = &v["params"];
             let line = match v["method"].as_str() {
@@ -370,7 +439,7 @@ mod tests {
         if find().is_none() {
             return;
         }
-        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("scraptron-browser-test-{}", Uuid::new_v4()));
+        let home = std::env::temp_dir().canonicalize().unwrap().join(format!("scraptron-page-test-{}", Uuid::new_v4()));
         let root = home.join("workspaces");
         std::fs::create_dir_all(&root).unwrap();
         guard::protect(&root);

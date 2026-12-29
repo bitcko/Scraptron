@@ -7,11 +7,13 @@ import { usePaged } from '@/features/shared/use-paged'
 import { cn } from '@/lib/utils'
 import { PHONE, useMedia } from '@/lib/use-media'
 import { LoadMore } from '@/ui/molecules'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import { RANK, type SortKey } from './board-helpers'
 
 /** The same cards as a table, sorted by a column you pick. */
 export function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t: Task) => void }) {
   const t = useTranslations()
+  const agentLabel = useAgentLabel()
   const [key, setKey] = useState<SortKey>('status')
   const sorted = [...tasks].sort((a, b) =>
     key === 'title' ? a.title.localeCompare(b.title)
@@ -37,7 +39,7 @@ export function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t
               <span className="font-medium">{x.title}</span>
               <span className="flex flex-wrap items-center gap-1.5 text-[12px] text-muted">
                 <TaskStatusBadge status={x.status} />
-                <span>{t(`Kinds.${x.kind}`)}</span>·<span>{t(`Status.${x.priority}`)}</span>·<span>{x.assignee_name ?? t('Common.unassigned')}</span>
+                <span>{t(`Kinds.${x.kind}`)}</span>·<span>{t(`Status.${x.priority}`)}</span>·<span>{agentLabel(x.assignee_id, x.assignee_name) ?? t('Common.unassigned')}</span>
                 {x.due_at && <><span>·</span><span>{dueText(x.due_at, true)}</span></>}
               </span>
             </button>
@@ -68,7 +70,7 @@ export function TaskList({ tasks, onOpen }: { tasks: readonly Task[]; onOpen: (t
               <td className="px-2 py-1.5 text-muted">{t(`Kinds.${x.kind}`)}</td>
               <td className="px-2 py-1.5"><TaskStatusBadge status={x.status} /></td>
               <td className="px-2 py-1.5 text-muted">{t(`Status.${x.priority}`)}</td>
-              <td className="px-2 py-1.5 text-muted">{x.assignee_name ?? t('Common.unassigned')}</td>
+              <td className="px-2 py-1.5 text-muted">{agentLabel(x.assignee_id, x.assignee_name) ?? t('Common.unassigned')}</td>
               <td className="px-2 py-1.5 text-muted">{x.due_at ? dueText(x.due_at, true) : ''}</td>
             </tr>
           ))}

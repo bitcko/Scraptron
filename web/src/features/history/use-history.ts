@@ -4,7 +4,7 @@ import { useTranslations } from 'use-intl'
 import { useRepositories } from '@/composition/repositories'
 import type { HistoryChat, HistoryFilter } from '@/domain/models'
 import { unwrap } from '@/domain/result'
-import { displayName } from '@/domain/services'
+import { nameWithRole } from '@/domain/services'
 import { useAction, useCatalog } from '@/features/shared/use-action'
 import { GROUPINGS, groupChats, type Grouping } from './group-chats'
 
@@ -49,12 +49,12 @@ export function useChatActions() {
 /** An agent's handle as a name, for one that isn't in your list (a teammate's agent, or an assistant, whose handle ends in its person's id). */
 const readable = (handle: string) => handle.replace(/-[0-9a-f]{32}$/, '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())
 
-/** Agents' names by chat, as you know them. */
+/** Agents' names and roles by chat, as you know them. */
 export function useAgentNames() {
   const { agents } = useCatalog()
   return (c: Pick<HistoryChat, 'agent_id' | 'agent_name'>) => {
     const a = agents.find((x) => x.id === c.agent_id)
-    return a ? displayName(a) : readable(c.agent_name)
+    return a ? nameWithRole(a) : readable(c.agent_name)
   }
 }
 

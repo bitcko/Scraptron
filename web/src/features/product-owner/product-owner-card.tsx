@@ -6,6 +6,7 @@ import { ChatPanel } from '@/features/chat/components/chat-panel'
 import { AssistantSettingsDialog } from '@/features/manager/components/manager-settings'
 import { Badge, Button } from '@/ui/atoms'
 import { Card, CardHeader, LoadingSkeleton } from '@/ui/molecules'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import { useProductOwner } from './use-product-owner'
 
 /**
@@ -50,6 +51,7 @@ export function ProductOwnerCard({ project, canEdit }: { project: Project; canEd
 /** One proposal: tick the stories and steps to keep, then add them to the backlog (nothing starts). */
 export function StoryProposal({ plan, canDecide, busy, onDecide }: { plan: Plan; canDecide: boolean; busy: boolean; onDecide: (d: PlanDecision[]) => Promise<unknown> }) {
   const t = useTranslations('ProductOwner')
+  const agentLabel = useAgentLabel()
   const tk = useTranslations('Kinds')
   const stories = plan.tasks.filter((x) => x.kind === 'story')
   const [kept, setKept] = useState<Record<string, boolean>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, true])))
@@ -96,7 +98,7 @@ export function StoryProposal({ plan, canDecide, busy, onDecide }: { plan: Plan;
                         <input type="checkbox" className="mt-0.5 h-3.5 w-3.5" disabled={!canDecide || kept[s.id] === false} checked={keeps(x)} onChange={(e) => setKept({ ...kept, [x.id]: e.target.checked })} />
                         <span className="min-w-0 flex-1">
                           <span className="font-medium">{x.title}</span>
-                          <span className="text-muted"> · {x.assignee_name ?? t('noAgent')}</span>
+                          <span className="text-muted"> · {agentLabel(x.assignee_id, x.assignee_name) ?? t('noAgent')}</span>
                           {x.depends_on.length > 0 && <span className="text-muted"> · {t('after', { titles: x.depends_on.map(titleOf).join(', ') })}</span>}
                         </span>
                       </label>

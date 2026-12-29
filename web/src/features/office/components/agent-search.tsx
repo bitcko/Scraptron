@@ -5,6 +5,7 @@ import type { Agent } from '@/domain/models'
 import { displayName, matchesSearch, normalizeSearch, type AgentState } from '@/domain/services'
 import { AgentAvatar, AgentStateDot } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
+import { AgentName } from '@/features/shared/agent-name'
 
 /**
  * Finds an agent of the office by name, person name or role, and flies there: type, then Enter or click. Each one
@@ -83,8 +84,8 @@ export function AgentSearch({ agents, stateOf, onPick, inputRef }: { agents: Age
               className={cn('flex cursor-pointer items-center gap-2.5 px-3 py-1.5', i === at && 'bg-surface-2')}>
               <AgentAvatar agent={a} size={26} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-semibold">{displayName(a)}</span>
-                <span className="block truncate text-[11.5px] text-muted">{a.role || a.name}</span>
+                <span className="block truncate text-[13px] font-semibold"><AgentName agent={a} /></span>
+                {a.display_name && <span className="block truncate text-[11.5px] text-muted">{a.name}</span>}
               </span>
               <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-muted">
                 <AgentStateDot state={stateOf(a.id)} decorative className="h-1.5 w-1.5 ring-0" />

@@ -191,6 +191,16 @@ export function localModels(workers: readonly Worker[], server: LocalServer): { 
 /** The name people see: the person name when set, else the agent id. */
 export const displayName = (a: Pick<Agent, 'name' | 'display_name'>) => a.display_name.trim() || a.name
 
+/** The role to show beside an agent's name; empty when it only repeats the name (CEO Manager). */
+export const roleOf = (a: Pick<Agent, 'name' | 'display_name' | 'role'>) => {
+  // The assistants' roles go on with what they do ("CEO Manager · plans and assigns work"): the first part is the role.
+  const role = (a.role ?? '').split(' · ')[0].trim()
+  return role.toLowerCase() === displayName(a).toLowerCase() ? '' : role
+}
+
+/** "Sara · Frontend dev", for places that take text only (`AgentName` draws it). */
+export const nameWithRole = (a: Pick<Agent, 'name' | 'display_name' | 'role'>) => [displayName(a), roleOf(a)].filter(Boolean).join(' · ')
+
 const FIRST_NAMES = ['Sara', 'Omar', 'Lina', 'Yusuf', 'Maya', 'Adam', 'Noor', 'Karim', 'Leila', 'Sami', 'Hana', 'Zaid', 'Rania', 'Tariq', 'Dina', 'Faris', 'Mona', 'Rami', 'Layla', 'Jad']
 /** A person name not used yet (cycles through a list). */
 export function suggestName(used: readonly string[]): string {

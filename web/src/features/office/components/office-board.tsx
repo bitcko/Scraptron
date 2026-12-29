@@ -1,7 +1,7 @@
 import { useTranslations } from 'use-intl'
 import type { Agent, Task } from '@/domain/models'
-import { displayName } from '@/domain/services'
 import { AgentAvatar, TaskStatusBadge } from '@/features/shared/status'
+import { AgentName } from '@/features/shared/agent-name'
 
 /** Open work in this office: each agent's tasks (most urgent first), then the tasks nobody has yet. */
 export function OfficeBoard({ agents, tasksOf, unassigned, anyOpen, onPick }: {
@@ -21,7 +21,7 @@ export function OfficeBoard({ agents, tasksOf, unassigned, anyOpen, onPick }: {
           <section key={a.id} className="mb-2">
             <button type="button" onClick={() => onPick(a.id)} className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1.5 text-left hover:bg-surface-2">
               <AgentAvatar agent={a} size={24} />
-              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{displayName(a)}</span>
+              <AgentName agent={a} className="flex-1 text-[13px] font-semibold" />
               <span className="text-[12px] text-muted">{list.length}</span>
             </button>
             <ul className="ml-8 flex flex-col gap-1">

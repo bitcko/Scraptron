@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Brain } from 'lucide-react'
 import { useTranslations } from 'use-intl'
 import type { Agent, Project } from '@/domain/models'
-import { displayName } from '@/domain/services'
+import { displayName, nameWithRole } from '@/domain/services'
 import { useProjectOptions } from '@/features/shared/use-project-options'
 import { Card, CardHeader, Combobox } from '@/ui/molecules'
 import { MemoryPanel } from './memory-panel'
@@ -47,7 +47,7 @@ export function AgentMemoryCard({ agent, projects, preferred }: { agent: Agent; 
 /** On a project's page: every note its agents keep (shared ones first). */
 export function ProjectMemoryCard({ project, agents, canEdit }: { project: Project; agents: readonly Agent[]; canEdit: boolean }) {
   const t = useTranslations('Memory')
-  const names = Object.fromEntries(agents.map((a) => [a.id, displayName(a)]))
+  const names = Object.fromEntries(agents.map((a) => [a.id, nameWithRole(a)]))
   return (
     <Card>
       <CardHeader title={<span className="flex items-center gap-2"><Brain size={15} /> {t('projectTitle')}</span>} sub={t('projectSub')} />
@@ -57,7 +57,7 @@ export function ProjectMemoryCard({ project, agents, canEdit }: { project: Proje
         canEdit={canEdit}
         targets={[
           { key: 'team', label: t('wholeTeam', { project: project.name }), filter: { project_id: project.id } },
-          ...agents.map((a) => ({ key: a.id, label: t('onlyAgent', { name: displayName(a) }), filter: { agent_id: a.id, project_id: project.id } })),
+          ...agents.map((a) => ({ key: a.id, label: t('onlyAgent', { name: nameWithRole(a) }), filter: { agent_id: a.id, project_id: project.id } })),
         ]}
         empty={t('projectEmpty')}
       />

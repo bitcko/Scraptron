@@ -21,6 +21,7 @@ import { OfficeNavigator, type NavPlace } from './office-navigator'
 import { DockPanel, OfficeRail, RailButton } from './office-rail'
 import { useOfficeViewModel } from '../use-office-view-model'
 import { PageGuide } from '@/features/shared/page-guide'
+import { AgentName } from '@/features/shared/agent-name'
 
 type OfficePanel = 'navigator' | 'tasks' | null
 /** The toolbar's view of the whole solar system. */
@@ -202,8 +203,8 @@ export function OfficeScreen() {
             <div className="flex items-center gap-3 border-b border-line px-4 py-3">
               <AgentAvatar agent={vm.selected} size={38} />
               <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold">{displayName(vm.selected)}</p>
-                <p className="truncate text-[12px] text-muted">{vm.selected.display_name ? `${vm.selected.name} · ` : ''}{vm.selected.role}</p>
+                <p className="truncate font-semibold"><AgentName agent={vm.selected} /></p>
+                {vm.selected.display_name && <p className="truncate text-[12px] text-muted">{vm.selected.name}</p>}
               </div>
               <Button variant="ghost" size="icon" aria-label={t('close')} onClick={() => selectAgent(null)}><X size={16} /></Button>
             </div>

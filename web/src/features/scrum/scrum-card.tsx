@@ -90,7 +90,7 @@ function Proposed({ sprint, canManage, busy, onDecide }: { sprint: Sprint; canMa
             <label className="flex cursor-pointer items-center gap-2 text-[13px]">
               <input type="checkbox" className="h-3.5 w-3.5" disabled={!canManage} checked={keep.includes(x.id)} onChange={(e) => setKeep(e.target.checked ? [...keep, x.id] : keep.filter((k) => k !== x.id))} />
               <span className="flex-1">{x.title}</span>
-              {x.agent && <span className="flex items-center gap-1 text-[12px] text-muted"><UserRound size={12} aria-hidden />{x.agent}</span>}
+              {x.agent && <span className="flex items-center gap-1 text-[12px] text-muted"><UserRound size={12} aria-hidden />{[x.agent, x.agent_role].filter(Boolean).join(' · ')}</span>}
               {x.points != null && <span className="text-[12px] text-muted">{t('pts', { n: x.points })}</span>}
             </label>
           </li>

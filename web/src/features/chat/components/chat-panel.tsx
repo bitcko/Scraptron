@@ -42,7 +42,7 @@ export function ChatPanel({ agent, projects, fixedProjectId, className, manager 
         size === 'max' && 'fixed! inset-0 z-40 h-dvh! max-h-none! min-h-0! w-auto! border-0! bg-surface shadow-2xl',
       )}
     >
-      <ChatToolbar agent={agent} name={name} vm={vm} size={size} resize={resize} focusBox={panel.focusBox} />
+      <ChatToolbar agent={agent} vm={vm} size={size} resize={resize} focusBox={panel.focusBox} />
 
       {size === 'min' ? (
         <ChatMinimizedBar name={name} vm={vm} onRestore={() => resize('normal')} />

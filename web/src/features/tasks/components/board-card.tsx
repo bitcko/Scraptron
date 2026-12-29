@@ -8,12 +8,14 @@ import { dueText, issueUrl, quoted } from '@/domain/services'
 import { AgentAvatar, PriorityDot } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
 import { Badge } from '@/ui/atoms'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 import { ReviewLine } from './review-panel'
 import { WorkWarning } from './task-board'
 
 /** What a card shows: title, place, progress, labels, due date, who works on it and how it is going. */
 export function CardBody({ task, agent, onOpen }: { task: Task; agent?: Agent; onOpen: () => void }) {
   const t = useTranslations()
+  const agentLabel = useAgentLabel()
   const [now] = useState(Date.now)
   const overdue = !!task.due_at && task.status !== 'done' && new Date(task.due_at).getTime() < now
   const chat = task.chats[0]
@@ -42,9 +44,13 @@ export function CardBody({ task, agent, onOpen }: { task: Task; agent?: Agent; o
             {task.labels.map((l) => <span key={l} className="rounded bg-accent-soft px-1.5 text-[11px] font-medium text-accent">{l}</span>)}
           </p>
         )}
-        <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[12px] text-muted">
+        <p className="mt-1.5 flex min-w-0 items-start gap-1.5 text-[12px] text-muted">
           {agent && <AgentAvatar agent={agent} size={18} />}
-          <span className="min-w-0 truncate">{task.project_name} · {task.assignee_name ?? t('Common.unassigned')}</span>
+          {/* Who has it on its own lines: a column is narrow, and a name cut short says nothing. */}
+          <span className="min-w-0 flex-1">
+            <span className="line-clamp-2 break-words">{agentLabel(task.assignee_id, task.assignee_name) ?? t('Common.unassigned')}</span>
+            <span className="block truncate text-[11.5px]">{task.project_name}</span>
+          </span>
         </p>
         {(task.waiting_for.length > 0 || task.due_at || (chat && task.status === 'running')) && (
           <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px]">

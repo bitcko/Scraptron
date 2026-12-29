@@ -17,6 +17,7 @@ import { TeamRolesDialog } from './team-roles-dialog'
 import { useMe } from '@/features/auth/use-auth'
 import { Badge } from '@/ui/atoms'
 import { PageGuide } from '@/features/shared/page-guide'
+import { AgentName } from '@/features/shared/agent-name'
 
 const COLORS = ['#4f6bed', '#e0663a', '#16a34a', '#7c3aed', '#0891b2', '#db2777', '#ca8a04', '#475569']
 
@@ -76,8 +77,8 @@ export function TeamsScreen() {
                         <li key={a.id}>
                           <Link to={routes.agent(a.id)} className="flex items-center gap-2.5 rounded-lg px-1 py-1 hover:bg-surface-2">
                             <AgentAvatar agent={a} size={26} />
-                            <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{a.name}</span>
-                            {team.member_roles[a.id] ? <Badge tone="violet">{team.member_roles[a.id]}</Badge> : <span className="truncate text-[12px] text-muted">{a.role}</span>}
+                            <AgentName agent={a} className="flex-1 text-[13px] font-medium" />
+                            {team.member_roles[a.id] && <Badge tone="violet">{team.member_roles[a.id]}</Badge>}
                           </Link>
                         </li>
                       ))}
@@ -153,7 +154,7 @@ function TeamDialog({ open, onOpenChange, team, vm }: { open: boolean; onOpenCha
         <Field group label={t('Teams.members')}>
           <CheckList label={t('Teams.members')} items={vm.agents} selected={members} empty={t('Teams.noAgents')}
             onToggle={(id, on) => setMembers((m) => (on ? [...m, id] : m.filter((x) => x !== id)))}
-            render={(a) => (<><AgentAvatar agent={a} size={24} /><span className="flex-1 text-[13px]">{a.name}</span><span className="text-[12px] text-muted">{a.role}</span></>)} />
+            render={(a) => (<><AgentAvatar agent={a} size={24} /><AgentName agent={a} className="flex-1 text-[13px]" /></>)} />
         </Field>
         <DialogFooter>
           <Button onClick={() => onOpenChange(false)}>{t('Common.cancel')}</Button>

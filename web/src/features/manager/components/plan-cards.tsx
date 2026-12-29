@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import { Badge, Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { Card, Combobox } from '@/ui/molecules'
+import { useAgentLabel } from '@/features/shared/use-agent-label'
 
 /** A plan's title that opens and closes its task list. */
 function PlanToggle({ open, onToggle, controls, children }: { open: boolean; onToggle: () => void; controls: string; children: ReactNode }) {
@@ -39,6 +40,7 @@ function TaskText({ text }: { text: string }) {
 
 export function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDecide }: { plan: Plan; agents: readonly Agent[]; busy: boolean; defaultOpen: boolean; searching: boolean; onDecide: (d: { task_id: string; approve: boolean; assignee_id?: string }[]) => void }) {
   const t = useTranslations('Manager')
+  const agentLabel = useAgentLabel()
   // Optional tasks are the manager's nice-to-haves: yours to tick. Tasks already approved (by you, or your plan
   // approval setting) only show where they are.
   const [approve, setApprove] = useState<Record<string, boolean>>(() => Object.fromEntries(plan.tasks.map((x) => [x.id, !x.optional])))
@@ -69,7 +71,7 @@ export function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDeci
         {plan.tasks.map((x) => x.status !== 'proposed' ? (
           <li key={x.id} className="flex items-center gap-2 rounded-lg border border-line p-2.5 text-[13.5px]">
             <span className="min-w-0 flex-1 truncate font-medium">{x.title}</span>
-            {x.assignee_name && <span className="truncate text-[12px] text-muted">{x.assignee_name}</span>}
+            {x.assignee_name && <span className="truncate text-[12px] text-muted">{agentLabel(x.assignee_id, x.assignee_name)}</span>}
             <TaskStatusBadge status={x.status} />
           </li>
         ) : (
@@ -102,6 +104,7 @@ export function PendingPlan({ plan, agents, busy, defaultOpen, searching, onDeci
 
 export function PlanSummary({ plan, searching }: { plan: Plan; searching: boolean }) {
   const t = useTranslations('Manager')
+  const agentLabel = useAgentLabel()
   const [opened, setOpened] = useState<boolean | null>(null)
   const open = opened ?? searching
   const list = useId()
@@ -122,7 +125,7 @@ export function PlanSummary({ plan, searching }: { plan: Plan; searching: boolea
         {plan.tasks.map((x) => (
           <li key={x.id} className="flex items-center gap-2 py-1.5 text-[13px]">
             <span className="min-w-0 flex-1 truncate">{x.title}</span>
-            {x.assignee_id && <Link to={routes.agent(x.assignee_id)} className="truncate text-[12px] text-muted hover:text-accent">{x.assignee_name}</Link>}
+            {x.assignee_id && <Link to={routes.agent(x.assignee_id)} className="truncate text-[12px] text-muted hover:text-accent">{agentLabel(x.assignee_id, x.assignee_name)}</Link>}
             <TaskStatusBadge status={x.status} />
           </li>
         ))}

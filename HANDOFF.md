@@ -1,6 +1,15 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-29): agents build, run and look at apps
+## Latest (2026-12-29): an agent's role beside its name
+
+Branch `feat/agent-role-labels`. No migration, no worker change.
+
+- **One label everywhere:** `AgentName` (`features/shared/agent-name.tsx`), `nameWithRole` / `roleOf` (`domain/services`) for text, `useAgentLabel` for rows that carry only an agent's id and name. A role that only repeats the name isn't shown. An agent that isn't in your list keeps its name alone.
+- Sprint items also carry `agent_role` (`routes/scrum.rs`).
+- Sentences ("Chat with Sara"), notifications and activity lines keep the name alone.
+- Tests: `agent-role-labels.test.tsx`, and `the_scrum_master_plans_sprints_and_schedules_repeat` for the sprint.
+
+## 2026-12-29: agents build, run and look at apps
 
 Branch `feat/device-tools`. Migration `0064_machine_tools.sql`; the worker changed; no new dependency. Design: `docs/superpowers/specs/2026-12-28-device-tools-design.md`.
 

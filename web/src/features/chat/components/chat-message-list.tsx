@@ -54,7 +54,7 @@ export function ChatMessageList({ panel, agent, projects, fixedProjectId, manage
     return () => grown.disconnect()
   }, [])
   const top = useRef(0)
-  const header = (side: 'me' | 'agent', at: string) => <MessageHeader side={side} at={at} agent={agent} name={name} author={author} />
+  const header = (side: 'me' | 'agent', at: string) => <MessageHeader side={side} at={at} agent={agent} author={author} />
   const body = (m: SessionMessage) => (
     <MessageBody m={m} fileUrl={panel.files.fileUrl} pictureUrl={panel.vm.pictureUrl} lastId={panel.lastId} lastTodos={panel.lastTodos} lastUser={panel.lastUser} canAnswer={panel.canAnswer} answer={panel.answer} />
   )

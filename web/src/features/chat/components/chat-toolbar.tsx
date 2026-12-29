@@ -7,11 +7,12 @@ import { cn } from '@/lib/utils'
 import { Button } from '@/ui/atoms'
 import { timeAgo } from '@/ui/format'
 import { Combobox } from '@/ui/molecules'
+import { AgentName } from '@/features/shared/agent-name'
 import { STATUS_DOT, type ChatSize } from '../chat-panel-helpers'
 import type { SideChat } from '../use-chat-view-model'
 
 /** The chat window's top bar: the project and chat to show, a new chat, and folding or full screen. */
-export function ChatToolbar({ agent, name, vm, size, resize, focusBox }: { agent: Agent; name: string; vm: SideChat; size: ChatSize; resize: (next: ChatSize) => void; focusBox: () => void }) {
+export function ChatToolbar({ agent, vm, size, resize, focusBox }: { agent: Agent; vm: SideChat; size: ChatSize; resize: (next: ChatSize) => void; focusBox: () => void }) {
   const projectOptions = useProjectOptions()
   const t = useTranslations()
   return (
@@ -19,7 +20,7 @@ export function ChatToolbar({ agent, name, vm, size, resize, focusBox }: { agent
       {size === 'max' && (
         <span className="flex min-w-0 shrink items-center gap-2 pr-1">
           <AgentAvatar agent={agent} size={26} />
-          <span className="truncate text-[14px] font-semibold max-sm:hidden">{name}</span>
+          <AgentName agent={agent} className="text-[14px] font-semibold max-sm:hidden" />
         </span>
       )}
       {vm.setProjectId && (

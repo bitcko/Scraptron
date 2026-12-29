@@ -1,8 +1,9 @@
 import { useTranslations } from 'use-intl'
 import type { Agent } from '@/domain/models'
-import { displayName, type AgentState } from '@/domain/services'
+import type { AgentState } from '@/domain/services'
 import { AgentAvatar, AgentStateDot } from '@/features/shared/status'
 import { cn } from '@/lib/utils'
+import { AgentName } from '@/features/shared/agent-name'
 
 /** A place the camera can fly to, with the people found there (the manager on the deck, a team in its room). */
 export type NavPlace = { id: string; name: string; color: string; agents: Agent[] }
@@ -38,7 +39,7 @@ export function OfficeNavigator({ places, here, selected, stateOf, onGo, onPick 
                     <button type="button" onClick={() => onPick(a.id)} aria-current={selected === a.id ? 'true' : undefined}
                       className={cn('flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left', selected === a.id ? 'bg-surface-2 text-fg' : 'text-fg/90 hover:bg-surface-2')}>
                       <AgentAvatar agent={a} size={20} />
-                      <span className="min-w-0 flex-1 truncate text-[12.5px]">{displayName(a)}</span>
+                      <AgentName agent={a} className="flex-1 text-[12.5px]" />
                       <AgentStateDot state={stateOf(a.id)} className="h-1.5 w-1.5 ring-0" />
                     </button>
                   </li>

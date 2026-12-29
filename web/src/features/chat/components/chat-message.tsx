@@ -2,17 +2,18 @@ import type { Agent, SessionMessage } from '@/domain/models'
 import { AgentAvatar } from '@/features/shared/status'
 import { timeAgo } from '@/ui/format'
 import { Markdown } from '@/ui/markdown'
+import { AgentName } from '@/features/shared/agent-name'
 import { attachmentsOf } from '../attachments-of'
 import type { Side } from '../chat-panel-helpers'
 import { AttachmentList } from './attachments'
 import { AgentMessageCard, CopyButton, QuestionCard, TodosCard, ToolStep } from './rich-messages'
 
 /** The name line over a run of messages from one side: the agent's on the left, yours on the right. */
-export function MessageHeader({ side, at, agent, name, author }: { side: Side; at: string; agent: Agent; name: string; author: string }) {
+export function MessageHeader({ side, at, agent, author }: { side: Side; at: string; agent: Agent; author: string }) {
   return side === 'agent' ? (
     <div className="mt-3 flex items-center gap-2 first:mt-0">
       <AgentAvatar agent={agent} size={24} />
-      <span className="text-[13px] font-semibold">{name}</span>
+      <AgentName agent={agent} className="text-[13px] font-semibold" />
       <time dateTime={at} title={new Date(at).toLocaleString()} className="meta">{timeAgo(at)}</time>
     </div>
   ) : side === 'me' ? (

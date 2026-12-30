@@ -1228,6 +1228,26 @@ impl Sessions {
         self.table.lock().unwrap().starting.remove(&id);
     }
 
+    /// Deletes the build folders in a finished task's worktree, unless its agent or something it started still
+    /// runs (the server asks again later). A turn that starts meanwhile waits until this is over.
+    pub async fn clean_builds(&self, id: Uuid, worktree: &str) {
+        {
+            let mut t = self.table.lock().unwrap();
+            if t.running.contains_key(&id) || t.starting.contains_key(&id) || self.machine.in_use(id) {
+                return;
+            }
+            t.starting.insert(id, Setup::default());
+        }
+        match git::clean_builds(&self.root, Path::new(worktree)).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("worker: deleted {n} build folders in {worktree}: its task is finished"),
+            Err(e) => tracing::warn!("worker: build folders in {worktree} not deleted: {e}"),
+        }
+        // Said after a failure too: it would fail the same way every time.
+        self.out.send(WorkerMsg::BuildsCleaned { session_id: id });
+        self.table.lock().unwrap().starting.remove(&id);
+    }
+
     /// Merges a chat's branch or opens a pull request for it, while no turn of that chat runs (one that
     /// starts meanwhile waits until this is over).
     pub async fn branch(&self, id: Uuid, worktree: &str, branch: &str, ws: &WorkspaceSpec, action: BranchAction) -> BranchOutcome {

@@ -421,6 +421,36 @@ pub async fn clean_worktrees(s: &AppState, worker_id: Uuid) -> Result<(), sqlx::
     Ok(())
 }
 
+/// Tells a worker which chats' tasks are finished, so it deletes their build folders: one project's can take
+/// tens of gigabytes. Not right after the chat was used, and again only once it was used since. Asked again
+/// after a while when the worker didn't do it (the agent's process was still there).
+pub async fn clean_builds(s: &AppState, worker_id: Uuid) -> Result<(), sqlx::Error> {
+    if clean_days() <= 0 {
+        return Ok(());
+    }
+    let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+        "WITH finished AS (
+            SELECT se.id, p.default_branch FROM sessions se JOIN projects p ON p.id = se.project_id JOIN agents a ON a.id = se.agent_id
+                JOIN tasks t ON t.id = se.task_id JOIN workers w ON w.id = se.worker_id
+            WHERE se.worker_id = $1 AND $2 = ANY(w.can) AND a.kind = 'agent' AND p.workspace_kind = 'git' AND se.worktree <> '' AND se.cleaned_at IS NULL
+              AND se.status IN ('idle', 'stopped', 'failed') AND t.status IN ('done', 'rejected')
+              AND se.updated_at < now() - interval '10 minutes'
+              AND (se.builds_cleaned_at IS NULL OR se.builds_cleaned_at < se.updated_at)
+              AND (se.builds_asked_at IS NULL OR se.builds_asked_at < now() - interval '10 minutes')
+            ORDER BY se.builds_asked_at NULLS FIRST, se.updated_at LIMIT 100)
+         UPDATE sessions s SET builds_asked_at = now() FROM finished WHERE s.id = finished.id RETURNING s.id, s.worktree, finished.default_branch",
+    )
+    .bind(worker_id)
+    .bind(crate::protocol::CLEAN_BUILDS)
+    .fetch_all(&s.db)
+    .await?;
+    let items: Vec<_> = rows.into_iter().map(|(session_id, worktree, branch)| crate::protocol::CleanItem { session_id, worktree, branch }).collect();
+    if !items.is_empty() {
+        s.hub.send(worker_id, ServerMsg::CleanBuilds { items });
+    }
+    Ok(())
+}
+
 /// Tells a connected worker to update when the server has a different `scraptron` for its platform than the
 /// one it runs, once per new build. Hashing a new build reads all of it: call it off the runtime
 /// (`spawn_blocking`).
@@ -676,6 +706,9 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
         WorkerMsg::Seq { .. } => {}
         WorkerMsg::Cleaned { session_id } => {
             sqlx::query("UPDATE sessions SET cleaned_at = now() WHERE id = $1 AND status NOT IN ('starting', 'running')").bind(session_id).execute(&s.db).await?;
+        }
+        WorkerMsg::BuildsCleaned { session_id } => {
+            sqlx::query("UPDATE sessions SET builds_cleaned_at = now() WHERE id = $1 AND worker_id = $2 AND status NOT IN ('starting', 'running')").bind(session_id).bind(worker_id).execute(&s.db).await?;
         }
         WorkerMsg::Asleep { session_id } => {
             // Only between turns: a turn that began meanwhile has a live process again.

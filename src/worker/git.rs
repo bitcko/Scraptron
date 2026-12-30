@@ -961,6 +961,43 @@ fn genuine(worktree: &Path) -> Result<(), String> {
 /// Folders tools fill and can fill again.
 const BUILD_OUTPUT: &[&str] = &["node_modules", "target", "dist", "build", "out", ".next", ".turbo", ".cache", ".gradle", ".dart_tool", "Pods", "DerivedData", ".venv", "__pycache__", "coverage"];
 
+/// Those of them deleted as soon as a task is finished. Not `dist`, `build`, `out` and `coverage`: what the
+/// agent made for the person to look at may be there.
+const REBUILT: &[&str] = &["node_modules", "target", ".next", ".turbo", ".cache", ".gradle", ".dart_tool", "Pods", "DerivedData", ".venv", "__pycache__"];
+
+/// Deletes the build folders in a session's worktree, which can take many gigabytes; how many there were. Only
+/// folders git ignores as a whole, so nothing committed or new goes.
+pub async fn clean_builds(root: &Path, worktree: &Path) -> Result<usize, String> {
+    clone_of(root, worktree)?;
+    if !worktree.exists() {
+        return Ok(0);
+    }
+    genuine(worktree)?;
+    // An ignored folder is one line, ending in `/`, unless it holds a file git tracks. `traditional` names only
+    // the folder above when all in that is ignored; `matching` misses one that ignores itself (`.venv`).
+    let mut found = std::collections::BTreeSet::new();
+    for ignored in ["--ignored=traditional", "--ignored=matching"] {
+        let all = git(Some(worktree), &["status", "--porcelain", "-z", ignored, "--untracked-files=normal"]).await?;
+        let dirs = all.split('\0').filter_map(|l| l.strip_prefix("!! ")?.strip_suffix('/'));
+        found.extend(dirs.filter(|p| p.rsplit('/').next().is_some_and(|name| REBUILT.contains(&name))).map(|p| worktree.join(p)));
+    }
+    tokio::task::spawn_blocking(move || {
+        let mut failed = None;
+        let mut gone = 0;
+        for dir in found {
+            match std::fs::remove_dir_all(&dir) {
+                Ok(()) => gone += 1,
+                // Inside one that is gone already.
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => failed = Some(format!("{}: {e}", dir.display())),
+            }
+        }
+        failed.map_or(Ok(gone), Err)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Nothing in the worktree but committed files and build output.
 async fn nothing_to_lose(worktree: &Path) -> Result<bool, String> {
     let all = git(Some(worktree), &["-c", "core.quotePath=false", "status", "--porcelain", "--ignored", "--untracked-files=all"]).await?;
@@ -1643,6 +1680,40 @@ mod repo_tests {
         let third = create_worktree(&root, &ws, "dev", Uuid::new_v4()).await.unwrap();
         std::fs::write(third.path.join("draft.txt"), "wip").unwrap();
         assert!(!clean_worktree(&root, &third.path, "main").await.unwrap() && third.path.exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn deletes_only_build_folders_git_ignores() {
+        let (dir, root, _, wt) = project_with_folder_chat().await;
+        let at = |p: &str| wt.path.join(p);
+        let put = |p: &str| {
+            std::fs::create_dir_all(at(p).parent().unwrap()).unwrap();
+            std::fs::write(at(p), "x").unwrap();
+        };
+        std::fs::write(at(".gitignore"), "target/\nnode_modules/\nbuild/\n.env\n/.cache/\n").unwrap();
+        ["target/kept.txt", "api/main.rs"].iter().for_each(|p| put(p));
+        git(Some(&wt.path), &["add", "-f", "."]).await.unwrap();
+        git(Some(&wt.path), &["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "x"]).await.unwrap();
+        ["target/new.o", "api/target/debug/a b.o", "api/target/node_modules/x", "web/ünï/node_modules/y", "web/ünï/app.ts", "build/report.pdf", ".env", "api/.venv/mine.py"].iter().for_each(|p| put(p));
+        // One in a folder with nothing else in it, and one that ignores itself, as Python makes them.
+        ["alone/target/a.o", "tools/.venv/bin/python", "tools/run.py"].iter().for_each(|p| put(p));
+        std::fs::write(at("tools/.venv/.gitignore"), "*\n").unwrap();
+        // A link is only a name: what it points at is someone else's.
+        std::fs::create_dir_all(dir.join("elsewhere")).unwrap();
+        std::fs::write(dir.join("elsewhere/precious"), "x").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("elsewhere"), at(".cache")).unwrap();
+        clean_builds(&root, &wt.path).await.unwrap();
+        for gone in ["api/target", "alone/target", "tools/.venv", "web/ünï/node_modules"] {
+            assert!(!at(gone).exists(), "{gone}");
+        }
+        for kept in ["tools/run.py", "target/kept.txt", "target/new.o", "api/main.rs", "web/ünï/app.ts", "build/report.pdf", ".env", "api/.venv/mine.py"] {
+            assert!(at(kept).exists(), "{kept}");
+        }
+        assert!(dir.join("elsewhere/precious").exists());
+        // Nowhere but in a chat's worktree.
+        assert!(clean_builds(&root, &dir.join("app")).await.is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

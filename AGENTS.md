@@ -61,7 +61,7 @@ cd web && npx tsc -b --noEmit && npx vitest run && npx vite build
   - **Web:** a vitest test on the in-memory repositories (`renderApp`).
   - **Pure logic:** unit tests next to the code.
 - User-facing text goes in `web/src/i18n/messages/en.json`. Write plain, sentence-case words that say what happens ("Send now", not "Submit"). Server error messages are shown to people as they are, so write them the same way: say what is wrong and what to do.
-- Never edit a migration that has shipped; add a new one. Number them in order (`0064_…` is next).
+- Never edit a migration that has shipped; add a new one. Number them in order (`0066_…` is next).
 - Doc comments (`///`, `/** */`) say why or what for, in plain words.
 - No new dependency without a clear need. Ask before adding one.
 

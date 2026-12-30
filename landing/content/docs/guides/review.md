@@ -30,4 +30,5 @@ From a chat's **Changes** view: **Merge into main** (the project's main branch) 
 ## What can go wrong
 
 - **Merge conflict:** the toast says which files. Scraptron merges main into the chat's own worktree and leaves the conflicts marked there. Send the task back so the agent resolves them (it only edits files, so Codex can too), then Accept again: if the agent didn't commit, Accept commits the merge for it. Commit changes refuses while conflict markers are left.
+- **Disk space:** once a task is done or rejected and its chat has been quiet for 10 minutes, its machine deletes the build folders in that chat's worktree (such as `node_modules` and `target`), where git ignores them. Code and uncommitted work stay. If you go on with the chat, the agent installs and builds again.
 - **"Nothing changed on its branch":** the agent answered without changing files. Send it back with what you expected.

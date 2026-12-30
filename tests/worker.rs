@@ -644,6 +644,40 @@ async fn old_merged_worktrees_are_removed_and_come_back(db: PgPool) {
     assert_eq!(git(&m, &["branch", "--show-current"]), branch);
 }
 
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn a_finished_tasks_build_folders_are_deleted(db: PgPool) {
+    let o = Office::new(db).await;
+    let chat = o.chat("hello").await;
+    o.becomes(chat, "idle").await;
+    let wt = PathBuf::from(sqlx::query_scalar::<_, String>("SELECT worktree FROM sessions WHERE id = $1").bind(chat).fetch_one(&o.db).await.unwrap());
+    std::fs::write(wt.join(".gitignore"), "target/\n").unwrap();
+    std::fs::create_dir_all(wt.join("api/target/debug")).unwrap();
+    std::fs::write(wt.join("api/target/debug/big.o"), "x").unwrap();
+    std::fs::write(wt.join("draft.txt"), "x").unwrap();
+    let finished = async || {
+        sqlx::query("UPDATE sessions SET updated_at = now() - interval '1 hour', builds_asked_at = NULL").execute(&o.db).await.unwrap();
+        scraptron::routes::workers::clean_builds(&o.state, o.worker).await.unwrap();
+    };
+    sqlx::query("WITH t AS (INSERT INTO tasks (project_id, title, status) SELECT project_id, 'x', 'done' FROM sessions WHERE id = $1 RETURNING id) UPDATE sessions SET task_id = t.id FROM t").bind(chat).execute(&o.db).await.unwrap();
+    finished().await;
+    wait(500).await;
+    assert!(wt.join("api/target").exists(), "its agent's process is still there");
+    o.state.hub.send(o.worker, ServerMsg::Stop { session_id: chat, turn: 0 });
+    o.becomes(chat, "stopped").await;
+    // It says "stopped" just before it lets go of the process: asked again, as the server does.
+    o.until("the build folder is gone", 10, async || {
+        finished().await;
+        !wt.join("api/target").exists()
+    })
+    .await;
+    let cleaned = || async { sqlx::query_scalar::<_, bool>("SELECT builds_cleaned_at IS NOT NULL FROM sessions WHERE id = $1").bind(chat).fetch_one(&o.db).await.unwrap() };
+    o.until("the server knows", 10, cleaned).await;
+    assert!(wt.join("draft.txt").exists(), "work that isn't committed stays");
+    // The chat goes on.
+    o.say(chat, "again").await;
+    o.becomes(chat, "idle").await;
+}
+
 /// A merge removes the chat's worktree while its agent waits between turns: the next message must not go
 /// to that process (its folder is gone), but to a new one in the worktree made again.
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

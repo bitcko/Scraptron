@@ -136,6 +136,12 @@ impl Machine {
         chats.into_iter().for_each(|c| self.tell(c));
     }
 
+    /// Something the chat started still runs: an app, a browser or a phone.
+    pub fn in_use(&self, chat: Uuid) -> bool {
+        let t = self.chats.lock().unwrap();
+        t.get(&chat).is_some_and(|c| c.apps.iter().any(commands::App::lives) || !c.phones.is_empty() || c.browser.try_lock().map_or(true, |b| b.is_some()))
+    }
+
     /// Ends all a chat started: it was deleted, its folder is removed, or it may no longer.
     pub async fn end_chat(&self, chat: Uuid) {
         let Some(c) = self.chats.lock().unwrap().remove(&chat) else { return };

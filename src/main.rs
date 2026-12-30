@@ -384,6 +384,11 @@ async fn serve(a: ServeArgs) -> anyhow::Result<()> {
         loop {
             tick.tick().await;
             scraptron::scheduler::run(&every_minute).await;
+            for w in every_minute.hub.online() {
+                if let Err(e) = scraptron::routes::workers::clean_builds(&every_minute, w).await {
+                    tracing::warn!("build folders of finished tasks not cleaned: {e}");
+                }
+            }
         }
     });
     tracing::info!(

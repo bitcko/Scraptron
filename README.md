@@ -298,6 +298,8 @@ Claude Code agents may also read, never change, what sits beside their worktree:
 
 A chat's worktree that nobody used for 14 days (`SCRAPTRON_CLEAN_DAYS`, 0 to keep them all) is removed if nothing in it would be lost: no uncommitted, new or ignored files (a local `.env` keeps it; build output such as `node_modules` doesn't), and every commit merged into the project's branch. Its branch stays, and the worktree comes back when you go on with the chat.
 
+Build folders go sooner, because one task's can take many gigabytes. Once a task is done or rejected and its chat has been quiet for 10 minutes, its worker deletes `node_modules`, `target`, `.next`, `.turbo`, `.cache`, `.gradle`, `.dart_tool`, `Pods`, `DerivedData`, `.venv` and `__pycache__` from the chat's worktree, where git ignores them. It waits while the agent's process, an app, a browser or a phone of that chat still runs. Code, uncommitted work, `.env` files and what is in `build`, `dist` or `out` stay. If you go on with the chat, the agent installs and builds again. `SCRAPTRON_CLEAN_DAYS=0` turns this off too.
+
 ## People and sharing
 
 **First start:** open Scraptron on the Mac that runs it and create the **owner account** (email, name, password of 10+ characters). You become the first admin, and everything made before accounts existed becomes yours. The owner account can't be created from another computer.
@@ -686,7 +688,7 @@ Nothing lives in a cloud, so keep your own copies:
 | `SCRAPTRON_BIND` | `127.0.0.1` (`0.0.0.0` only with `SCRAPTRON_PUBLIC_URL`, behind a proxy) |
 | `SCRAPTRON_WORKER_BINARIES` | `dist/workers` (`scraptron-<uname -s>-<uname -m>` files for workers) |
 | `SCRAPTRON_RECONNECT_GRACE_SECS` | `120` (how long a worker may be away before its turns end; set it on the server and the workers alike) |
-| `SCRAPTRON_CLEAN_DAYS` | `14` (days before an unused, merged worktree is removed; `0` keeps all) |
+| `SCRAPTRON_CLEAN_DAYS` | `14` (days before an unused, merged worktree is removed; `0` keeps all, and the build folders of finished tasks) |
 | `SCRAPTRON_AGENT_SANDBOX` | unset; `off` runs agents without the system sandbox (macOS workers) |
 | `SCRAPTRON_AGENT_DOCKER` | unset; `on` lets agents use Docker (macOS workers) |
 | `SCRAPTRON_HEARTBEAT_SECS` | `20` (worker ping interval; silent for 3× means gone) |

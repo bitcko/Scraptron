@@ -197,7 +197,7 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
         run: Some(me),
         busy: sessions.busy(),
         turns: Some(sessions.turns()),
-        can: vec![crate::protocol::CHANGE_MODEL.into(), crate::protocol::MACHINE.into()],
+        can: vec![crate::protocol::CHANGE_MODEL.into(), crate::protocol::MACHINE.into(), crate::protocol::CLEAN_BUILDS.into()],
     };
     sink.send(Message::Text(serde_json::to_string(&hello)?.into())).await?;
     *connected = true;
@@ -276,6 +276,16 @@ async fn serve(cfg: &WorkerConfig, sessions: &Sessions, out: &Arc<Outbox>, me: U
                     let _job = job;
                     for i in items {
                         s.clean(i.session_id, &i.worktree, &i.branch).await;
+                    }
+                });
+            }
+            ServerMsg::CleanBuilds { items } => {
+                let s = sessions.clone();
+                let job = sessions.job();
+                tokio::spawn(async move {
+                    let _job = job;
+                    for i in items {
+                        s.clean_builds(i.session_id, &i.worktree).await;
                     }
                 });
             }

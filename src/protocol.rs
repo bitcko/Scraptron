@@ -417,6 +417,11 @@ pub enum ServerMsg {
     CleanWorktrees {
         items: Vec<CleanItem>,
     },
+    /// Chats whose task is finished: delete the build folders in their worktrees. Only to workers that say
+    /// `CLEAN_BUILDS`.
+    CleanBuilds {
+        items: Vec<CleanItem>,
+    },
     /// The server has a different `scraptron` for this worker's platform: update between turns (download
     /// `/download/scraptron?platform=…`, check this hash, replace yourself, restart). Sent when the worker
     /// connects, and to connected workers when a new build appears in the server's worker-binaries folder.
@@ -539,6 +544,8 @@ pub struct LocalModel {
 pub const CHANGE_MODEL: &str = "change_model";
 /// The worker runs commands, a browser and phones for its agents (`ServerMsg::Machine`).
 pub const MACHINE: &str = "machine";
+/// The worker deletes the build folders of finished tasks (`ServerMsg::CleanBuilds`).
+pub const CLEAN_BUILDS: &str = "clean_builds";
 
 /// What an agent asks of the machine its chat runs on (`worker/machine`). The server has checked that it may.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -671,6 +678,10 @@ pub enum WorkerMsg {
     },
     /// A worktree from `CleanWorktrees` is gone.
     Cleaned {
+        session_id: Uuid,
+    },
+    /// The build folders from `CleanBuilds` were dealt with (there may have been none).
+    BuildsCleaned {
         session_id: Uuid,
     },
     /// The session's process was closed for being idle; the next prompt resumes its conversation.

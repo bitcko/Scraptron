@@ -1,6 +1,17 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-29): an agent's role beside its name
+## Latest (2026-12-30): finished tasks give back their build folders
+
+Branch `fix/task-build-cleanup`. Migration `0065_clean_builds.sql`; the worker changed; no new dependency. Why: three tasks of one Rust project held 27 GB of `api/target`, each in its own worktree, and filled the disk.
+
+- **Server:** `workers::clean_builds`, every minute for each online worker (`main.rs`): chats of done or rejected tasks, quiet for 10 minutes, not cleaned since they were last used (`sessions.builds_asked_at`, `builds_cleaned_at`). Only workers with `clean_builds` in `Hello.can` get `ServerMsg::CleanBuilds`.
+- **Worker:** `Sessions::clean_builds` does nothing while the agent's process or something it started runs (`Machine::in_use`); `git::clean_builds` deletes the folders in `REBUILT` that git ignores as a whole, and answers `BuildsCleaned`.
+- **Kept on purpose:** `build`, `dist`, `out` and `coverage` (what an agent made for the person may be there), and everything of tasks in review, failed tasks and chats without a task.
+- `SCRAPTRON_CLEAN_DAYS=0` turns it off.
+- Tests: `deletes_only_build_folders_git_ignores` (unit), `build_folders_go_when_the_task_is_finished` (API), `a_finished_tasks_build_folders_are_deleted` (the real worker).
+- **Not checked live:** a real agent's task on a running server; Windows.
+
+## 2026-12-29: an agent's role beside its name
 
 Branch `feat/agent-role-labels`. No migration, no worker change.
 

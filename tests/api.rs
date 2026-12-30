@@ -2769,6 +2769,48 @@ async fn worktrees_already_removed_are_not_asked_for_again(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn build_folders_go_when_the_task_is_finished(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    let chat = w.session(sara, w.owner, wid, "idle").await;
+    let task: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status, assignee_id) VALUES ($1, 'x', 'review', $2) RETURNING id").bind(w.project).bind(sara).fetch_one(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET task_id = $1, updated_at = now() - interval '20 minutes'").bind(task).execute(&w.db).await.unwrap();
+    let mut asked = async |later: bool| {
+        if later {
+            sqlx::query("UPDATE sessions SET builds_asked_at = now() - interval '11 minutes'").execute(&w.db).await.unwrap();
+        }
+        scraptron::routes::workers::clean_builds(&w.state, wid).await.unwrap();
+        let mut ids = vec![];
+        while let Ok(m) = rx.try_recv() {
+            if let ServerMsg::CleanBuilds { items } = m {
+                ids.extend(items.into_iter().map(|i| i.session_id));
+            }
+        }
+        ids
+    };
+    sqlx::query("UPDATE workers SET can = '{clean_builds}'").execute(&w.db).await.unwrap();
+    assert!(asked(false).await.is_empty(), "in review, it may go on");
+    sqlx::query("UPDATE tasks SET status = 'done'").execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE workers SET can = '{}'").execute(&w.db).await.unwrap();
+    assert!(asked(false).await.is_empty(), "an older worker doesn't know the message");
+    sqlx::query("UPDATE workers SET can = '{clean_builds}'").execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET status = 'running'").execute(&w.db).await.unwrap();
+    assert!(asked(false).await.is_empty(), "not while it works");
+    sqlx::query("UPDATE sessions SET status = 'idle'").execute(&w.db).await.unwrap();
+    assert_eq!(asked(false).await, [chat]);
+    assert!(asked(false).await.is_empty(), "not every minute");
+    assert_eq!(asked(true).await, [chat], "the worker couldn't yet");
+    w.says(wid, WorkerMsg::BuildsCleaned { session_id: chat }).await;
+    assert!(asked(true).await.is_empty(), "done");
+    // The person went on with the chat, which built again.
+    sqlx::query("UPDATE sessions SET builds_cleaned_at = now() - interval '1 hour'").execute(&w.db).await.unwrap();
+    assert_eq!(asked(true).await, [chat]);
+    sqlx::query("UPDATE sessions SET updated_at = now()").execute(&w.db).await.unwrap();
+    assert!(asked(true).await.is_empty(), "not right after it was used");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn deleting_starts_nothing_that_nobody_stops(db: PgPool) {
     for what in ["project", "agent"] {
         sqlx::query("DELETE FROM projects").execute(&db).await.unwrap();

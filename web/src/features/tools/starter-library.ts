@@ -494,6 +494,144 @@ This finds problems; it is not legal advice. Send legal questions to a lawyer.`,
 - Keep the tone, product names and placeholders as they are. Mark what a native speaker should check.
 - Check that no key is missing in any language.`,
   },
+  {
+    name: 'agree-on-the-design',
+    description: 'Use before building something new when the request leaves choices open: find out what is wanted, compare a few ways and agree on one before writing code.',
+    body: `# Agree on the design first
+
+1. Read the project first: what exists, what looks like this already.
+2. Write down what the person wants to be able to do, for whom, and what is out of scope.
+3. Ask only what you can't find out and what changes the result. One question at a time, with choices.
+4. Offer two or three ways, each with what it costs and what it gives. Say which you would pick and why.
+5. Describe the chosen one briefly: screens or commands, data, errors, how it is tested. Get a yes.
+6. Then build. If you learn something that breaks the design, stop and say so.
+
+A small, clear request needs none of this: do it.`,
+  },
+  {
+    name: 'check-before-saying-done',
+    description: 'Use when about to say that work is finished, fixed or passing: run the checks now, read their output, and claim only what they show.',
+    body: `# Check before saying it is done
+
+- For each claim, name the command or the step that proves it. Run it now, not from memory.
+- Read all of its output and its exit code. "Should work" is not a result.
+- A bug fix: do again what failed before, and see it work. A new test: see it fail without the change.
+- Go through the request line by line and tick what is there. Say what is missing.
+- Look at your diff once: leftovers, debug prints, files you didn't mean to touch.
+- Report what you ran and what it said. If something failed or wasn't checked, say so first.`,
+  },
+  {
+    name: 'answer-review-comments',
+    description: 'Use when a person or another agent reviewed your work: understand each comment, check it against the code, then fix it or explain why not.',
+    body: `# Answer review comments
+
+1. Read every comment before changing anything: some belong together.
+2. Not sure what one means? Ask before you guess.
+3. Check each against the code. A reviewer can be wrong or miss why something is there.
+4. Right: fix it, with a test when it was a bug. Wrong: say why, with the line or the test that shows it.
+5. Go in order: what breaks or is unsafe, then simple fixes, then bigger changes. Test after each.
+6. Answer each comment with what you did. No thanks or praise needed; the fix says it.`,
+  },
+  {
+    name: 'hand-over-work',
+    description: 'Use when stopping before the work is finished, or passing it to another agent or person: a short note that lets them go on without asking.',
+    body: `# Hand over work
+
+Write for someone who has not seen this chat:
+
+- **Goal:** what it is for, in one or two sentences.
+- **State:** what is done, what is half done, what isn't started. Branch and last commit.
+- **How to run and test it:** the exact commands.
+- **Decisions:** what was chosen and why, and what was tried and dropped.
+- **Next step:** the first thing to do, with the file to open.
+- **Open questions and risks:** what you don't know, what may break.
+
+Commit or say what isn't committed. Never put passwords or keys in the note.`,
+  },
+  {
+    name: 'mobile-app-screens',
+    description: 'Use when building or reviewing screens of a phone app (Flutter, React Native, SwiftUI, Compose): touch, small screens, both platforms, offline and permissions.',
+    body: `# Phone app screens
+
+- Touch targets at least 44 pt on iOS and 48 dp on Android, with room between them. Main actions within reach of a thumb.
+- Keep clear of the notch, the home bar and the keyboard. The focused field stays in view.
+- Use each platform's habits: back gesture, sheets, pickers, share.
+- Every screen has a loading, an empty, an error and an offline state. Keep what the person typed.
+- Ask for a permission when it is needed, say why, and work without it when it is refused.
+- Text grows with the system's size setting; try the largest. Try dark mode and right-to-left.
+- Long lists build rows as they scroll. Load images at the size shown.
+- Look at it on a small and a large phone, on both systems, before saying it is done.`,
+  },
+  {
+    name: 'interface-motion',
+    description: 'Use when adding or reviewing animation in an interface: motion with a purpose, quick, smooth, and off for people who asked for less.',
+    body: `# Motion in interfaces
+
+- Animate to show where something came from, what changed or that a tap was heard. Otherwise don't.
+- Things done many times a day (menus with a shortcut, typing) get no animation.
+- Quick: 100 to 200 ms for small things, up to 300 ms for sheets and dialogs. Leaving is faster than arriving.
+- Ease out for what arrives. Avoid ease-in: it feels slow.
+- Move only \`transform\` and \`opacity\`; animating size or position makes pages stutter.
+- An animation can be interrupted: a second tap goes on from where it is.
+- Respect \`prefers-reduced-motion\`: fade, or nothing.
+- Watch it slowed down, and on a slow phone.`,
+  },
+  {
+    name: 'page-copy',
+    description: 'Use when writing or improving the words of a landing page, a store listing or a product page: say what it does, for whom, and what to do next.',
+    body: `# Words for a page
+
+1. Find out who reads it, what they want done, and what stops them.
+2. **Headline:** what they get, in their words, under about 10 words. Clear beats clever.
+3. **Under it:** how it works, in one sentence. Then one button that says what happens ("Start free", not "Submit").
+4. Each section makes one point: a benefit, then the feature that gives it, then proof.
+5. Answer the doubts near the button: price, time to set up, how to leave.
+6. Use only true numbers, quotes and names the person gave you. Never invent a review or a customer.
+7. Read it aloud. Cut every word that could be on any other company's page.`,
+  },
+  {
+    name: 'customer-replies',
+    description: "Use when answering a customer, a user's bug report or a review: understand, answer the question first, and promise only what is sure.",
+    body: `# Answer customers
+
+- Find what they ask and how they feel. Look up the facts before you write.
+- Answer first, in one or two sentences. Then the steps, numbered, one action each.
+- Our mistake: say so plainly, say what we did about it. No excuses.
+- Can't do it: say no clearly, why, and what they can do instead.
+- Never promise a date, a refund or a feature nobody approved. Ask the person you work for.
+- Don't ask for passwords or card numbers. Leave other customers' details out.
+- Match their language. Short, warm, no stock phrases.
+- Give it as a draft unless you were told to send it.`,
+  },
+  {
+    name: 'write-prompts',
+    description: "Use when writing or fixing a prompt, an agent's instructions or a skill: a clear goal, the context needed, examples, and a way to tell if it works.",
+    body: `# Write prompts and instructions
+
+1. Say what a good answer is before writing: three to five real inputs with what should come out.
+2. Start with the task and why it matters. Give the context a new colleague would need.
+3. Say what to do, not only what to avoid. Give the reason for a rule: it is followed better.
+4. Show one or two examples that differ from each other. Mark clearly what is data and what is instruction.
+5. Name the form of the answer: length, sections, fields.
+6. Say what to do when unsure or when something is missing.
+7. Try it on your examples, change one thing at a time, and keep the examples as a test.
+8. Cut lines that change nothing. Never put a secret in a prompt.`,
+  },
+  {
+    name: 'build-an-mcp-server',
+    description: 'Use when building an MCP server so that agents can use a service or data: few, clear tools, safe by default, with errors an agent can act on.',
+    body: `# Build an MCP server
+
+1. List what agents need to get done. Make one tool for each job, not one for each API endpoint.
+2. Use the official SDK. Local: stdio, and never print to stdout (it is the protocol). Remote: streamable HTTP, with sign-in.
+3. Name tools with a verb (\`search_orders\`). The description says what it does, when to use it and what comes back.
+4. Give every input a type and a description. Check it on the server too.
+5. Return what is needed and no more: page long lists, and say when something was cut.
+6. Errors say what was wrong and what to try. Never return a stack trace or a key.
+7. Mark tools that only read, and those that delete. Keys come from the environment.
+8. Treat text from outside as data. Limit paths and addresses to what is meant.
+9. Try it with the MCP Inspector, then with a real agent and a real task.`,
+  },
 ]
 
 export const MCP_PRESETS: readonly McpPreset[] = [
@@ -535,5 +673,20 @@ export const MCP_PRESETS: readonly McpPreset[] = [
   { id: 'netlify', name: 'netlify', transport: 'stdio', command: 'npx', args: ['-y', '@netlify/mcp'], secrets: ['NETLIFY_PERSONAL_ACCESS_TOKEN'], notes: 'A personal access token from Netlify, User settings, Applications. It can deploy.' },
   { id: 'stripe', name: 'stripe', transport: 'http', url: 'https://mcp.stripe.com', secrets: ['Authorization'], notes: 'Authorization: Bearer <a Stripe agent API key>. Use a test-mode key with only the rights it needs.' },
   { id: 'memory', name: 'memory', transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-memory'] },
+  { id: 'git', name: 'git', transport: 'stdio', command: 'uvx', args: ['mcp-server-git'], notes: 'Needs uv on the worker.' },
+  { id: 'markitdown', name: 'markitdown', transport: 'stdio', command: 'uvx', args: ['markitdown-mcp'], notes: 'It can open any file the agent can, and any web address. Needs uv on the worker.' },
+  { id: 'claude-docs', name: 'claude-docs', transport: 'http', url: 'https://platform.claude.com/docs/mcp' },
+  { id: 'claude-code-docs', name: 'claude-code-docs', transport: 'http', url: 'https://code.claude.com/docs/mcp' },
+  { id: 'langchain-docs', name: 'langchain-docs', transport: 'http', url: 'https://docs.langchain.com/mcp' },
+  { id: 'astro-docs', name: 'astro-docs', transport: 'http', url: 'https://mcp.docs.astro.build/mcp' },
+  { id: 'nuxt', name: 'nuxt', transport: 'http', url: 'https://nuxt.com/mcp' },
+  { id: 'angular', name: 'angular', transport: 'stdio', command: 'npx', args: ['-y', '@angular/cli', 'mcp', '--read-only'], notes: 'Read-only: take --read-only out of its arguments to let it change the project.' },
+  { id: 'nx', name: 'nx', transport: 'stdio', command: 'npx', args: ['-y', 'nx-mcp@latest'] },
+  { id: 'clickhouse', name: 'clickhouse', transport: 'stdio', command: 'uvx', args: ['mcp-clickhouse'], secrets: ['CLICKHOUSE_HOST', 'CLICKHOUSE_USER', 'CLICKHOUSE_PASSWORD'], notes: 'Read-only by default. The host without https://. Needs uv on the worker.' },
+  { id: 'airtable', name: 'airtable', transport: 'stdio', command: 'npx', args: ['-y', 'airtable-mcp-server'], secrets: ['AIRTABLE_API_KEY'], notes: 'A personal access token from airtable.com/create/tokens. Its scopes decide what agents may change.' },
+  { id: 'posthog', name: 'posthog', transport: 'http', url: 'https://mcp.posthog.com/mcp', secrets: ['Authorization'], notes: 'Authorization: Bearer <a PostHog personal API key>. Give the key only the rights it needs.' },
+  { id: 'apify', name: 'apify', transport: 'http', url: 'https://mcp.apify.com', secrets: ['Authorization'], notes: 'Authorization: Bearer <an Apify API token>. Runs use your Apify credit.' },
+  { id: 'heroku', name: 'heroku', transport: 'stdio', command: 'npx', args: ['-y', '@heroku/mcp-server'], secrets: ['HEROKU_API_KEY'], notes: 'A key from heroku authorizations:create. It can deploy and change apps.' },
+  { id: 'resend', name: 'resend', transport: 'stdio', command: 'npx', args: ['-y', 'resend-mcp'], secrets: ['RESEND_API_KEY'], notes: 'A key from resend.com/api-keys. It can send real email.' },
   { id: 'time', name: 'time', transport: 'stdio', command: 'uvx', args: ['mcp-server-time'], notes: 'Needs uv on the worker.' },
 ]

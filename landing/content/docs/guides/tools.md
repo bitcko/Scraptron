@@ -22,16 +22,19 @@ Both live in **Settings → Tools**. You keep each one once and give it to agent
 - **test-in-the-browser**, **write-end-to-end-tests:** check an app the way a person uses it.
 - **docker-setup**, **ci-pipeline**, **dependency-updates**, **logging-and-monitoring**, **incident-response:** run it well.
 - **sql-queries**, **data-analysis**, **privacy-check:** work with data carefully.
+- **agree-on-the-design**, **check-before-saying-done**, **answer-review-comments**, **hand-over-work:** agree first, prove it works, and pass it on well.
+- **mobile-app-screens**, **interface-motion:** screens and movement that feel right.
+- **page-copy**, **customer-replies**, **write-prompts**, **build-an-mcp-server:** words for people, and tools for agents.
 
 **MCP servers:**
 
 - **Browsers and phones:** Playwright, Chrome DevTools, Mobile (iOS and Android), MobileBuild (Xcode).
-- **Docs and code:** Context7, DeepWiki, Grep (public code), AWS, Microsoft Learn, Cloudflare, OpenAI, Svelte, Hugging Face.
-- **Web search:** Exa, Tavily, Brave Search, Firecrawl, Fetch.
-- **Web development:** shadcn/ui, Next.js, ESLint, Figma.
-- **Planning and teamwork:** GitHub, Linear, Atlassian (Jira and Confluence), Notion.
-- **Databases:** Postgres, Supabase and MongoDB (read-only by default), Neon, Redis.
-- **Running things:** Sentry, Grafana, Cloudflare, Netlify, Stripe.
+- **Docs and code:** Context7, DeepWiki, Grep (public code), AWS, Microsoft Learn, Cloudflare, OpenAI, Claude, Claude Code, LangChain, Svelte, Astro, Nuxt, Angular, Hugging Face, MarkItDown (files to Markdown).
+- **Web search:** Exa, Tavily, Brave Search, Firecrawl, Apify, Fetch.
+- **Web development:** shadcn/ui, Next.js, ESLint, Figma, Nx, Git.
+- **Planning and teamwork:** GitHub, Linear, Atlassian (Jira and Confluence), Notion, Airtable.
+- **Databases:** Postgres, Supabase and MongoDB (read-only by default), Neon, Redis, ClickHouse.
+- **Running things:** Sentry, Grafana, PostHog, Cloudflare, Netlify, Heroku, Stripe, Resend.
 - **Helpers:** Sequential thinking, Memory, Time.
 
 Adding a server opens its form already filled in. If it shows **Needs a key**, type the key there (the notes say where to get it), then pick who gets the server and **Save**. Servers that run on the worker start with `npx` or `uvx`, so that machine needs Node.js or [uv](https://docs.astral.sh/uv/).

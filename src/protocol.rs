@@ -660,6 +660,9 @@ pub enum WorkerMsg {
         /// The turn it is about. 0: not known (an older worker, or no turn at all).
         #[serde(default)]
         turn: i64,
+        /// The model the tool's default turned out to be, when the agent names none. Empty: not known.
+        #[serde(default)]
+        default_model: String,
     },
     Event {
         session_id: Uuid,

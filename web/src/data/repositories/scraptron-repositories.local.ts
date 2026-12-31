@@ -451,7 +451,7 @@ export class LocalAgentRepository implements AgentRepository {
     const now = this.db.now()
     const row: Row<Agent> = {
       id: this.db.id(), name, display_name: i.display_name ?? '', avatar: i.avatar ?? '', color: i.color ?? '#6366f1', role: i.role ?? '', description: i.description ?? '',
-      instructions: i.instructions ?? '', provider: i.provider ?? 'claude', model: i.model ?? '', permission_mode: i.permission_mode ?? 'acceptEdits', git_access: i.git_access ?? false,
+      instructions: i.instructions ?? '', provider: i.provider ?? 'claude', model: i.model ?? '', default_model: '', permission_mode: i.permission_mode ?? 'acceptEdits', git_access: i.git_access ?? false,
       local: i.local ?? '', source: 'app', created_at: now, updated_at: now,
     }
     this.db.agents.push(row)
@@ -812,7 +812,7 @@ export class LocalSessionRepository implements SessionRepository {
     const can = workers.some((w) => w.ok)
     const at = this.db.projects.find((p) => p.id === projectId && p.workspace_kind === 'folder')?.preferred_worker_id
     const fixed = workers.find((w) => w.id === at)
-    return ok({ default_model: agent.model, local: agent.local, any: { ok: can, why: can ? '' : 'No worker is online. Start one on the Workers page.' }, fixed: fixed ? { worker_id: fixed.id, worker_name: fixed.name, why: 'The project\'s folder is on this machine.' } : null, workers })
+    return ok({ default_model: agent.model || agent.default_model, local: agent.local, any: { ok: can, why: can ? '' : 'No worker is online. Start one on the Workers page.' }, fixed: fixed ? { worker_id: fixed.id, worker_name: fixed.name, why: 'The project\'s folder is on this machine.' } : null, workers })
   }
   update = async (id: string, b: { title?: string; model?: string | null }): Promise<Result<Session>> => {
     const s = this.sessions.find((x) => x.id === id)
@@ -1125,7 +1125,7 @@ export class LocalManagerRepository implements ManagerRepository {
     // Like the server, which makes each person's manager when it is first asked for.
     if (!this.db.agents.some((a) => a.id === this.managerId)) {
       const now = this.db.now()
-      this.db.agents.push({ id: this.managerId, name: 'ceo-manager', display_name: 'CEO Manager', avatar: '👑', color: '#7c3aed', role: 'CEO Manager', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      this.db.agents.push({ id: this.managerId, name: 'ceo-manager', display_name: 'CEO Manager', avatar: '👑', color: '#7c3aed', role: 'CEO Manager', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       this.db.assistants.push(this.managerId)
     }
     return ok({ agent_id: this.managerId, sessions: [] })
@@ -1167,7 +1167,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (approve && c.kind === 'create_agent') {
       const a = (c.payload.agent ?? {}) as { name?: string; role?: string; description?: string; display_name?: string }
       const now = this.db.now()
-      this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', permission_mode: 'acceptEdits', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      this.db.agents.push({ id: this.db.id(), name: a.name ?? 'agent', display_name: a.display_name ?? '', avatar: '', color: '#6366f1', role: a.role ?? '', description: a.description ?? '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'acceptEdits', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       c.result = `The agent ${a.name} was hired.`
     }
     // Like the server for an issue: opened on the project's repository with the CEO's own sign-in.
@@ -1194,7 +1194,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (!id) {
       const now = this.db.now()
       id = this.db.id()
-      this.db.agents.push({ id, name: 'scrum-master', display_name: 'Scrum Master', avatar: '🏁', color: '#ea580c', role: 'Scrum Master', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      this.db.agents.push({ id, name: 'scrum-master', display_name: 'Scrum Master', avatar: '🏁', color: '#ea580c', role: 'Scrum Master', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       this.db.assistants.push(id)
     }
     return ok({ agent_id: id })
@@ -1204,7 +1204,7 @@ export class LocalManagerRepository implements ManagerRepository {
     if (!id) {
       const now = this.db.now()
       id = this.db.id()
-      this.db.agents.push({ id, name: 'product-owner', display_name: 'Product Owner', avatar: '🧩', color: '#0d9488', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
+      this.db.agents.push({ id, name: 'product-owner', display_name: 'Product Owner', avatar: '🧩', color: '#0d9488', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       this.db.assistants.push(id)
     }
     return ok({ agent_id: id })

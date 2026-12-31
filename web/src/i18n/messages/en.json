@@ -664,6 +664,11 @@
     "provider": "Runs on",
     "model": "Model",
     "modelHint": "The models this tool offers on your workers. Empty uses the tool's default.",
+    "modelOf": "Model of {name}",
+    "defaultModel": "Default model",
+    "defaultModelNamed": "{model} (default)",
+    "modelSet": "Now on {model}. Open chats change from their next message.",
+    "modelSetDefault": "Back on its tool's default model. Open chats change from their next message.",
     "permissions": "Permissions",
     "teams": "Teams",
     "projects": "Projects",
@@ -2079,6 +2084,21 @@
       "netlify": "Create, deploy and manage Netlify sites.",
       "stripe": "Look up and manage Stripe customers, products and payments, and search its docs.",
       "memory": "A knowledge graph kept on the worker. Agents already have Scraptron’s notes; use this for linked facts.",
+      "git": "Read, search and commit in Git repositories on the worker, with tools instead of shell commands.",
+      "markitdown": "Turn PDF, Word, Excel, PowerPoint and web pages into Markdown an agent can read. By Microsoft.",
+      "claude-docs": "Search and read the docs of the Claude API and its SDKs.",
+      "claude-code-docs": "Search and read the Claude Code docs: settings, hooks, skills and plugins.",
+      "langchain-docs": "Search and read the LangChain, LangGraph and LangSmith docs.",
+      "astro-docs": "Search the Astro docs.",
+      "nuxt": "Nuxt docs, modules, blog posts and deployment guides.",
+      "angular": "Angular’s best practices, docs and examples, and a look at the project’s setup.",
+      "nx": "Understand an Nx monorepo: its projects, how they depend on each other, tasks and docs.",
+      "clickhouse": "Look at a ClickHouse database: tables and queries, read-only by default.",
+      "airtable": "Read and update Airtable bases, tables and records.",
+      "posthog": "Ask PostHog about product analytics, feature flags, experiments and errors.",
+      "apify": "Get data from websites, maps and social media with Apify’s ready-made scrapers.",
+      "heroku": "Manage Heroku apps, add-ons, logs and Postgres.",
+      "resend": "Send email with Resend, and manage contacts, broadcasts and domains.",
       "time": "The current time, and conversion between time zones."
     }
   },
@@ -2143,6 +2163,7 @@
           "Press New agent: give it a name, a role (it shows beside the name everywhere), the tool it runs on, a model and its instructions.",
           "Permissions decide what it may do without asking. Accept edits is a safe default for chats nobody watches.",
           "Import agents brings in the agent files you already have in Claude Code or Codex.",
+          "Each card shows the tool and the model it works on, by name also when it is the tool's default. Pick another model right there.",
           "Open an agent and press Chat to start a chat with it; pick the project under the box."
         ]
       },
@@ -2152,6 +2173,7 @@
         "steps": [
           "Chat starts a new one with it. Its chats are listed here, and yours are in the sidebar too.",
           "Assign task gives it a task to do on its own; the result waits for your review.",
+          "The model under its name can be changed right there. The tool's default shows its real name after the first chat on it.",
           "Edit changes its tool, model, permissions and instructions. In open chats a new model or permissions count from the next message; a new tool or new instructions are for new chats."
         ]
       },

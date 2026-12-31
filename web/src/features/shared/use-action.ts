@@ -9,7 +9,8 @@ import { useCommand } from './use-command'
 
 /**
  * A write action: runs, shows a toast (success text or the error), then refreshes every query
- * (the data is local and small, so refetching everything is simplest and always right).
+ * (the data is local and small, so refetching everything is simplest and always right). `execute` answers as soon
+ * as the write worked: a dialog closes then, not when every list has come back.
  */
 export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>, success?: (r: R) => string | null) {
   const qc = useQueryClient()
@@ -19,7 +20,6 @@ export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>, s
       const r = await fn(...a)
       const msg = success?.(r)
       if (msg) toast.success(msg)
-      await qc.invalidateQueries()
       return r
     } catch (e) {
       // Errors stay until closed: a toast that arrives after (a notification) would otherwise cover it
@@ -27,7 +27,7 @@ export function useAction<A extends unknown[], R>(fn: (...a: A) => Promise<R>, s
       toast.error(errorMessage(e, t), { duration: Infinity })
       throw e
     }
-  })
+  }, () => qc.invalidateQueries())
 }
 
 /**

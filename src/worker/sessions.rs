@@ -198,6 +198,8 @@ pub(super) struct Sessions {
     /// turn began: put back as they were when it ends (`repo_guard`). A lock of its own: a turn's end is told
     /// while `table` is held.
     watched: Arc<Mutex<HashMap<Uuid, (PathBuf, super::repo_guard::Watch)>>>,
+    /// The model a tool said it runs a chat on, when its agent names none: told with the turn's end.
+    defaults: Arc<Mutex<HashMap<Uuid, String>>>,
     /// Jobs under way (`job`).
     jobs: Arc<AtomicUsize>,
     /// What chats run on this machine beside their agent.
@@ -233,7 +235,7 @@ impl Sessions {
         left::end_left(&root);
         let idle = idle_override().unwrap_or(IDLE_DEFAULT.as_secs());
         let machine = super::machine::Machine::new(out.clone(), root.clone());
-        Sessions { machine, out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default(), jobs: Arc::default() }
+        Sessions { machine, out, root, server, token, table: Arc::default(), idle_secs: Arc::new(AtomicU64::new(idle)), watched: Arc::default(), defaults: Arc::default(), jobs: Arc::default() }
     }
 
     /// The server's setting for this worker (`SCRAPTRON_IDLE_SECS` wins when set).
@@ -377,10 +379,20 @@ impl Sessions {
 
     #[allow(clippy::too_many_arguments)]
     fn status_at(&self, id: Uuid, turn: i64, status: &str, error: &str, branch: String, worktree: String, base_commit: String) {
+        let mut default_model = String::new();
         if matches!(status, "idle" | "failed" | "stopped") {
             self.put_back_git(id);
+            default_model = self.defaults.lock().unwrap().remove(&id).unwrap_or_default();
         }
-        self.out.send(WorkerMsg::Status { session_id: id, status: status.into(), error: error.into(), branch, worktree, base_commit, turn });
+        self.out.send(WorkerMsg::Status { session_id: id, status: status.into(), error: error.into(), branch, worktree, base_commit, turn, default_model });
+    }
+
+    /// The tool said which model this chat runs on. Kept only when the agent names none: then it is what the
+    /// tool's default stands for.
+    fn runs_on(&self, id: Uuid, agent: &AgentSpec, model: Option<String>) {
+        if let Some(m) = model.filter(|m| agent.model.is_empty() && super::models::valid(m)) {
+            self.defaults.lock().unwrap().insert(id, m);
+        }
     }
 
     /// Notes how the project's own repository's git settings and hooks are as an agent's turn begins.
@@ -788,6 +800,7 @@ impl Sessions {
             }
             let mut in_text = false;
             let mut each = |line: String| {
+                self.runs_on(id, agent, super::models::said(&line));
                 for event in claude::parse_line(&line, &mut in_text) {
                     self.emit(id, event);
                 }
@@ -899,7 +912,8 @@ impl Sessions {
         env.push((crate::os::CHAT_MARK.into(), id.to_string()));
         let c = codex::Codex::start(bin, cwd, agent, resume.as_deref(), mcp, skills_root.as_deref(), &env, |child| self.born(id, child)).await?;
         let _ = tokio::fs::write(&thread_file, &c.thread_id).await;
-        let codex::Codex { mut child, stdin, mut lines, thread_id, .. } = c;
+        let codex::Codex { mut child, stdin, mut lines, thread_id, model, .. } = c;
+        self.runs_on(id, agent, model);
         let stdin = Arc::new(tokio::sync::Mutex::new(stdin));
         let thread = Some(thread_id);
         if stdin.lock().await.write_all(prompt_for(&thread, prompt).as_bytes()).await.is_err() {
@@ -1006,6 +1020,7 @@ impl Sessions {
             }
             let mut in_text = false;
             let mut each = |line: String| {
+                self.runs_on(id, agent, super::models::said(&line));
                 for event in gemini::parse_line(&line, &mut in_text) {
                     self.emit(id, event);
                 }

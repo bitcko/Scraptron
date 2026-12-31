@@ -18,7 +18,7 @@ export function seedDemo(db: LocalDb, sessions: LocalSessionRepository) {
     ['dennis', 'Dennis', '', '#14b8a6', 'DevOps'], ['frances', 'Frances', '', '#ec4899', 'Data engineer'], ['alan', 'Alan', '🧠', '#6366f1', 'Researcher']] as const
   const agents = names.map(([name, display_name, avatar, color, role], i) => ({
     id: db.id(), name, display_name, avatar, color, role, description: '', instructions: '', provider: i % 3 === 2 ? ('codex' as const) : ('claude' as const),
-    model: i % 3 === 2 ? 'gpt-5-codex' : 'sonnet', permission_mode: 'acceptEdits' as const, git_access: i < 2, local: '' as const, source: 'app' as const, ...stamp,
+    model: i % 3 === 2 ? 'gpt-5-codex' : 'sonnet', default_model: '', permission_mode: 'acceptEdits' as const, git_access: i < 2, local: '' as const, source: 'app' as const, ...stamp,
   }))
   db.agents.push(...agents)
   const team = { id: db.id(), name: 'Platform', description: 'Core services.', color: '#5038d7', ...stamp }

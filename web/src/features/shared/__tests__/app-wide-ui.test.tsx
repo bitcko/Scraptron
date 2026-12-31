@@ -24,7 +24,7 @@ const NOW = '2026-12-09T10:00:00.000Z'
 function seed() {
   const db = new LocalDb()
   const agent = (id: string, name: string, display_name = '', role = '', provider: 'claude' | 'codex' = 'claude') =>
-    db.agents.push({ id, name, display_name, avatar: '', color: '#4f6bed', role, description: '', instructions: '', provider, model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
+    db.agents.push({ id, name, display_name, avatar: '', color: '#4f6bed', role, description: '', instructions: '', provider, model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
   agent('a1', 'backend-dev', 'José', 'Backend engineer')
   agent('a2', 'reviewer', 'Linus', 'Reviewer', 'codex')
   agent('a3', 'writer', 'Grace', 'Docs')
@@ -145,7 +145,7 @@ describe('Floating agent', () => {
     const user = userEvent.setup()
     const db = seed()
     for (let i = 10; i < 22; i++)
-      db.agents.push({ id: `b${i}`, name: `helper-${i}`, display_name: `Helper ${i}`, avatar: '', color: '#4f6bed', role: '', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
+      db.agents.push({ id: `b${i}`, name: `helper-${i}`, display_name: `Helper ${i}`, avatar: '', color: '#4f6bed', role: '', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
     const r = renderApp(<AgentCompanion />, { db })
     await withChats(r, [
       chat({ agent_id: 'a2', status: 'running', updated_at: '2026-12-09T09:30:00Z' }),
@@ -177,7 +177,7 @@ describe('Floating agent', () => {
 
   it('follows the Product Owner too, though it is not in the agents list', async () => {
     const db = seed()
-    db.agents.push({ id: 'po', name: 'product-owner-1', display_name: 'Product Owner', avatar: '🧩', color: '#0e9f6e', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
+    db.agents.push({ id: 'po', name: 'product-owner-1', display_name: 'Product Owner', avatar: '🧩', color: '#0e9f6e', role: 'Product Owner', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: NOW, updated_at: NOW })
     db.assistants.push('po')
     const r = renderApp(<AgentCompanion />, { db })
     await screen.findByRole('button', { name: /^CEO Manager, resting/ })

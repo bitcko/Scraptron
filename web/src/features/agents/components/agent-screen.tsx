@@ -16,6 +16,7 @@ import { ownsAgent } from '@/domain/services'
 import { useMe } from '@/features/auth/use-auth'
 import { PROVIDERS, TOOL_INFO, type Provider } from '@/domain/models'
 import { AgentFormDialog } from './agent-form'
+import { AgentModel } from './agent-model'
 import { AgentTasks } from '@/features/office/components/agent-tasks'
 import { AgentMemoryCard } from '@/features/memory/memory-cards'
 import { AssignWizard } from '@/features/tasks/components/assign-wizard'
@@ -75,7 +76,7 @@ export function AgentScreen() {
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 <ProviderBadge provider={a.provider} local={a.local} />
                 <Badge>{t(`Modes.${a.permission_mode}`)}</Badge>
-                {a.model && <Badge>{a.model}</Badge>}
+                <AgentModel agent={a} />
                 {PROVIDERS.map((p) => IMPORTED_FROM[p] && a.source === TOOL_INFO[p].importSource && <Badge key={p} tone="violet">{t(`Agents.${IMPORTED_FROM[p]}`)}</Badge>)}
                 {vm.agentTeams.map((tm) => (
                   <span key={tm.id} className="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 text-[12px]">

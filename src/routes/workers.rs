@@ -473,6 +473,29 @@ fn hopeless(e: &sqlx::Error) -> bool {
     }
 }
 
+/// Keeps what a tool's default model turned out to be on this worker, for the agents that name none. A name the
+/// web couldn't have sent (a worker is its person's machine, not Scraptron's) is left out.
+async fn note_default_model(s: &AppState, worker: Uuid, session: Uuid, model: &str) -> Result<(), sqlx::Error> {
+    if !crate::worker::models::valid(model) {
+        return Ok(());
+    }
+    let before: Option<String> = sqlx::query_scalar("SELECT d.model FROM worker_default_models d JOIN sessions s ON s.provider = d.provider WHERE d.worker_id = $1 AND s.id = $2").bind(worker).bind(session).fetch_optional(&s.db).await?;
+    sqlx::query(
+        "INSERT INTO worker_default_models (worker_id, provider, model) SELECT $1, provider, $3 FROM sessions WHERE id = $2
+         ON CONFLICT (worker_id, provider) DO UPDATE SET model = EXCLUDED.model, seen_at = now()",
+    )
+    .bind(worker)
+    .bind(session)
+    .bind(model)
+    .execute(&s.db)
+    .await?;
+    // Another name than before: open pages show it.
+    if before.as_deref() != Some(model) {
+        s.hub.emit(UiEvent::Worker { worker_id: worker, online: s.hub.is_online(worker) });
+    }
+    Ok(())
+}
+
 /// One message from a worker (public for the API tests, which stand in for its socket).
 pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), sqlx::Error> {
     // A worker speaks only for the sessions it runs.
@@ -539,10 +562,12 @@ pub async fn handle(s: &AppState, worker_id: Uuid, m: WorkerMsg) -> Result<(), s
             worktree,
             base_commit,
             turn,
+            default_model,
         } => {
             if !["starting", "running", "idle", "stopped", "failed"].contains(&status.as_str()) {
                 return Ok(());
             }
+            note_default_model(s, worker_id, session_id, &default_model).await?;
             // About an earlier turn (it was resent, or its process ended late): the current one goes on.
             let now: i64 = sqlx::query_scalar("SELECT turn FROM sessions WHERE id = $1").bind(session_id).fetch_one(&s.db).await?;
             if turn != 0 && turn != now {

@@ -1489,7 +1489,7 @@ impl World {
         scraptron::routes::workers::handle(&self.state, worker, m).await.unwrap();
     }
     async fn reports(&self, worker: Uuid, session: Uuid, status: &str) {
-        self.says(worker, WorkerMsg::Status { session_id: session, status: status.into(), error: String::new(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0 }).await;
+        self.says(worker, WorkerMsg::Status { session_id: session, status: status.into(), error: String::new(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0, default_model: String::new() }).await;
     }
     /// Waits (the server settles turns in the background) until `status` of a task is as expected.
     async fn task_becomes(&self, task: Uuid, status: &str) {
@@ -1570,7 +1570,7 @@ async fn a_worker_cannot_touch_another_workers_chats(db: PgPool) {
         w.says(theirs, WorkerMsg::Event { session_id: chat, event }).await;
     }
     for st in ["failed", "stopped", "idle"] {
-        w.says(theirs, WorkerMsg::Status { session_id: chat, status: st.into(), error: "forged".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0 }).await;
+        w.says(theirs, WorkerMsg::Status { session_id: chat, status: st.into(), error: "forged".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0, default_model: String::new() }).await;
     }
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     assert_eq!(w.messages(chat).await, vec![], "nothing written into the chat");
@@ -2095,7 +2095,7 @@ async fn a_task_is_linked_to_its_chat_before_the_agent_starts(db: PgPool) {
         while let Some(m) = rx.recv().await {
             if let ServerMsg::Run { session_id, .. } = m {
                 let linked: Option<Uuid> = sqlx::query_scalar("SELECT id FROM tasks WHERE session_id = $1 AND status = 'running'").bind(session_id).fetch_optional(&db).await.unwrap();
-                scraptron::routes::workers::handle(&state, wid, WorkerMsg::Status { session_id, status: "failed".into(), error: "no claude".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0 }).await.unwrap();
+                scraptron::routes::workers::handle(&state, wid, WorkerMsg::Status { session_id, status: "failed".into(), error: "no claude".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0, default_model: String::new() }).await.unwrap();
                 return (linked, rx);
             }
         }
@@ -2599,7 +2599,7 @@ async fn a_null_character_stops_nothing(db: PgPool) {
     let chat = runs(&mut rx).remove(0).0;
     w.says(wid, WorkerMsg::Event { session_id: chat, event: SessionEvent::Tool { summary: "a\u{0}b".into(), detail: Some(json!({"x\u{0}": ["y\u{0}z"]})) } }).await;
     w.says(wid, WorkerMsg::Event { session_id: chat, event: SessionEvent::TextDelta { text: "te\u{0}xt".into() } }).await;
-    w.says(wid, WorkerMsg::Status { session_id: chat, status: "failed".into(), error: "bad\u{0}".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0 }).await;
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "failed".into(), error: "bad\u{0}".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 0, default_model: String::new() }).await;
     assert_eq!(w.status(chat).await, "failed");
     assert!(w.messages(chat).await.iter().any(|m| m.1 == "text"));
 }
@@ -2820,7 +2820,7 @@ async fn an_end_that_could_only_half_be_saved_is_dealt_with_when_sent_again(db: 
     let t = task(&w, sara, "Login").await;
     Call::new("POST", &format!("/api/tasks/{t}/start")).send(&w.app).await;
     let chat = runs(&mut rx).remove(0).0;
-    let failed = || WorkerMsg::Status { session_id: chat, status: "failed".into(), error: "no claude".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 1 };
+    let failed = || WorkerMsg::Status { session_id: chat, status: "failed".into(), error: "no claude".into(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 1, default_model: String::new() };
     sqlx::query("ALTER TABLE session_messages RENAME TO away").execute(&w.db).await.unwrap();
     assert!(scraptron::routes::workers::handle(&w.state, wid, failed()).await.is_err());
     sqlx::query("ALTER TABLE away RENAME TO session_messages").execute(&w.db).await.unwrap();
@@ -8052,7 +8052,7 @@ async fn a_chat_keeps_to_its_projects_account(db: PgPool) {
     assert_eq!(st, StatusCode::CREATED, "{v}");
     let chat = id_of(&v);
     assert_eq!(next_run(&mut rx).account, None);
-    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1 }).await;
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1, default_model: String::new() }).await;
     // The project moves to an account on the same machine. The chat's history is in the old login's folder, so
     // it doesn't go on quietly as a new conversation: it says to start a new chat.
     let acc = w.ready_account(wid, "claude", "Work").await;
@@ -8069,13 +8069,13 @@ async fn a_chat_keeps_to_its_projects_account(db: PgPool) {
     assert_eq!(next_run(&mut rx).account, Some(acc));
     let (_, new) = Call::new("GET", &format!("/api/sessions/{chat}")).as_user(&w.cookie).send(&w.app).await;
     assert_eq!(new["account_label"], "Work");
-    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1 }).await;
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 1, default_model: String::new() }).await;
     let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
     assert!(st.is_success(), "{st} {e}");
     assert_eq!(next_run(&mut rx).account, Some(acc));
     // Back to Default: the Work chat stops too, rather than going on with the default login.
     sqlx::query("DELETE FROM project_accounts").execute(&w.db).await.unwrap();
-    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 2 }).await;
+    w.says(wid, WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: "b".into(), worktree: "/tmp/wt".into(), base_commit: String::new(), turn: 2, default_model: String::new() }).await;
     let (st, e) = Call::new("POST", &format!("/api/sessions/{chat}/messages")).as_user(&w.cookie).json(json!({"prompt": "again"})).send(&w.app).await;
     assert_eq!(st, StatusCode::CONFLICT, "{e}");
     assert_eq!(e["error"], "This project now runs Claude Code on its default login. Start a new chat for it.");
@@ -8923,4 +8923,37 @@ async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPoo
     let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
     let chat = w.session(mgr, w.owner, box_, "running").await;
     assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open)).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn an_agent_shows_the_name_of_its_tools_default_model(db: PgPool) {
+    let w = world(db).await;
+    let agent = w.agent(json!({"name": "dev"})).await;
+    let named = w.agent(json!({"name": "named", "model": "sonnet"})).await;
+    let codex = w.agent(json!({"name": "coder", "provider": "codex"})).await;
+    let (wid, _rx) = w.worker("Mac", w.owner, 8).await;
+    let read = async |id: Uuid| Call::new("GET", &format!("/api/agents/{id}")).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(read(agent).await.1["default_model"], "", "no chat ran yet");
+    let (st, v) = Call::new("POST", "/api/sessions").as_user(&w.cookie).json(json!({"agent_id": agent, "project_id": w.project, "prompt": "hi"})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    let chat = id_of(&v);
+    let ended = |m: &str| WorkerMsg::Status { session_id: chat, status: "idle".into(), error: String::new(), branch: String::new(), worktree: String::new(), base_commit: String::new(), turn: 1, default_model: m.into() };
+    // A name that couldn't go on a command line is left out.
+    w.says(wid, ended("--bad model")).await;
+    assert_eq!(read(agent).await.1["default_model"], "");
+    w.says(wid, ended("claude-opus-5-5")).await;
+    let (_, a) = read(agent).await;
+    assert_eq!((&a["model"], &a["default_model"]), (&json!(""), &json!("claude-opus-5-5")));
+    assert_eq!(read(named).await.1["model"], "sonnet");
+    assert_eq!(read(codex).await.1["default_model"], "", "another tool's default isn't known from it");
+    // A new chat's model picker names it too.
+    let (_, o) = Call::new("GET", &format!("/api/sessions/options?agent_id={agent}&project_id={}", w.project)).as_user(&w.cookie).send(&w.app).await;
+    assert_eq!(o["default_model"], "claude-opus-5-5", "{o}");
+    // It outlives the chat, and an older worker (which says nothing) doesn't take it away.
+    w.says(wid, ended("")).await;
+    sqlx::query("DELETE FROM sessions").execute(&w.db).await.unwrap();
+    assert_eq!(read(agent).await.1["default_model"], "claude-opus-5-5");
+    // Picking a model changes only that.
+    let (st, a) = Call::new("PATCH", &format!("/api/agents/{agent}")).as_user(&w.cookie).json(json!({"model": "haiku"})).send(&w.app).await;
+    assert_eq!((st, &a["model"], &a["name"]), (StatusCode::OK, &json!("haiku"), &json!("dev")));
 }

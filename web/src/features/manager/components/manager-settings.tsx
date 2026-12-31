@@ -99,7 +99,7 @@ export function AssistantSettingsDialog({ who, open, onOpenChange }: DialogProps
             className="flex flex-col gap-4"
             noValidate
             onSubmit={handleSubmit(async (vals) => {
-              await save.execute(vals)
+              if ((await save.execute(vals)) !== undefined) onOpenChange(false)
             })}
           >
             <div className="flex items-start gap-3 rounded-xl border border-line bg-surface-2 p-3 text-[13px]" role="status">

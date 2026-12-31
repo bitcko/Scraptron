@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils'
 import type { AgentState } from '@/domain/services'
 import { useAgentsViewModel } from '../use-agents-view-model'
 import { AgentFormDialog } from './agent-form'
+import { AgentModel } from './agent-model'
 import { ImportAgentsDialog } from './import-dialog'
 import { PageGuide } from '@/features/shared/page-guide'
 import { AgentName } from '@/features/shared/agent-name'
@@ -78,23 +79,25 @@ export function AgentsScreen() {
                       {g.agents.map((a) => {
                         const st = vm.statusOf(a.id)
                         return (
-                          <Link key={a.id} to={routes.agent(a.id)} className={cn('group flex gap-3 rounded-xl border bg-surface p-3.5 transition hover:border-accent/50 hover:shadow-sm', st.state === 'working' ? 'border-ok/50' : 'border-line')}>
+                          <div key={a.id} className={cn('group relative flex gap-3 rounded-xl border bg-surface p-3.5 transition hover:border-accent/50 hover:shadow-sm', st.state === 'working' ? 'border-ok/50' : 'border-line')}>
                             <span className="relative h-fit shrink-0">
                               <AgentAvatar agent={a} size={40} />
                               {vm.statusReady && <AgentStateDot decorative state={st.state} className="absolute -right-0.5 -bottom-0.5" />}
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
-                                <p className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent"><AgentName agent={a} /></p>
+                                {/* The whole card opens the agent; the model picker sits above that link. */}
+                                <Link to={routes.agent(a.id)} className="min-w-0 flex-1 truncate font-semibold group-hover:text-accent after:absolute after:inset-0 after:rounded-xl"><AgentName agent={a} /></Link>
                                 {vm.statusReady && <AgentStateBadge status={st} />}
                               </div>
                               <p className="truncate text-[12.5px] text-muted">{st.state === 'working' && st.title ? s('workingOn', { title: st.title }) : [a.display_name && a.name, a.description].filter(Boolean).join(' · ')}</p>
                               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                                 <ProviderBadge provider={a.provider} local={a.local} />
+                                <span className="relative z-10 max-w-full"><AgentModel agent={a} /></span>
                                 <span className="text-[12px] text-muted">{t('openTasks', { n: a.open_tasks })}</span>
                               </div>
                             </div>
-                          </Link>
+                          </div>
                         )
                       })}
                     </div>

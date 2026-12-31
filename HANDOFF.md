@@ -1,6 +1,16 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-29): an agent's role beside its name
+## Latest (2026-12-31): dialogs close, models by name, a bigger library
+
+Branch `fix/dialogs-close-and-library`. Migration `0065_default_models.sql`; the worker changed; no new dependency.
+
+- **Dialogs close when what they asked for is done.** `useCommand` answered `undefined` both for a failure and for a success with nothing to return, so deleting a task, project or agent and turning off 2FA left their dialogs open. A success without a value is now `true`. `useAction` no longer waits for every query to load again before it answers. The CEO Manager's, Product Owner's and Scrum Master's settings close on Save.
+- **Each agent's tool and model** on its card and page (`agent-model.tsx`); its owner changes the model there. A default shows by its real name: the worker sends `default_model` with the end of a turn, kept per machine and tool in `worker_default_models`.
+- **Starter library:** 15 more MCP servers (54) and 10 more skills (41).
+- Not covered: a default has no name until a chat ran on that tool and machine, Antigravity CLI never names its own, and the CEO Manager's default isn't shown. The new MCP servers' packages and addresses were checked to exist, not used with a real key.
+- Checked live on a throwaway server: real Claude Code and Codex agents each showed their default's name after one message; Agents in dark at 1440 px and in light at 390 px. Tests: `dialogs-close.test.tsx`, `agent-model.test.tsx`, `an_agent_shows_the_name_of_its_tools_default_model`.
+
+## 2026-12-29: an agent's role beside its name
 
 Branch `feat/agent-role-labels`. No migration, no worker change.
 

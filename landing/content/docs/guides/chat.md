@@ -11,6 +11,8 @@ The app opens on a new chat; **New chat** in the sidebar brings you back to it. 
 - **Worker:** **Any worker** lets Scraptron pick one that can run it. Or choose a machine: the chat then runs there or tells you why it can't, never somewhere else. A project whose files are on one machine always runs there.
 - **Model:** the agent's own, one from the list, or **Other model…** to name one.
 
+An agent's own model shows on **Agents** and on its page, by name even when it is its tool's default. Pick another there and its new chats use it. A default shows as **Default model** until the agent's tool has answered once on that machine; Antigravity CLI doesn't name its default.
+
 Once it has started, a chat stays on its machine, because the agent's files are there. Its model can still change, from your next message.
 
 ::shot chat-home | A new chat: the agent, project, worker and model under the box, and your chats in the sidebar

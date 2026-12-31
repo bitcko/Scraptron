@@ -1,6 +1,15 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-31): dialogs close, models by name, a bigger library
+## Latest (2026-12-31): the assistants change the board and import issues
+
+Branch `feat/assistants-board-and-issues` (on top of `fix/dialogs-close-and-library`). No migration, no worker change.
+
+- **One module for all three:** `src/routes/pm_board.rs` (`/api/pm/board/*`) and `board_tools` in `src/mcp.rs`: `add_card`, `update_card`, `move_card` for the CEO Manager, the Product Owner and the Scrum Master; `list_issues`, `import_issues` for the first two. They call the board's and the import dialog's own functions as the chat's person.
+- **Stays the person's:** approving proposed cards, accepting reviewed ones, and starting work while plan approval is "ask" or on a project they don't manage. A proposed, queued or running card keeps its brief and agent. Imported text is read from GitHub again, never taken from the assistant.
+- Not there: commenting on or closing issues, and pull requests (an agent with GitHub access does those).
+- Test: `the_assistants_change_the_board_and_import_issues` (a fake worker answers for GitHub). Live on a throwaway server, a real CEO Manager added and moved cards and was refused starting one, and a real Product Owner labelled and estimated a card. Issues weren't tried against a real repository.
+
+## 2026-12-31: dialogs close, models by name, a bigger library
 
 Branch `fix/dialogs-close-and-library`. Migration `0065_default_models.sql`; the worker changed; no new dependency.
 

@@ -22,6 +22,16 @@ Every project has a Kanban board, on its page's **Board** tab. Moving a card doe
 
 ::shot board | A project's board with cards in To do, Running and Review
 
+## Let an assistant do it
+
+Ask the CEO Manager, or a project's Product Owner or Scrum Master, to "move Dark mode to the top of To do" or "label the login cards bug". They add, edit, move and reorder cards.
+
+Some things stay yours:
+
+- **Approving** proposed cards and **accepting** finished ones (Review → Done).
+- **Starting work**, while **Plan approval** in the CEO Manager's settings waits for you. With another choice there, they can start cards too.
+- What an agent was told: a queued or running card keeps its title, description and agent.
+
 ## Stories and subtasks
 
 A task has a **Kind**: Task, Epic, Story or Subtask. Stories have **Done when** criteria and **Points**; their subtasks are what agents start. A story is done when everything under it is.

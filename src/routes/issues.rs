@@ -52,24 +52,30 @@ pub(super) async fn git_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiRes
 }
 
 #[derive(Serialize)]
-struct Listed {
+pub(super) struct Listed {
     #[serde(flatten)]
-    issue: Issue,
+    pub issue: Issue,
     /// Already in this project (a task came from it).
-    imported: bool,
+    pub imported: bool,
 }
 
 /// `GET /api/projects/{id}/issues`: the repository's issues, listed by a worker with its own `gh`, each
 /// marked when it is already imported.
 async fn list(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Query(f): Query<IssueFilter>) -> ApiResult<Json<Value>> {
-    let (repo_url, preferred) = git_project(&s, &actor, id).await?;
+    let (repo, issues) = list_for(&s, &actor, id, f).await?;
+    Ok(Json(json!({ "repo": repo, "issues": issues })))
+}
+
+/// The repository (`owner/name`) of project `id` and its issues that fit `f`, for `actor`.
+pub(super) async fn list_for(s: &AppState, actor: &Actor, id: Uuid, f: IssueFilter) -> ApiResult<(String, Vec<Listed>)> {
+    let (repo_url, preferred) = git_project(s, actor, id).await?;
     // The project's machine, else this one, else any you may use.
     let local: Option<Uuid> = sqlx::query_scalar("SELECT id FROM workers WHERE is_local").fetch_optional(&s.db).await?;
     let mut order: Vec<Uuid> = preferred.into_iter().chain(local).collect();
     order.extend(s.hub.online());
     let mut worker = None;
     for w in order {
-        if s.hub.is_online(w) && super::workers::can_run(&s, &actor, w).await {
+        if s.hub.is_online(w) && super::workers::can_run(s, actor, w).await {
             worker = Some(w);
             break;
         }
@@ -90,7 +96,7 @@ async fn list(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Que
         .fetch_all(&s.db)
         .await?;
     let listed: Vec<Listed> = issues.into_iter().map(|i| Listed { imported: taken.contains(&issue_ref(&repo, i.number)), issue: i }).collect();
-    Ok(Json(json!({ "repo": repo, "issues": listed })))
+    Ok((repo, listed))
 }
 
 /// A new issue, as people and the manager write it.
@@ -174,11 +180,11 @@ async fn create(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ImportInput {
-    repo: String,
+pub(super) struct ImportInput {
+    pub repo: String,
     /// `as_is` (one backlog task per issue) or `refine` (the Product Owner proposes stories).
-    mode: String,
-    issues: Vec<Issue>,
+    pub mode: String,
+    pub issues: Vec<Issue>,
 }
 
 /// GitHub labels as task labels: lower case, short, without commas, at most 10.
@@ -191,7 +197,11 @@ fn labels_of(labels: &[String]) -> Vec<String> {
 /// in the backlog (labels kept, a link back); issues already imported are skipped. To refine, they go to the
 /// person's Product Owner, whose stories wait for approval on the project page.
 async fn import(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<ImportInput>) -> ApiResult<Json<Value>> {
-    git_project(&s, &actor, id).await?;
+    Ok(Json(import_for(&s, &actor, id, i).await?))
+}
+
+pub(super) async fn import_for(s: &AppState, actor: &Actor, id: Uuid, i: ImportInput) -> ApiResult<Value> {
+    git_project(s, actor, id).await?;
     let repo = i.repo.trim().to_string();
     if !valid_repo(&repo) {
         return Err(AppError::bad("The repository must be owner/name, as the issue list gives it."));
@@ -236,7 +246,7 @@ async fn import(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
                 (a, 0) => format!("{a} added to the backlog."),
                 (a, k) => format!("{a} added to the backlog; {k} were already there."),
             };
-            Ok(Json(json!({ "added": added, "skipped": skipped, "message": message })))
+            Ok(json!({ "added": added, "skipped": skipped, "message": message }))
         }
         "refine" => {
             let po = super::product_owner::product_owner_for(&s.db, actor.id).await?;
@@ -263,12 +273,12 @@ async fn import(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
                 .await?;
             let session = match chat {
                 Some(c) => {
-                    sessions::send_or_queue(&s, c, &prompt, Some(actor.id)).await?;
+                    sessions::send_or_queue(s, c, &prompt, Some(actor.id)).await?;
                     c
                 }
-                None => sessions::start_chat(&s, &actor, NewChat { auto: true, ..NewChat::new(po, Some(id), &prompt) }).await?,
+                None => sessions::start_chat(s, actor, NewChat { auto: true, ..NewChat::new(po, Some(id), &prompt) }).await?,
             };
-            Ok(Json(json!({ "session_id": session, "message": format!("The Product Owner is turning {} issues into stories. They'll wait for your approval on the project page.", i.issues.len()) })))
+            Ok(json!({ "session_id": session, "message": format!("The Product Owner is turning {} issues into stories. They'll wait for your approval on the project page.", i.issues.len()) }))
         }
         _ => Err(AppError::bad("Mode is as_is or refine.")),
     }

@@ -17,6 +17,8 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 - set up your company: teams, agents, skills and MCP servers. Hiring or removing an agent, deleting a team, adding an MCP server, changing a project's repository and archiving a project wait for your approval;
 - give a task to another agent, cancel it or start it again;
 - write a GitHub issue on a project's repository (it waits for your approval);
+- list a repository's issues, filtered by state, label, milestone, assignee or words, and import the ones you choose;
+- change the board: add cards, edit them, move them between columns and reorder them;
 - remember what you tell it about how you like to work;
 - ask you questions as a card when it needs a decision.
 
@@ -74,6 +76,8 @@ What the setting approves starts exactly as if you had pressed **Approve**: same
 ## GitHub issues
 
 Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits in the chat with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
+
+Ask "which open bugs mention login?" and it lists the issues that fit. "Import 12 and 15" puts them in the backlog, as they are or refined into stories by the Product Owner. An issue is never imported twice. It can't comment on or close issues: an agent with GitHub access does that.
 
 You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub** on its **Board** tab. Labels must already exist in the repository.
 

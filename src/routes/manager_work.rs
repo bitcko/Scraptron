@@ -47,7 +47,7 @@ pub fn pm() -> Router<AppState> {
 
 /// A project the person can see, by name or id, with at least `min` on it. Archived ones count (they can be
 /// brought back).
-async fn project_named(s: &AppState, actor: &Actor, text: &str, min: Role, to: &str) -> ApiResult<(Uuid, String)> {
+pub(super) async fn project_named(s: &AppState, actor: &Actor, text: &str, min: Role, to: &str) -> ApiResult<(Uuid, String)> {
     let text = text.trim();
     if text.is_empty() {
         return Err(AppError::bad("Say which project (`project`)."));

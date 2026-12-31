@@ -4608,6 +4608,135 @@ async fn fetch_issues(w: &World, wid: Uuid, rx: &mut UnboundedReceiver<ServerMsg
     call.await.unwrap()
 }
 
+/// The CEO Manager, the Product Owner and the Scrum Master change the board and bring issues in as their
+/// person, and leave to that person what is theirs: approving, accepting, and (as set) starting work.
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_assistants_change_the_board_and_import_issues(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    sqlx::query("UPDATE projects SET workspace_kind = 'git', repo_url = 'https://github.com/me/app' WHERE id = $1").bind(w.project).execute(&w.db).await.unwrap();
+    let other: Uuid = sqlx::query_scalar("INSERT INTO projects (name, owner_id) SELECT 'Other', owner_id FROM projects WHERE id = $1 RETURNING id").bind(w.project).fetch_one(&w.db).await.unwrap();
+    let agent_of = |v: Value| Uuid::parse_str(v["agent_id"].as_str().unwrap()).unwrap();
+    let po = agent_of(by(&w.cookie, "GET", "/api/product-owner").send(&w.app).await.1);
+    let sm = agent_of(by(&w.cookie, "GET", "/api/scrum-master").send(&w.app).await.1);
+    scraptron::routes::manager::ensure_manager(&w.db).await.unwrap();
+    let manager: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let approval = |mode: &'static str| {
+        let db = w.db.clone();
+        async move { sqlx::query("UPDATE agents SET plan_approval = $2 WHERE id = $1").bind(manager).bind(mode).execute(&db).await.unwrap() }
+    };
+    approval("ask").await;
+    let (m, p, sc) = (w.session(manager, w.owner, wid, "running").await, w.session(po, w.owner, wid, "running").await, w.session(sm, w.owner, wid, "running").await);
+    sqlx::query("UPDATE sessions SET project_id = NULL WHERE id = $1").bind(m).execute(&w.db).await.unwrap();
+    let project = w.project.to_string();
+    let status = |id: Uuid| {
+        let db = w.db.clone();
+        async move { sqlx::query_scalar::<_, String>("SELECT status FROM tasks WHERE id = $1").bind(id).fetch_one(&db).await.unwrap() }
+    };
+    let card = |v: &Value| Uuid::parse_str(v["task"]["id"].as_str().unwrap()).unwrap();
+
+    // Adding: to the backlog. The manager names the project, the others have theirs.
+    assert_eq!(w.pm(m, "POST", "/api/pm/board/cards", Some(json!({"title": "Export"}))).await.0, StatusCode::BAD_REQUEST, "which project?");
+    let (s, v) = w.pm(m, "POST", "/api/pm/board/cards", Some(json!({"project": project, "title": "Export", "agent": "Sara", "points": 3}))).await;
+    assert_eq!((s, v["task"]["status"].as_str(), v["task"]["agent"].as_str()), (StatusCode::OK, Some("backlog"), Some("sara")), "{v}");
+    let export = card(&v);
+    let (s, v) = w.pm(p, "POST", "/api/pm/board/cards", Some(json!({"title": "Dark mode"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let dark = card(&v);
+
+    // Changing and moving, by id or title.
+    let (s, v) = w.pm(sc, "PATCH", "/api/pm/board/cards", Some(json!({"task": "dark mode", "priority": "high", "labels": ["ui"]}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (priority, labels): (String, Vec<String>) = sqlx::query_as("SELECT priority, labels FROM tasks WHERE id = $1").bind(dark).fetch_one(&w.db).await.unwrap();
+    assert_eq!((priority.as_str(), labels), ("high", vec!["ui".to_string()]));
+    let mv = |chat: Uuid, body: Value| {
+        let w = &w;
+        async move { w.pm(chat, "POST", "/api/pm/board/cards/move", Some(body)).await }
+    };
+    for (chat, id) in [(p, dark), (sc, export)] {
+        assert_eq!(mv(chat, json!({"task": id, "column": "to do"})).await.0, StatusCode::OK);
+        assert_eq!(status(id).await, "approved");
+    }
+    let order = || {
+        let (db, project) = (w.db.clone(), w.project);
+        async move { sqlx::query_scalar::<_, Uuid>("SELECT id FROM tasks WHERE project_id = $1 AND status = 'approved' ORDER BY position").bind(project).fetch_all(&db).await.unwrap() }
+    };
+    assert_eq!(order().await, [export, dark]);
+    assert_eq!(mv(p, json!({"task": dark, "column": "to do", "above": "Export"})).await.0, StatusCode::OK);
+    assert_eq!(order().await, [dark, export]);
+    assert_eq!(mv(p, json!({"task": dark, "column": "nowhere"})).await.0, StatusCode::BAD_REQUEST);
+
+    // Starting: the person's, until their setting says otherwise.
+    for column in ["running", "queued"] {
+        let (s, v) = mv(m, json!({"task": export, "column": column})).await;
+        assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    }
+    assert_eq!(status(export).await, "approved");
+    approval("all").await;
+    let (s, v) = mv(m, json!({"task": export, "column": "running"})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(["running", "queued"].contains(&status(export).await.as_str()));
+    assert_eq!(w.pm(m, "PATCH", "/api/pm/board/cards", Some(json!({"task": export, "description": "Something else"}))).await.0, StatusCode::CONFLICT, "its brief stays");
+
+    // Approving and accepting: always the person's.
+    for (from, to) in [("proposed", "to do"), ("proposed", "running"), ("review", "done"), ("review", "to do"), ("backlog", "review")] {
+        sqlx::query("UPDATE tasks SET status = $2 WHERE id = $1").bind(dark).bind(from).execute(&w.db).await.unwrap();
+        assert!(mv(m, json!({"task": dark, "column": to})).await.0.is_client_error(), "{from} to {to}");
+        assert_eq!(status(dark).await, from);
+    }
+
+    // The other two stay on their project; other agents have none of this.
+    let far: Uuid = sqlx::query_scalar("INSERT INTO tasks (project_id, title, status) VALUES ($1, 'Far', 'backlog') RETURNING id").bind(other).fetch_one(&w.db).await.unwrap();
+    for chat in [p, sc] {
+        assert_eq!(mv(chat, json!({"task": far, "column": "to do", "project": "Other"})).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(mv(m, json!({"task": far, "column": "to do"})).await.0, StatusCode::OK);
+    let agents = w.session(sara, w.owner, wid, "running").await;
+    assert_eq!(mv(agents, json!({"task": far, "column": "backlog"})).await.0, StatusCode::FORBIDDEN);
+
+    // Issues: filtered, then brought in by number with the text GitHub has.
+    let issue = |n: u64, title: &str| scraptron::protocol::Issue { number: n, title: title.into(), body: "It crashes".into(), url: format!("https://github.com/me/app/issues/{n}"), ..Default::default() };
+    let all = vec![issue(7, "Login crash"), issue(8, "Export to CSV")];
+    let asking = |chat: Uuid, method: &'static str, path: String, body: Option<Value>| {
+        let (app, token) = (w.app.clone(), w.state.security.pm_token_for(chat));
+        tokio::spawn(async move {
+            let mut r = Request::builder().method(method).uri(path).header("host", "localhost:4780").header("x-scraptron-pm-session", chat.to_string()).header("x-scraptron-pm-token", token);
+            if body.is_some() {
+                r = r.header("content-type", "application/json");
+            }
+            let res = app.oneshot(r.body(body.map_or(Body::empty(), |b| Body::from(b.to_string()))).unwrap()).await.unwrap();
+            let st = res.status();
+            let bytes = res.into_body().collect().await.unwrap().to_bytes();
+            (st, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+        })
+    };
+    let asked = |m: ServerMsg| if let ServerMsg::ListIssues { request_id, filter, .. } = m { Some((request_id, filter)) } else { None };
+    let answer = |request_id: Uuid| WorkerMsg::Issues { request_id, ok: true, repo: "me/app".into(), issues: all.clone(), error: String::new() };
+
+    let call = asking(m, "GET", format!("/api/pm/board/issues?project={project}&state=open&label=bug&search=LOGIN%20crash"), None);
+    let (id, f) = next_msg(&mut rx, asked).await.expect("the worker was asked");
+    assert_eq!((f.state.as_str(), f.label.as_str()), ("open", "bug"));
+    w.says(wid, answer(id)).await;
+    let (s, v) = call.await.unwrap();
+    assert_eq!((s, v["found"].as_u64(), v["issues"][0]["number"].as_u64(), v["issues"][0]["imported"].as_bool()), (StatusCode::OK, Some(1), Some(7), Some(false)), "{v}");
+
+    for (chat, numbers, want, n) in [(p, json!([7]), StatusCode::OK, 1i64), (m, json!([7, 8]), StatusCode::OK, 2), (m, json!([99]), StatusCode::BAD_REQUEST, 2)] {
+        let mut body = json!({"numbers": numbers});
+        if chat == m {
+            body["project"] = json!(project);
+        }
+        let call = asking(chat, "POST", "/api/pm/board/issues/import".into(), Some(body));
+        let (id, _) = next_msg(&mut rx, asked).await.expect("the worker was asked");
+        w.says(wid, answer(id)).await;
+        let (s, v) = call.await.unwrap();
+        assert_eq!(s, want, "{v}");
+        let have: i64 = sqlx::query_scalar("SELECT count(*) FROM tasks WHERE project_id = $1 AND source = 'github' AND status = 'backlog'").bind(w.project).fetch_one(&w.db).await.unwrap();
+        assert_eq!(have, n, "each once");
+    }
+    assert_eq!(w.pm(sc, "GET", "/api/pm/board/issues", None).await.0, StatusCode::FORBIDDEN);
+}
+
 /// Waits for the first server message `pick` accepts, keeping the rest out of the way.
 async fn next_msg<T>(rx: &mut UnboundedReceiver<ServerMsg>, mut pick: impl FnMut(ServerMsg) -> Option<T>) -> Option<T> {
     for _ in 0..150 {

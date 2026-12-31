@@ -146,7 +146,7 @@ async fn one(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> A
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
 }
 
-async fn create(
+pub(super) async fn create(
     State(s): State<AppState>,
     actor: Actor,
     Json(i): Json<TaskInput>,
@@ -221,7 +221,7 @@ async fn create(
     Ok((StatusCode::CREATED, Json(fetch(&s.db, id).await?)))
 }
 
-async fn update(
+pub(super) async fn update(
     State(s): State<AppState>,
     actor: Actor,
     Path(id): Path<Uuid>,
@@ -408,23 +408,23 @@ async fn start(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) ->
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct MoveInput {
+pub(super) struct MoveInput {
     /// The column it goes to (its status).
-    status: String,
+    pub status: String,
     /// The cards it lands between (`before` is above it, `after` below), in that column.
     #[serde(default)]
-    before: Option<Uuid>,
+    pub before: Option<Uuid>,
     #[serde(default)]
-    after: Option<Uuid>,
+    pub after: Option<Uuid>,
     /// Review → Running: what should change.
     #[serde(default)]
-    comment: Option<String>,
+    pub comment: Option<String>,
 }
 
 #[derive(serde::Serialize)]
-struct Moved {
+pub(super) struct Moved {
     /// What happened, when more than a move (it started, it waits for a worker, it was accepted…).
-    message: String,
+    pub message: String,
     task: Task,
 }
 
@@ -438,7 +438,7 @@ async fn wip_limit(db: &sqlx::PgPool, project: Uuid, status: &str) -> Result<Opt
 /// column means, checked as if done by hand: onto Running starts it (or queues it when no worker has
 /// room), Review → Done accepts it, Review → Running sends it back with a comment. A card in a turn is
 /// stopped first; scheduling something from the backlog takes the manager role; a full column says so.
-async fn move_card(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<MoveInput>) -> ApiResult<Json<Moved>> {
+pub(super) async fn move_card(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<MoveInput>) -> ApiResult<Json<Moved>> {
     let t = fetch_for(&s.db, &actor, id, Role::Editor).await?;
     let to = validate::one_of("Status", &i.status, validate::TASK_STATUSES)?;
     let label = |st: &str| match st {

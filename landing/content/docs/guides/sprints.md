@@ -14,6 +14,8 @@ The Product Owner and the Scrum Master talk in plain words, like the CEO Manager
 
 > **Tip:** on the project's **Board** tab, **Import from GitHub** brings a repository's issues in, as they are or refined into stories by the Product Owner. **Write an issue** opens a new one there, with your own GitHub sign-in.
 
+Both also change the project's [board](/docs/guides/board) when you ask, and the Product Owner lists and imports the repository's GitHub issues.
+
 ## A sprint from the Scrum Master
 
 **Plan a sprint** opens a chat with your Scrum Master. It reads the board (open work, points, what waits on what, each story's subtasks) and the team (each agent's work, how much room your machines have) and proposes a sprint: a name, a goal, its days, the backlog items it takes and **who does each**.

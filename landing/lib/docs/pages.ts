@@ -12,7 +12,7 @@ export const DOC_SECTIONS: readonly DocSection[] = [
   { title: 'Get started', pages: ['get-started/what-is-scraptron', 'get-started/install', 'get-started/first-project', 'get-started/second-machine', 'get-started/more-accounts'] },
   { title: 'Planning and review', pages: ['guides/ceo-manager', 'guides/sprints', 'guides/board', 'guides/review'] },
   { title: 'Working with agents', pages: ['guides/chat', 'guides/office', 'guides/memory', 'guides/notifications'] },
-  { title: 'Agents’ tools', pages: ['guides/run-your-app', 'guides/tools', 'guides/local-models', 'guides/your-apps'] },
+  { title: 'Agents’ tools', pages: ['guides/permissions', 'guides/run-your-app', 'guides/tools', 'guides/local-models', 'guides/your-apps'] },
   { title: 'Running it for a team', pages: ['running/hosting', 'running/people', 'running/backups'] },
   { title: 'Security', pages: ['security/overview', 'security/sign-in'] },
 ]
@@ -92,6 +92,11 @@ export const DOC_META: Readonly<Record<string, { name: string; title: string; de
     name: 'Let agents run your app',
     title: 'Agents that run and test your app · Scraptron docs',
     description: 'Agents install packages, start your app and look at it in a browser, an iOS Simulator or an Android emulator, then show you pictures of it in the chat.',
+  },
+  'guides/permissions': {
+    name: 'What each agent may do',
+    title: 'What each agent may do · Scraptron docs',
+    description: 'Decide per agent what it may do in Scraptron and on your machines: the board, GitHub issues, commands, a browser, phones, and git. You approve every change.',
   },
   'guides/tools': {
     name: 'Skills and MCP servers',

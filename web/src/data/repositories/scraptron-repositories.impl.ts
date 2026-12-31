@@ -27,7 +27,7 @@ import {
   NoteSchema,
   type NoteFilter,
   ActivitySchema,
-  AgentSchema,
+  AgentPermissionsSchema, AgentSchema,
   DashboardSchema,
   DiffSchema,
   SessionDetailSchema,
@@ -68,7 +68,7 @@ import {
   type TaskMove,
   TeamSchema,
   type ActivityFilter,
-  type AgentInput,
+  type AgentInput, type PermissionChange,
   type ProjectInput,
   type TaskFilter,
   type TaskInput,
@@ -134,6 +134,8 @@ export class AgentRepositoryImpl implements AgentRepository {
   create = async (i: AgentInput) => parseWith(await this.s.create(i), AgentSchema)
   update = async (id: string, i: AgentInput) => parseWith(await this.s.update(id, i), AgentSchema)
   remove = async (id: string) => toVoid(await this.s.remove(id))
+  permissions = async () => parseWith(await this.s.permissions(), z.array(AgentPermissionsSchema))
+  setPermissions = async (id: string, c: PermissionChange) => parseWith(await this.s.setPermissions(id, c), AgentPermissionsSchema)
   importAgents = async (workerId: string, tool: AgentTool) => parseWith(await this.s.importAgents(workerId, tool), ImportResultSchema)
   mcpServers = async () => parseWith(await this.s.mcpServers(), z.array(McpServerSchema))
   saveMcpServer = async (id: string | null, i: McpServerInput) => parseWith(await this.s.saveMcpServer(id, i), McpServerSchema)

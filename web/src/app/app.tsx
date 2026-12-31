@@ -23,6 +23,7 @@ const ProjectsScreen = screen(() => import('@/features/projects/components/proje
 const ProjectScreen = screen(() => import('@/features/projects/components/project-screen'), 'ProjectScreen')
 const TeamsScreen = screen(() => import('@/features/teams/components/teams-screen'), 'TeamsScreen')
 const AgentsScreen = screen(() => import('@/features/agents/components/agents-screen'), 'AgentsScreen')
+const PermissionsScreen = screen(() => import('@/features/permissions/permissions-screen'), 'PermissionsScreen')
 const AgentScreen = screen(() => import('@/features/agents/components/agent-screen'), 'AgentScreen')
 const TasksScreen = screen(() => import('@/features/tasks/components/tasks-screen'), 'TasksScreen')
 const ManagerScreen = screen(() => import('@/features/manager/components/manager-screen'), 'ManagerScreen')
@@ -78,6 +79,7 @@ export function AppRoutes() {
         <Route path="/projects/:id" element={<Lazy screen={ProjectScreen} skeleton="detail" />} />
         <Route path={routes.teams} element={<Lazy screen={TeamsScreen} skeleton="cards" />} />
         <Route path={routes.agents} element={<Lazy screen={AgentsScreen} skeleton="cards" />} />
+        <Route path={routes.permissions} element={<Lazy screen={PermissionsScreen} skeleton="list" />} />
         <Route path="/settings/agents/:id" element={<Lazy screen={AgentScreen} skeleton="detail" />} />
         <Route path={routes.tasks} element={<Lazy screen={TasksScreen} skeleton="board" />} />
         <Route path={routes.ceo} element={<Lazy screen={ManagerScreen} skeleton="chat" />} />

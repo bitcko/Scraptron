@@ -8,7 +8,7 @@ Tell your CEO Manager a goal; it proposes tasks and who does each. By default no
 
 Open **CEO Manager** and say what you want, for example: "Start working on the sign-in page for the shop".
 
-It reads your company (projects, teams, agents, their open work) through Scraptron's tools only: it can't edit files or run commands. It can:
+It reads your company (projects, teams, agents, their open work) through Scraptron's tools. It can:
 
 - propose a plan of tasks, each with an agent, and an order ("review after the build");
 - ask an agent on a project how its work is going;
@@ -19,8 +19,14 @@ It reads your company (projects, teams, agents, their open work) through Scraptr
 - write a GitHub issue on a project's repository (it waits for your approval);
 - list a repository's issues, filtered by state, label, milestone, assignee or words, and import the ones you choose;
 - change the board: add cards, edit them, move them between columns and reorder them;
+- write, change and hand out skills, and ask you to add, change or delete an MCP server;
+- stop an agent's chat, and ask you to merge its work or open a pull request for it;
+- show a project's sprints and schedules, pause a schedule, and ask you to close a sprint or add work that repeats;
+- run commands, open web pages and use phones on your own machines, and use GitHub with your sign-in;
 - remember what you tell it about how you like to work;
 - ask you questions as a card when it needs a decision.
+
+Whatever deletes, merges, goes public through Scraptron's own tools or repeats on its own waits for your approval in the chat. You decide what it may do at all in [Settings → Permissions](/docs/guides/permissions).
 
 ## Questions and copying
 
@@ -77,7 +83,7 @@ What the setting approves starts exactly as if you had pressed **Approve**: same
 
 Ask the manager to "open an issue for the login crash" and it writes one: a title, the text and labels. It waits in the chat with its whole text, because it goes out under your GitHub name and can't be taken back. **Approve** opens it with `gh` on one of your own machines (a machine someone shared with you doesn't count); the manager hears its number and link. **Reject** sends nothing.
 
-Ask "which open bugs mention login?" and it lists the issues that fit. "Import 12 and 15" puts them in the backlog, as they are or refined into stories by the Product Owner. An issue is never imported twice. It can't comment on or close issues: an agent with GitHub access does that.
+Ask "which open bugs mention login?" and it lists the issues that fit. "Import 12 and 15" puts them in the backlog, as they are or refined into stories by the Product Owner. An issue is never imported twice. To comment on or close one, it uses `gh` on your machine, when **Commands** and **Git and GitHub** are on for it; ask for exactly what you want done.
 
 You can write one yourself too: on a project with a GitHub repository, **Write an issue** next to **Import from GitHub** on its **Board** tab. Labels must already exist in the repository.
 

@@ -412,6 +412,9 @@ pub enum ServerMsg {
     /// Ends all that runs for these chats (deleted, or no longer allowed here).
     MachineEnd {
         session_ids: Vec<Uuid>,
+        /// The chats were deleted: the folders of their own go too.
+        #[serde(default)]
+        gone: bool,
     },
     /// Chats nobody has used for a while: remove their worktrees where nothing would be lost.
     CleanWorktrees {
@@ -539,6 +542,8 @@ pub struct LocalModel {
 pub const CHANGE_MODEL: &str = "change_model";
 /// The worker runs commands, a browser and phones for its agents (`ServerMsg::Machine`).
 pub const MACHINE: &str = "machine";
+/// The same for the CEO Manager, the Product Owner and the Scrum Master, each chat in a folder of its own.
+pub const ASSISTANT_MACHINE: &str = "assistant_machine";
 
 /// What an agent asks of the machine its chat runs on (`worker/machine`). The server has checked that it may.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

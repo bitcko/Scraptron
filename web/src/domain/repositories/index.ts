@@ -1,6 +1,8 @@
 // Repository contracts (dependency inversion: data/ implements these, features/ consume them).
 import type { Result } from '../result'
 import type {
+  AgentPermissions,
+  PermissionChange,
   ChatMarks,
   ChatOptions,
   ChatPicks,
@@ -148,6 +150,9 @@ export interface AgentRepository {
   create(input: AgentInput): Promise<Result<Agent>>
   update(id: string, input: AgentInput): Promise<Result<Agent>>
   remove(id: string): Promise<Result<void>>
+  /** What your agents and your three assistants may do, the assistants first. */
+  permissions(): Promise<Result<AgentPermissions[]>>
+  setPermissions(id: string, change: PermissionChange): Promise<Result<AgentPermissions>>
   /** Reads Claude Code's or Codex's agent folder on one of your own machines and brings them in as your agents. */
   importAgents(workerId: string, tool: AgentTool): Promise<Result<ImportResult>>
   /** Your MCP servers, and where each is used (they go with your own chats there). */

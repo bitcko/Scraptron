@@ -50,6 +50,20 @@ pub struct Machine {
 
 type Answer = Result<(Value, Option<Picture>), String>;
 
+/// A chat's own folder among the assistants'.
+fn own_folder(root: &Path, chat: Uuid) -> PathBuf {
+    root.join("_assistants").join(chat.simple().to_string())
+}
+
+/// Where a chat of the CEO Manager, the Product Owner or the Scrum Master runs things, when `cwd` is one of
+/// their folders (`Sessions::start`).
+fn assistant_folder(root: &Path, cwd: &Path, chat: Uuid) -> Option<PathBuf> {
+    let home = root.parent().unwrap_or(root).canonicalize().ok()?;
+    let real = cwd.canonicalize().ok()?;
+    let name = real.strip_prefix(&home).ok()?.to_str()?.to_string();
+    ["manager", "product-owner", "scrum-master"].contains(&name.as_str()).then(|| own_folder(root, chat))
+}
+
 impl Machine {
     pub fn new(out: Arc<Outbox>, root: PathBuf) -> Machine {
         Machine { out, root, chats: Arc::default(), adb: Arc::default() }
@@ -65,8 +79,15 @@ impl Machine {
     }
 
     async fn act(&self, chat: Uuid, cwd: &str, ask: MachineAsk, git: bool, phones: Phones) -> Answer {
+        // An assistant's tool starts in a folder that all its chats share, and reads settings there: what the
+        // chat runs stays out of it, in a folder of its own.
+        let own = assistant_folder(&self.root, Path::new(cwd), chat);
+        if let Some(d) = &own {
+            tokio::fs::create_dir_all(d).await.map_err(|e| format!("Couldn't make the chat's folder: {e}"))?;
+        }
+        let cwd = own.as_deref().unwrap_or(Path::new(cwd));
         // A chat's folder is always one of this worker's own.
-        let dir = Path::new(cwd).canonicalize().ok().filter(|d| self.root.canonicalize().is_ok_and(|r| d.starts_with(&r) && *d != r)).ok_or("The chat's folder isn't on this machine any more.")?;
+        let dir = cwd.canonicalize().ok().filter(|d| self.root.canonicalize().is_ok_and(|r| d.starts_with(&r) && *d != r)).ok_or("The chat's folder isn't on this machine any more.")?;
         let cwd = dir.as_path();
         {
             let mut t = self.chats.lock().unwrap();
@@ -134,6 +155,11 @@ impl Machine {
     pub fn tell_all(&self) {
         let chats: Vec<Uuid> = self.chats.lock().unwrap().iter().filter(|(_, c)| c.apps.iter().any(|a| a.ended.is_none())).map(|(id, _)| *id).collect();
         chats.into_iter().for_each(|c| self.tell(c));
+    }
+
+    /// An assistant's chat was deleted: what it kept in its folder goes with it.
+    pub async fn forget_folder(&self, chat: Uuid) {
+        let _ = tokio::fs::remove_dir_all(own_folder(&self.root, chat)).await;
     }
 
     /// Ends all a chat started: it was deleted, its folder is removed, or it may no longer.

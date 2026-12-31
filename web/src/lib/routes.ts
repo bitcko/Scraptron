@@ -14,6 +14,7 @@ export const routes = {
   projectBoard: (id: string) => `/projects/${id}?tab=board`,
   teams: '/settings/teams',
   agents: '/settings/agents',
+  permissions: '/settings/permissions',
   agent: (id: string) => `/settings/agents/${id}`,
   tasks: '/tasks',
   ceo: '/ceo',

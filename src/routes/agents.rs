@@ -170,8 +170,13 @@ async fn set_teams(
 async fn create(
     State(s): State<AppState>,
     actor: Actor,
+    token: Option<axum::Extension<crate::auth::WithToken>>,
     Json(i): Json<AgentInput>,
 ) -> ApiResult<(StatusCode, Json<Agent>)> {
+    // More than a new agent usually has takes the person themselves, as changing it later does.
+    if i.permission_mode.as_deref() == Some("auto") || i.git_access == Some(true) {
+        super::permissions::in_person(token)?;
+    }
     let id = create_agent(&s, &actor, &i).await?;
     Ok((StatusCode::CREATED, Json(fetch_for(&s.db, &actor, id, false).await?)))
 }
@@ -179,10 +184,14 @@ async fn create(
 async fn update(
     State(s): State<AppState>,
     actor: Actor,
+    token: Option<axum::Extension<crate::auth::WithToken>>,
     Path(id): Path<Uuid>,
     Json(i): Json<AgentInput>,
 ) -> ApiResult<Json<Agent>> {
-    editable(&s.db, &actor, id).await?;
+    let now = editable(&s.db, &actor, id).await?;
+    if i.permission_mode.as_ref().is_some_and(|m| *m != now.permission_mode) || i.git_access.is_some_and(|g| g != now.git_access) {
+        super::permissions::in_person(token)?;
+    }
     update_agent(&s, &actor, id, &i).await?;
     Ok(Json(fetch_for(&s.db, &actor, id, false).await?))
 }

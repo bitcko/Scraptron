@@ -50,7 +50,7 @@ describe('Settings', () => {
     const user = userEvent.setup()
     renderApp(app, { route: '/projects?q=shop' })
     await user.click(await screen.findByRole('link', { name: 'Settings' }))
-    expect(menu().getAllByRole('link').map((x) => x.textContent!.trim())).toEqual(['Back to chats', 'Account', expect.stringMatching(/^Security/), 'Notifications', 'Appearance', 'Overview', 'Agents', 'Teams', 'Tools', 'Usage', 'People', 'Workers'])
+    expect(menu().getAllByRole('link').map((x) => x.textContent!.trim())).toEqual(['Back to chats', 'Account', expect.stringMatching(/^Security/), 'Notifications', 'Appearance', 'Overview', 'Agents', 'Permissions', 'Teams', 'Tools', 'Usage', 'People', 'Workers'])
     // The chats give way to it.
     expect(screen.queryByRole('region', { name: 'Your chats' })).not.toBeInTheDocument()
     await user.click(menu().getByRole('link', { name: 'Teams' }))

@@ -81,6 +81,14 @@ Every call is an HTTP request to `/api/pm/...` with the chat's own token (`Secur
   - A picture goes to the agent as an MCP image and into the chat (`session_pictures`, a `tool` message with `data.picture`). What runs is told with `WorkerMsg::Apps` and kept in the hub (`UiEvent::Apps`, `SessionDetail.apps`).
 - **Memory** (`routes/memory.rs`, `src/memory.rs`): notes per agent and project, team notes per project, and the manager's notes per person. The newest go into new chats.
 
+### Permissions (`routes/permissions.rs`)
+
+- `agents.app_access` (`board`, `issues`, `company`, `start`) and `worker_access` (`commands`, `browser`, `phones`), beside `git_access` and `permission_mode`. A team agent's commands go by its mode; the three assistants have the `commands` switch.
+- `gate` runs where a chat's token is accepted (`auth::guard`, `auth::worker_tools`): `needed` maps a path to its permission. `machine::act` checks the worker's part. `scraptron mcp` asks `/api/pm/access` to offer only what is on.
+- `GET/PATCH /api/permissions` is the page. A change ends what runs where less is allowed (`ServerMsg::MachineEnd`). `in_person` refuses requests with a token.
+- An assistant's commands run in `<root>/_assistants/<chat>` (`worker/machine/mod.rs`), not the folder its tool starts in. Only workers that say `assistant_machine` get them.
+- `routes/pm_app.rs` (`/api/pm/app/*`) is the rest of the app for the manager; its `apply` does what the person approved, through the app's own handlers.
+
 ## The CEO Manager and plans
 
 Each person has their own manager: the `agents` row with `kind = 'manager'` and `owner_id` = them (unique, `agents_manager_per_person`). `manager_for` finds it, and makes it the first time a new account needs it. Its built-in instructions are rewritten at every start (`ensure_manager`, which also makes one for any account without). It runs in the `_manager` workspace on the tool its person picks (`/api/manager/settings`; the Product Owner and Scrum Master have `/api/product-owner/settings` and `/api/scrum-master/settings`). With `auto_tool`, `pick_worker` takes the first of Claude Code, Codex and Gemini CLI the machine has; the session keeps that tool. On every tool it has only Scraptron's tools: Claude Code `--strict-mcp-config --allowedTools mcp__scraptron`; Codex with its own tool features and the person's MCP servers off and a read-only sandbox (`codex::assistant_args`, `others_off`); Gemini CLI under an admin policy that allows only `scraptron` (`gemini::ASSISTANT_POLICY`).
@@ -99,7 +107,7 @@ Skills and MCP servers: `create_skill` / `update_skill` call `skills::create_ski
 
 ### The board and GitHub issues (`routes/pm_board.rs`, `/api/pm/board/*`)
 
-Shared by the CEO Manager (any project its person may change), the Product Owner and the Scrum Master (their chat's project): `add_card`, `update_card`, `move_card`, and for the first two `list_issues` and `import_issues`. They call `tasks::move_card`, `tasks::update` and `issues::list_for` / `import_for` as the chat's person. Approving, accepting, and starting work under the "ask" setting stay the person's.
+Shared by the CEO Manager (any project its person may change), the Product Owner and the Scrum Master (their chat's project), and team agents whose owner turned it on: `add_card`, `update_card`, `move_card`, `list_issues` and `import_issues`, each by its permission. They call `tasks::move_card`, `tasks::update` and `issues::list_for` / `import_for` as the chat's person. Approving, accepting, and starting work under the "ask" setting stay the person's.
 
 ### Projects, plans and tasks (`routes/manager_work.rs`, `/api/pm/work/*`)
 
@@ -131,7 +139,7 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
   - A project picks one per tool (`PUT /api/projects/{id}/accounts`, manager role). `sessions::pick_worker` asks `accounts::for_chat`: the account's worker must be online (409, so queued tasks wait), the account `ready` and the chat's person its machine's owner (400 otherwise); the chat is pinned there and `AgentSpec.account` names it. Later turns check the same in `continue_inner`. The worker starts the tool with the account's variable (`Sessions::account`, `Launch.account`), and `guard::command` denies `<home>/accounts/` except that one.
   - Removing waits for the worker (`removing` → `AccountLogout { remove }` → `AccountStatus { removed }`); a project's account can't be removed (`ON DELETE RESTRICT`, 409). Only the owner sees accounts; the local token can't touch them (`token_may`).
 
-## Tables (migrations 0001–0065)
+## Tables (migrations 0001–0066)
 
 | Area | Tables |
 | --- | --- |

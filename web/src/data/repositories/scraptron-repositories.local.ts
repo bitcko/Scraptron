@@ -65,7 +65,7 @@ import type {
   Team,
   TeamInput,
 } from '@/domain/models'
-import { MAX_ATTACHMENT_BYTES, TOOL_INFO, type AssistantKind, type Provider } from '@/domain/models'
+import { APP_PERMISSIONS, MAX_ATTACHMENT_BYTES, TOOL_INFO, WORKER_PERMISSIONS, type AgentPermissions, type AssistantKind, type PermissionChange, type Provider } from '@/domain/models'
 import type { AgentRepository, DashboardRepository, ProjectRepository, SessionRepository, TaskRepository, TeamRepository, WorkerRepository, ManagerRepository, MemoryRepository } from '@/domain/repositories'
 import { err, ok, type Result } from '@/domain/result'
 import { checkLocalModel, isLocalRepo, mayHold } from '@/domain/services'
@@ -115,6 +115,8 @@ export class LocalDb {
   issues: Omit<Issue, 'imported'>[] = []
   /** Agents that aren't team members (the Product Owner): kept out of the agent list. */
   assistants: string[] = []
+  /** What agents may do, where it was changed or isn't a team agent's usual (agent id → permissions). */
+  access: Record<string, Pick<AgentPermissions, 'kind' | 'app_access' | 'worker_access'>> = {}
   private seq = 1
 
   id = () => `00000000-0000-4000-8000-${String(this.seq++).padStart(12, '0')}`
@@ -478,6 +480,26 @@ export class LocalAgentRepository implements AgentRepository {
     this.db.projectAgents = this.db.projectAgents.filter(([, a]) => a !== id)
     for (const t of this.db.tasks) if (t.assignee_id === id) t.assignee_id = null
     return ok(undefined)
+  }
+  private permissionsOf = (a: Row<Agent>): AgentPermissions => ({
+    ...(this.db.access[a.id] ?? { kind: 'agent', app_access: [], worker_access: ['browser', 'phones'] }),
+    id: a.id, name: a.name, display_name: a.display_name, avatar: a.avatar, color: a.color, role: a.role, permission_mode: a.permission_mode, git_access: a.git_access,
+  })
+  permissions = async (): Promise<Result<AgentPermissions[]>> => {
+    const own = this.db.agents.map(this.permissionsOf)
+    return ok([...own.filter((a) => a.kind !== 'agent'), ...own.filter((a) => a.kind === 'agent')])
+  }
+  setPermissions = async (id: string, c: PermissionChange): Promise<Result<AgentPermissions>> => {
+    const a = this.db.agents.find((x) => x.id === id)
+    if (!a) return notFound('Agent')
+    const now = this.permissionsOf(a)
+    if (c.on?.includes('company') && now.kind !== 'manager') return invalid('Only the CEO Manager changes projects, teams and agents.')
+    const next = (all: readonly string[], had: string[]) => all.filter((w) => !c.off?.some((x) => x === w) && (had.includes(w) || c.on?.some((x) => x === w)))
+    this.db.access[id] = { kind: now.kind, app_access: next(APP_PERMISSIONS, now.app_access), worker_access: next(WORKER_PERMISSIONS, now.worker_access) }
+    if (c.on?.includes('git')) a.git_access = true
+    if (c.off?.includes('git')) a.git_access = false
+    if (c.mode) a.permission_mode = c.mode
+    return ok(this.permissionsOf(a))
   }
   /** In memory there are no files: Claude Code's folder is empty, and Codex's brings in one agent once, so screens can be tried. */
   importAgents = async (workerId: string, tool: AgentTool): Promise<Result<ImportResult>> => {
@@ -1127,6 +1149,7 @@ export class LocalManagerRepository implements ManagerRepository {
       const now = this.db.now()
       this.db.agents.push({ id: this.managerId, name: 'ceo-manager', display_name: 'CEO Manager', avatar: '👑', color: '#7c3aed', role: 'CEO Manager', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app', created_at: now, updated_at: now })
       this.db.assistants.push(this.managerId)
+      this.db.access[this.managerId] = { kind: 'manager', app_access: [...APP_PERMISSIONS], worker_access: [...WORKER_PERMISSIONS] }
     }
     return ok({ agent_id: this.managerId, sessions: [] })
   }

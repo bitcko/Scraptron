@@ -42,6 +42,8 @@ pub mod manager;
 mod manager_org;
 mod manager_watch;
 mod manager_work;
+pub mod permissions;
+mod pm_app;
 mod pm_board;
 mod projects;
 pub mod review;
@@ -97,6 +99,7 @@ pub fn router() -> Router<AppState> {
         .route("/events", get(workers::events))
         .merge(manager::router())
         .merge(manager_org::router())
+        .merge(permissions::router())
         .merge(workspace::router())
         .merge(review::router())
         .merge(product_owner::router())
@@ -114,6 +117,6 @@ pub fn router() -> Router<AppState> {
 /// What agents' tools call (`scraptron mcp`), without the `/pm` in front.
 pub fn pm_router() -> Router<AppState> {
     Router::new().merge(team::pm()).merge(memory::pm()).merge(manager::pm()).merge(manager_org::pm())
-        .merge(manager_work::pm()).merge(pm_board::pm()).merge(manager_watch::pm()).merge(review::pm()).merge(product_owner::pm()).merge(scrum::pm()).merge(uploads::pm()).merge(machine::pm())
+        .merge(manager_work::pm()).merge(pm_board::pm()).merge(pm_app::pm()).merge(permissions::pm()).merge(manager_watch::pm()).merge(review::pm()).merge(product_owner::pm()).merge(scrum::pm()).merge(uploads::pm()).merge(machine::pm())
 }
 

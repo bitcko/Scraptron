@@ -37,6 +37,10 @@ pub const SESSION_DAYS: i64 = 30;
 #[derive(Debug, Clone, Copy)]
 pub struct ViaNetwork;
 
+/// The request came with a token (the local one or an access token), not from a signed-in browser.
+#[derive(Clone, Copy)]
+pub struct WithToken;
+
 /// The manager conversation whose tools (`scraptron mcp`) made this request.
 #[derive(Debug, Clone, Copy)]
 pub struct PmSession(pub Uuid);
@@ -315,6 +319,7 @@ async fn check(state: &AppState, req: &mut Request<Body>) -> Result<(), AppError
         if !tools_work(state, session).await {
             return Err(AppError::Unauthorized("This chat isn't in a turn, or may no longer run here.".into()));
         }
+        crate::routes::permissions::gate(state, session, req.method(), &path).await?;
         req.extensions_mut().insert(session);
         return Ok(());
     }
@@ -329,13 +334,18 @@ async fn check(state: &AppState, req: &mut Request<Body>) -> Result<(), AppError
             Some(_) if !token_may(req.method(), &path) => {
                 return Err(AppError::Forbidden("Sign in to Scraptron in the browser for this: the local token can't change accounts, sharing, machines or the network.".into()));
             }
-            Some(a) => Some(a),
+            Some(a) => {
+                req.extensions_mut().insert(WithToken);
+                Some(a)
+            }
             // No account yet: public pages (status, setup) still work; the rest says why not.
             None if public(&path) => None,
             None => return Err(AppError::Unauthorized("Create the owner account first: open Scraptron in the browser.".into())),
         }
     } else if let Some(t) = bearer(headers) {
-        Some(access_token_actor(state, t, network, req.method(), &path).await?)
+        let a = access_token_actor(state, t, network, req.method(), &path).await?;
+        req.extensions_mut().insert(WithToken);
+        Some(a)
     } else {
         None
     };
@@ -422,6 +432,9 @@ pub async fn worker_tools(State(state): State<AppState>, mut req: Request<Body>,
     let remote = sqlx::query_scalar::<_, bool>("SELECT EXISTS (SELECT 1 FROM sessions s JOIN workers w ON w.id = s.worker_id WHERE s.id = $1 AND NOT w.is_local)").bind(session.0).fetch_one(&state.db).await;
     if !remote.unwrap_or(false) || !tools_work(&state, session).await {
         return refused();
+    }
+    if let Err(e) = crate::routes::permissions::gate(&state, session, req.method(), req.uri().path()).await {
+        return e.into_response();
     }
     req.extensions_mut().insert(session);
     whole(next.run(req)).await

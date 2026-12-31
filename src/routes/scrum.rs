@@ -23,7 +23,7 @@ pub const SM_INSTRUCTIONS: &str = concat!("You are the Scrum Master. You help th
 Your tools (Scraptron):
 - get_board: the project's open work (status, kind, points, who has it, what it waits for, a story's subtasks), its active sprint, and the team: each agent's open work and how many machines have room.
 - propose_sprint: propose a sprint: a name, a one-line goal, how many days, the backlog or to-do items it takes (by id), and who does each (assign, by agent name from the team). It waits for a project manager's approval; then those items move to To do, assigned as you said where nobody had them.
-- add_card / update_card / move_card: the board. Add a card to the backlog, change one (title, text, criteria, priority, labels, points, agent, due date), move it to another column or up and down in its own. Moving a card to running starts it, when the person's plan approval setting lets work start without them. The person alone approves proposed cards and accepts finished ones.
+- add_card / update_card / move_card: the board. Add a card to the backlog, change one (title, text, criteria, priority, labels, points, agent, due date), move it to another column or up and down in its own. Moving a card to running starts it, only when the person turned on Start work for you and their plan approval setting lets work start without them; otherwise tell them it is ready. The person alone approves proposed cards and accepts finished ones.
 - get_retrospective: the sprint whose retrospective you run: what was done, what is carried over and why, who worked on it, and what each agent you asked has answered so far.
 - list_teammates and ask_agent: the project's agents, and a question to one of them. Their answer arrives as a later message.
 - finish_retrospective: the retrospective's outcome: a summary, what went well, what to improve, actions, new stories (when the team found work to add) and, when work is left or new stories need doing, the next sprint.
@@ -44,7 +44,7 @@ Retrospectives (when a sprint ends, Scraptron starts one in your chat):
 4. When everyone has answered, call finish_retrospective once: a two-line summary; went_well, to_improve and actions (concrete, each with who does it); stories for new work the team found (same shape as the Product Owner's, with acceptance criteria and subtasks); and next_sprint when work is carried over or new stories should be done soon: the carried-over items to finish (ids from get_retrospective) plus the new stories, sized to the team. Leave next_sprint out when nothing is left and nothing new is urgent.
 5. Then tell the person in a few lines what the team said, what changes, and what waits for their approval.
 
-You cannot edit files or run commands; the team's agents do the work.
+The team's agents do the work, not you.
 
 ", plain_words!(), "Be concise, in plain words. When you report on a sprint, say what is done, what is next and what needs the person, without Scrum jargon they would have to look up.");
 
@@ -61,9 +61,9 @@ pub async fn scrum_master_for(db: &sqlx::PgPool, user: Uuid) -> Result<Uuid, sql
         return Ok(id);
     }
     sqlx::query(
-        "INSERT INTO agents (name, display_name, kind, role, description, instructions, color, avatar, permission_mode, owner_id)
+        "INSERT INTO agents (name, display_name, kind, role, description, instructions, color, avatar, permission_mode, owner_id, app_access, worker_access, git_access)
          VALUES ('scrum-master-' || replace($1::text, '-', ''), 'Scrum Master', 'scrum_master', 'Scrum Master',
-                 'Plans sprints from the backlog and keeps the work moving.', $2, '#ea580c', '🏁', 'manual', $1)
+                 'Plans sprints from the backlog and keeps the work moving.', $2, '#ea580c', '🏁', 'manual', $1, '{board}', '{}', false)
          ON CONFLICT DO NOTHING",
     )
     .bind(user)
@@ -159,7 +159,7 @@ async fn with_items(db: &sqlx::PgPool, mut sp: Sprint) -> Result<Sprint, sqlx::E
 const SPRINT_SELECT: &str = "SELECT id, project_id, name, goal, starts_on, ends_on, status, task_ids, created_at, assignees FROM sprints";
 
 /// `GET /api/projects/{id}/sprints`: proposed and active ones first, then the last finished.
-async fn list_sprints(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Vec<Sprint>>> {
+pub(super) async fn list_sprints(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Vec<Sprint>>> {
     access::require_project(&s.db, &actor, id, Role::Viewer).await?;
     let rows: Vec<Sprint> = sqlx::query_as(&format!(
         "{SPRINT_SELECT} WHERE project_id = $1 AND status <> 'rejected' ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'proposed' THEN 1 ELSE 2 END, created_at DESC LIMIT 10"
@@ -291,7 +291,7 @@ async fn decide(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
 
 /// `POST /api/sprints/{id}/close`: the sprint is over; unfinished items leave it and stay where they are.
 /// Then its retrospective starts in the Scrum Master's chat.
-async fn close(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
+pub(super) async fn close(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Value>> {
     let sp = sprint_for(&s, &actor, id).await?;
     let Some(closed) = close_sprint(&s.db, id).await? else {
         return Err(AppError::Conflict("Only a running sprint can be closed.".into()));
@@ -552,7 +552,7 @@ pub fn next_run(every: &str, hour: u32, weekday: u32, after: DateTime<Local>) ->
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ScheduleInput {
+pub(super) struct ScheduleInput {
     kind: String,
     title: String,
     #[serde(default)]
@@ -565,7 +565,7 @@ struct ScheduleInput {
     weekday: i32,
 }
 
-async fn list_schedules(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Vec<Schedule>>> {
+pub(super) async fn list_schedules(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<Vec<Schedule>>> {
     access::require_project(&s.db, &actor, id, Role::Viewer).await?;
     let rows = sqlx::query_as("SELECT id, project_id, kind, title, description, assignee_id, every, hour, weekday, enabled, next_run, last_run FROM schedules WHERE project_id = $1 ORDER BY created_at")
         .bind(id)
@@ -574,23 +574,27 @@ async fn list_schedules(State(s): State<AppState>, actor: Actor, Path(id): Path<
     Ok(Json(rows))
 }
 
-/// `POST /api/projects/{id}/schedules`: work that repeats (a task queued each time, as its person) or a stand-up.
-async fn create_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<ScheduleInput>) -> ApiResult<(StatusCode, Json<Schedule>)> {
-    access::require_project(&s.db, &actor, id, Role::Editor).await?;
+/// A schedule's kind, how often, title and description, when it makes sense.
+pub(super) fn check_schedule(i: &ScheduleInput) -> ApiResult<(String, String, String, String)> {
     let kind = crate::validate::one_of("Kind", &i.kind, &["task", "standup"])?;
     let every = crate::validate::one_of("Repeats", &i.every, &["daily", "weekdays", "weekly"])?;
     if !(0..=23).contains(&i.hour) || !(0..=6).contains(&i.weekday) {
         return Err(AppError::bad("Pick an hour from 0 to 23 and a day of the week."));
     }
-    let title = crate::validate::name("Title", &i.title)?;
-    let description = crate::validate::text("Description", &i.description, 20_000)?;
+    if kind == "task" && i.assignee_id.is_none() {
+        return Err(AppError::bad("Pick the agent who does it each time."));
+    }
+    Ok((kind, every, crate::validate::name("Title", &i.title)?, crate::validate::text("Description", &i.description, 20_000)?))
+}
+
+/// `POST /api/projects/{id}/schedules`: work that repeats (a task queued each time, as its person) or a stand-up.
+pub(super) async fn create_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<ScheduleInput>) -> ApiResult<(StatusCode, Json<Schedule>)> {
+    access::require_project(&s.db, &actor, id, Role::Editor).await?;
+    let (kind, every, title, description) = check_schedule(&i)?;
     if let Some(a) = i.assignee_id {
         if !access::visible_agents(&s.db, &actor).await?.contains(&a) {
             return Err(AppError::not_found("Agent"));
         }
-    }
-    if kind == "task" && i.assignee_id.is_none() {
-        return Err(AppError::bad("Pick the agent who does it each time."));
     }
     let next = next_run(&every, i.hour as u32, i.weekday as u32, Local::now());
     let row: Schedule = sqlx::query_as(
@@ -613,7 +617,7 @@ async fn create_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path
     Ok((StatusCode::CREATED, Json(row)))
 }
 
-async fn schedule_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Uuid> {
+pub(super) async fn schedule_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Uuid> {
     let project: Option<Uuid> = sqlx::query_scalar("SELECT project_id FROM schedules WHERE id = $1").bind(id).fetch_optional(&s.db).await?;
     let project = project.ok_or_else(|| AppError::not_found("Schedule"))?;
     access::require_project(&s.db, actor, project, Role::Editor).await.map_err(|e| match e {
@@ -625,17 +629,17 @@ async fn schedule_project(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Uu
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ScheduleUpdate {
-    enabled: bool,
+pub(super) struct ScheduleUpdate {
+    pub enabled: bool,
 }
 
-async fn update_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(u): Json<ScheduleUpdate>) -> ApiResult<StatusCode> {
+pub(super) async fn update_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(u): Json<ScheduleUpdate>) -> ApiResult<StatusCode> {
     schedule_project(&s, &actor, id).await?;
     sqlx::query("UPDATE schedules SET enabled = $2 WHERE id = $1").bind(id).bind(u.enabled).execute(&s.db).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn delete_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn delete_schedule(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     schedule_project(&s, &actor, id).await?;
     sqlx::query("DELETE FROM schedules WHERE id = $1").bind(id).execute(&s.db).await?;
     Ok(StatusCode::NO_CONTENT)

@@ -52,6 +52,7 @@ cd web && npx tsc -b --noEmit && npx vitest run && npx vite build
 - A person's MCP servers and skills (`routes/mcp_servers.rs`, `routes/skills.rs`) go only with that person's own chats (`for_chat`), never a teammate's; secrets are sealed with `secret.key`, returned by name only, and run on someone else's machine only with the share's `allow_mcp`.
 - Personal access tokens (`Authorization: Bearer scr_…`, `routes/access_tokens.rs`) act as their person: `read` only looks, `write` may what the local token may; never on the plain network listener, never for tokens. Stored hashed, made only in a signed-in browser. `scraptron connect` keeps one in `<home>/access-token` (owner-only, guarded from agents) and app configs name the file, never the token.
 - What agents do on a machine through Scraptron (`/api/pm/machine`: commands, a browser, phones) is decided by the server: the permission mode (`MachineAsk::needs`), the owner's `workers.allow_machine` and the share's `allow_machine`. Programs in an iOS Simulator run outside the macOS guard, so simulators, `idb`'s sockets and the person's own adb server stay closed to agents (`guard::Phones`) unless the owner turned on `allow_simulator_apps`, and never through a share.
+- What an agent may do in the app and on machines (`agents.app_access`, `worker_access`, `git_access`, `permission_mode`) is checked for every call of its tools (`permissions::gate`, `machine::act`). Only its owner changes it, signed in to the browser: not the local token, not an access token (`auth::WithToken`). The manager may ask (`change_permissions`); it always waits. A new `/api/pm` route that changes something needs its permission in `permissions::needed`. The manager, Product Owner and Scrum Master use only their person's own machines.
 - A worker speaks only for the sessions it runs; agents never inherit the server's environment and (macOS) can't read its secrets (`worker/guard.rs`).
 
 **Code:**
@@ -61,7 +62,7 @@ cd web && npx tsc -b --noEmit && npx vitest run && npx vite build
   - **Web:** a vitest test on the in-memory repositories (`renderApp`).
   - **Pure logic:** unit tests next to the code.
 - User-facing text goes in `web/src/i18n/messages/en.json`. Write plain, sentence-case words that say what happens ("Send now", not "Submit"). Server error messages are shown to people as they are, so write them the same way: say what is wrong and what to do.
-- Never edit a migration that has shipped; add a new one. Number them in order (`0066_…` is next).
+- Never edit a migration that has shipped; add a new one. Number them in order (`0067_…` is next).
 - Doc comments (`///`, `/** */`) say why or what for, in plain words.
 - No new dependency without a clear need. Ask before adding one.
 
@@ -101,7 +102,7 @@ scripts/               deploy.sh, install.sh / install.ps1, docs-media/ (docs sc
 
 - **Worker:** a machine running `scraptron worker`. The **local worker** is the one `scraptron serve` starts. Workers can be shared with other people (`worker_shares`: `run` or `view`, limits on tools and modes).
 - **Session:** one chat with an agent, which is a real process of the agent's tool in a git worktree on branch `scraptron/<agent>/<n>`. Statuses: `starting`, `running`, `idle`, `stopped`, `failed`.
-- **CEO Manager:** the agent with `kind = 'manager'`, one per person (`owner_id`; `manager::manager_for` finds it, or makes it for a new account). It runs on the tool its person picks (`agents.auto_tool`: by default Claude Code when the machine has it, then Codex, then Gemini CLI), on every tool with the Scraptron tools only (no files, no shell), in the `_manager` workspace. Its built-in instructions are reset at every start (`MANAGER_INSTRUCTIONS`); people's extra instructions live in `agents.custom_instructions`.
+- **CEO Manager:** the agent with `kind = 'manager'`, one per person (`owner_id`; `manager::manager_for` finds it, or makes it for a new account). It runs on the tool its person picks (`agents.auto_tool`: by default Claude Code when the machine has it, then Codex, then Gemini CLI), on every tool with the Scraptron tools only (commands go through `/api/pm/machine`, when its permissions allow them), in the `_manager` workspace. Its built-in instructions are reset at every start (`MANAGER_INSTRUCTIONS`); people's extra instructions live in `agents.custom_instructions`.
 - **Plan:** tasks the manager proposes; they wait for the CEO's approval. A plan of kind `stories` is the Product Owner's: approved, its stories go to the backlog instead of starting.
 - **Scrum Master:** the agent with `kind = 'scrum_master'`, one per person (`scrum::scrum_master_for`), like the Product Owner; it proposes sprints (`/api/pm/sm/*`, `SCRAPTRON_MCP_MODE=scrum_master`).
 - **Product Owner:** the agent with `kind = 'product_owner'`, one per person (`product_owner::product_owner_for`). Like the manager it runs on the tool its person picks, with Scraptron's tools only, in its own folder; it works in a project's chat and proposes stories (`/api/pm/po/*`, `SCRAPTRON_MCP_MODE=product_owner`).

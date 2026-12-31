@@ -133,6 +133,33 @@ export const AgentSchema = z.object({
 })
 export type Agent = z.infer<typeof AgentSchema>
 
+/** What an agent may do in the app, and on the machine its chats run on (git has its own field). */
+export const APP_PERMISSIONS = ['board', 'issues', 'company', 'start'] as const
+export const WORKER_PERMISSIONS = ['commands', 'browser', 'phones'] as const
+export type PermissionName = (typeof APP_PERMISSIONS)[number] | (typeof WORKER_PERMISSIONS)[number] | 'git'
+
+/** One of your agents (or your CEO Manager, Product Owner or Scrum Master) and what it may do. */
+export const AgentPermissionsSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  display_name: z.string().default(''),
+  avatar: z.string().default(''),
+  color: z.string().default('#6366f1'),
+  role: z.string().default(''),
+  kind: z.enum(['agent', 'manager', 'product_owner', 'scrum_master']).catch('agent'),
+  permission_mode: z.enum(PERMISSION_MODES).catch('manual'),
+  git_access: z.boolean().default(false),
+  app_access: z.array(z.string()).default([]),
+  worker_access: z.array(z.string()).default([]),
+})
+export type AgentPermissions = z.infer<typeof AgentPermissionsSchema>
+export interface PermissionChange {
+  on?: PermissionName[]
+  off?: PermissionName[]
+  /** A team agent's permission mode. */
+  mode?: PermissionMode
+}
+
 /** Where a chat's work stands in git: commits on its branch, changes not committed, pushed or not. */
 export const WorkStateSchema = z.object({ commits: z.number(), dirty: z.boolean(), pushed: z.boolean().nullable().default(null) })
 

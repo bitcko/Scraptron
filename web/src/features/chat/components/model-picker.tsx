@@ -7,13 +7,17 @@ import { Combobox } from '@/ui/molecules'
 const OTHER = '__other__'
 
 /** A chat's model: the agent's own, one the machine offers, or a name you type (Enter keeps it, Escape goes back). */
-export function ModelPicker({ value, onChange, models, own, disabled, className }: {
+export function ModelPicker({ value, onChange, models, own, ownLabel, label, disabled, className }: {
   /** Empty: the agent's own. */
   value: string
   onChange: (model: string) => void
   models: readonly string[]
   /** The agent's own model, by name; empty when it is its tool's default. */
   own: string
+  /** What the empty choice says instead (an agent's own page, where empty is its tool's default). */
+  ownLabel?: string
+  /** What the picker is called, when "Model" alone doesn't say whose. */
+  label?: string
   disabled?: boolean
   className?: string
 }) {
@@ -48,13 +52,13 @@ export function ModelPicker({ value, onChange, models, own, disabled, className 
   return (
     <Combobox
       sheet
-      aria-label={t('model')}
+      aria-label={label ?? t('model')}
       size="sm"
       className={className}
       disabled={disabled}
       value={value}
       onChange={(v) => (v === OTHER ? setTyping(value) : onChange(v))}
-      options={[{ value: '', label: own ? t('ownModelNamed', { model: own }) : t('ownModel') }, ...listed.map((m) => ({ value: m, label: m })), { value: OTHER, label: t('otherModelPick') }]}
+      options={[{ value: '', label: ownLabel ?? (own ? t('ownModelNamed', { model: own }) : t('ownModel')) }, ...listed.map((m) => ({ value: m, label: m })), { value: OTHER, label: t('otherModelPick') }]}
     />
   )
 }

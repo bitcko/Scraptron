@@ -136,6 +136,9 @@ pub struct Agent {
     pub team_ids: Vec<Uuid>,
     pub project_ids: Vec<Uuid>,
     pub open_tasks: i64,
+    /// What its tool's default model turned out to be on its owner's machines, for an agent that names none.
+    /// Empty: not known yet (no chat ran on it).
+    pub default_model: String,
 }
 
 pub const AGENT_SELECT: &str = r#"
@@ -143,7 +146,10 @@ SELECT a.id, a.name, a.display_name, a.avatar, a.color, a.role, a.description, a
        a.source, a.owner_id, a.created_at, a.updated_at,
        COALESCE((SELECT array_agg(team_id ORDER BY team_id) FROM team_members WHERE agent_id = a.id), '{}') AS team_ids,
        COALESCE((SELECT array_agg(project_id ORDER BY project_id) FROM project_agents WHERE agent_id = a.id), '{}') AS project_ids,
-       (SELECT count(*) FROM tasks t WHERE t.assignee_id = a.id AND t.status NOT IN ('done', 'rejected')) AS open_tasks
+       (SELECT count(*) FROM tasks t WHERE t.assignee_id = a.id AND t.status NOT IN ('done', 'rejected')) AS open_tasks,
+       COALESCE((SELECT d.model FROM worker_default_models d JOIN workers w ON w.id = d.worker_id
+                 WHERE d.provider = a.provider AND a.local_server = '' AND (w.owner_id = a.owner_id OR w.owner_id IS NULL)
+                 ORDER BY d.seen_at DESC LIMIT 1), '') AS default_model
 FROM agents a"#;
 
 #[derive(Debug, Default, Deserialize)]

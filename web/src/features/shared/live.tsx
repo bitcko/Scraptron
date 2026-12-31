@@ -33,6 +33,8 @@ export function LiveEventsProvider({ children }: { children: ReactNode }) {
           if (e.type === 'worker') {
             qc.invalidateQueries({ queryKey: ['workers'] })
             qc.invalidateQueries({ queryKey: ['chat-options'] })
+            // What a tool's default model turned out to be shows on its agents.
+            qc.invalidateQueries({ queryKey: ['agents'] })
           }
           if (e.type === 'notification') {
             qc.invalidateQueries({ queryKey: ['notifications'] })

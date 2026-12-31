@@ -85,6 +85,20 @@ pub fn valid(m: &str) -> bool {
         && m.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-' | '[' | ']'))
 }
 
+/// The model a line of a chat's output says it runs on: how Claude Code (`system`/`init`) and Gemini CLI (`init`)
+/// begin a turn.
+pub fn said(line: &str) -> Option<String> {
+    // Most lines are streamed text: those aren't read twice.
+    if !line.contains("\"init\"") {
+        return None;
+    }
+    let v = serde_json::from_str::<serde_json::Value>(line).ok()?;
+    if v["type"] != "init" && !(v["type"] == "system" && v["subtype"] == "init") {
+        return None;
+    }
+    v["model"].as_str().filter(|m| !m.is_empty()).map(str::to_string)
+}
+
 /// `model/list` on Codex's app-server: the models of its own picker (not the hidden ones).
 async fn codex(bin: &Path) -> Vec<String> {
     let mut cmd = Command::new(bin);
@@ -164,6 +178,16 @@ mod tests {
 
         let text = "Available Gemini Models:\n\nauto (Auto)\n  Description:   Let Gemini CLI decide (gemini-2.5-pro)\n  Context limit: 1 tokens\n\ngemini-2.5-pro (gemini-2.5-pro)\n  Context limit: 1 tokens\n";
         assert_eq!(gemini_models(text), ["auto", "gemini-2.5-pro"]);
+    }
+
+    #[test]
+    fn reads_the_model_a_chat_runs_on() {
+        assert_eq!(said(r#"{"type":"system","subtype":"init","model":"claude-opus-5-5","tools":[]}"#).as_deref(), Some("claude-opus-5-5"));
+        assert_eq!(said(r#"{"type":"init","session_id":"s","model":"gemini-2.5-pro"}"#).as_deref(), Some("gemini-2.5-pro"));
+        // Not an agent's own words or a tool's answer that look like it.
+        assert_eq!(said(r#"{"type":"assistant","message":{"content":[{"type":"text","text":"\"init\""}]},"model":"x"}"#), None);
+        assert_eq!(said(r#"{"type":"system","subtype":"init"}"#), None);
+        assert_eq!(said("\"init\""), None);
     }
 
     #[test]

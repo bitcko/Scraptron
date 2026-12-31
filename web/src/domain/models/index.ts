@@ -116,6 +116,8 @@ export const AgentSchema = z.object({
   instructions: z.string().default(''),
   provider: z.enum(PROVIDERS).catch('claude'),
   model: z.string().default(''),
+  /** What its tool's default model turned out to be, when it names none; '' until a chat ran on it. */
+  default_model: z.string().default(''),
   permission_mode: z.enum(PERMISSION_MODES).catch('manual'),
   /** May commit, pull, merge, push and open pull requests without asking. */
   git_access: z.boolean().default(false),

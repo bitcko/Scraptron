@@ -82,7 +82,7 @@ function OpenChatPickers({ agent, session: s, working, setModel, busy }: { agent
         <p className="text-[12px] text-muted">{s.model_lock}</p>
       ) : (
         <>
-          <ModelPicker className={PICK} disabled={busy} value={s.model ?? ''} onChange={(m) => void setModel(m || null)} models={models} own={agent.provider === s.provider ? agent.model : ''} />
+          <ModelPicker className={PICK} disabled={busy} value={s.model ?? ''} onChange={(m) => void setModel(m || null)} models={models} own={agent.provider === s.provider ? agent.model || agent.default_model : ''} />
           {working && <p className="text-[12px] text-muted">{t('modelNext')}</p>}
         </>
       )}

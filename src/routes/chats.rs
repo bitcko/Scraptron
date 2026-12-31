@@ -352,7 +352,7 @@ struct FixedWorker {
 
 #[derive(Serialize)]
 pub struct Options {
-    /// The agent's own model; empty for its tool's default.
+    /// The agent's own model, or the name its tool's default goes by; empty when that isn't known yet.
     default_model: String,
     /// The agent's local model server, or empty.
     local: String,
@@ -389,7 +389,11 @@ pub async fn options(State(s): State<AppState>, actor: Actor, Query(f): Query<Op
         ("agent", None) => return Err(AppError::bad("Pick a project.")),
         _ => return Err(AppError::bad("It runs where its project does, on the model in its settings.")),
     };
-    let default_model = agent.model.clone();
+    let default_model = if agent.model.is_empty() {
+        sqlx::query_scalar(&format!("SELECT x.default_model FROM ({}) x WHERE x.id = $1", crate::models::AGENT_SELECT)).bind(f.agent_id).fetch_one(&s.db).await?
+    } else {
+        agent.model.clone()
+    };
     if let Some(m) = f.model.as_deref().filter(|m| !m.trim().is_empty()) {
         sessions::use_model(&mut agent, m)?;
     }

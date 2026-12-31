@@ -93,6 +93,8 @@ pub struct Codex {
     pub stdin: ChildStdin,
     pub lines: Lines<BufReader<ChildStdout>>,
     pub thread_id: String,
+    /// The model the thread runs on, when Codex said it.
+    pub model: Option<String>,
     next_id: u64,
 }
 
@@ -195,7 +197,7 @@ impl Codex {
             stdin,
             lines,
             thread_id: String::new(),
-            next_id: 0,
+            model: None, next_id: 0,
         };
         let io = |e: std::io::Error| format!("Codex closed its input: {e}");
         let id = c
@@ -258,6 +260,7 @@ impl Codex {
             .as_str()
             .ok_or("Codex did not return a thread id")?
             .to_string();
+        c.model = result["model"].as_str().map(str::to_string);
         Ok(c)
     }
 }

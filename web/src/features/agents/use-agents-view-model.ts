@@ -45,6 +45,13 @@ export function useAgentsViewModel() {
   } as const
 }
 
+/** Another model for an agent ('' for its tool's default), without opening its form. */
+export function useSetAgentModel() {
+  const { agents } = useRepositories()
+  const t = useTranslations('Agents')
+  return useAction(async (id: string, model: string) => unwrap(await agents.update(id, { model })), (a) => (a.model ? t('modelSet', { model: a.model }) : t('modelSetDefault')))
+}
+
 /** Importing agents from one of your own machines: the machines you may import from, and the import. */
 export function useImportAgents(open: boolean) {
   const { agents, workers } = useRepositories()

@@ -127,7 +127,7 @@ Tasks: `reassign_task` changes `assignee_id` and keeps a `handover` note that `s
   - A project picks one per tool (`PUT /api/projects/{id}/accounts`, manager role). `sessions::pick_worker` asks `accounts::for_chat`: the account's worker must be online (409, so queued tasks wait), the account `ready` and the chat's person its machine's owner (400 otherwise); the chat is pinned there and `AgentSpec.account` names it. Later turns check the same in `continue_inner`. The worker starts the tool with the account's variable (`Sessions::account`, `Launch.account`), and `guard::command` denies `<home>/accounts/` except that one.
   - Removing waits for the worker (`removing` → `AccountLogout { remove }` → `AccountStatus { removed }`); a project's account can't be removed (`ON DELETE RESTRICT`, 409). Only the owner sees accounts; the local token can't touch them (`token_may`).
 
-## Tables (migrations 0001–0064)
+## Tables (migrations 0001–0065)
 
 | Area | Tables |
 | --- | --- |

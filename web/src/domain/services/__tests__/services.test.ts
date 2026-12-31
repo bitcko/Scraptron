@@ -7,7 +7,7 @@ const task = (id: string, status: Task['status'], priority: Task['priority'] = '
   id, project_id: 'p', project_name: 'P', title: id, description: '', status, priority, assignee_id: null, assignee_name: null, created_at, updated_at: created_at, worker_id: null, worker_name: null, depends_on: [], waiting_for: [], chats: [], work: null, review_rounds: 0, review_verdict: '' as const, review_note: '', review_by: '', kind: 'task' as const, parent_id: null, parent_title: null, acceptance: [], points: null, source: '', source_ref: '', children: 0, children_done: 0, position: 0, sprint_id: null, labels: [], due_at: null, session_id: null, completed_at: null,
 })
 const agent = (id: string): Agent => ({
-  id, name: id, display_name: '', avatar: '', color: '#000000', role: '', description: '', instructions: '', provider: 'claude', model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app',
+  id, name: id, display_name: '', avatar: '', color: '#000000', role: '', description: '', instructions: '', provider: 'claude', model: '', default_model: '', permission_mode: 'manual', git_access: false, local: '', source: 'app',
   created_at: '', updated_at: '', team_ids: [], project_ids: [], open_tasks: 0,
 })
 const team = (id: string, members: string[]): Team => ({ id, name: id, description: '', color: '#000000', created_at: '', updated_at: '', member_ids: members, project_ids: [], member_roles: {}, people_count: 0 })

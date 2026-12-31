@@ -222,7 +222,7 @@ pub async fn summaries(db: &sqlx::PgPool, actor: &Actor) -> ApiResult<Vec<Value>
     .await?)
 }
 
-async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<Input>) -> ApiResult<Json<McpServer>> {
+pub(super) async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(i): Json<Input>) -> ApiResult<Json<McpServer>> {
     let r = fetch(&s.db, &actor, id).await?;
     let c = clean(
         i.name.as_deref().unwrap_or(&r.name),
@@ -252,7 +252,7 @@ async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
     Ok(Json(fetch(&s.db, &actor, id).await?.into()))
 }
 
-async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     let n = sqlx::query("DELETE FROM mcp_servers WHERE id = $1 AND owner_id = $2").bind(id).bind(actor.id).execute(&s.db).await?.rows_affected();
     if n == 0 {
         return Err(AppError::not_found("MCP server"));

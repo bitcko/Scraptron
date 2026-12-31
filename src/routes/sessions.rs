@@ -198,6 +198,7 @@ pub async fn delete_sessions(s: &AppState, of: Deleted) -> Result<(), sqlx::Erro
     for (id, w) in gone {
         if let Some(w) = w {
             s.hub.send(w, ServerMsg::Stop { session_id: id, turn: 0 });
+            s.hub.send(w, ServerMsg::MachineEnd { session_ids: vec![id], gone: true });
         }
     }
     Ok(())
@@ -1457,7 +1458,7 @@ pub async fn start_chat(s: &AppState, actor: &Actor, c: NewChat<'_>) -> ApiResul
     if let Some(l) = &picked.limits {
         l.apply(&mut agent);
     }
-    super::machine::for_chat(s, &mut agent, Some(actor.id), worker_id).await;
+    super::machine::for_chat(s, &mut agent, agent_id, Some(actor.id), worker_id).await;
     let mut task_digest = None;
     if let (Some(p), false) = (project_id, agent.kind != "agent") {
         let (brief, digest) = task_brief(&s.db, agent_id, p).await?;
@@ -1668,7 +1669,7 @@ pub async fn continue_inner(s: &AppState, id: Uuid, turn: Turn<'_>) -> ApiResult
             l.apply(&mut agent);
             share = Some(l);
         }
-        super::machine::for_chat(s, &mut agent, session.user_id, worker_id).await;
+        super::machine::for_chat(s, &mut agent, session.agent_id, session.user_id, worker_id).await;
     }
     // The turn is claimed in one step: of two messages at once, one starts it and the other waits.
     let mut tx = s.db.begin().await?;
@@ -1803,7 +1804,7 @@ async fn queue_remove(State(s): State<AppState>, actor: Actor, Path((id, qid)): 
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn stop(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn stop(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     require_session(&s, &actor, id, Role::Editor).await?;
     stop_sessions(&s, &[id]).await;
     Ok(StatusCode::ACCEPTED)
@@ -1885,7 +1886,7 @@ pub async fn work_state(s: &AppState, id: Uuid) -> Option<crate::protocol::WorkS
 
 /// A chat whose branch may be merged or proposed, and where: an editor's project chat, between turns,
 /// on a worker that is online and where git may run for this person (theirs, or a share with Git allowed).
-async fn branch_target(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<(Session, Uuid, WorkspaceSpec)> {
+pub(super) async fn branch_target(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<(Session, Uuid, WorkspaceSpec)> {
     let session = require_session(s, actor, id, Role::Editor).await?;
     let project = session.project_id.ok_or_else(|| AppError::bad("Manager chats have no branch to merge."))?;
     if session.worktree.is_empty() || session.branch.is_empty() {
@@ -1932,16 +1933,16 @@ async fn on_branch(s: &AppState, session: &Session, worker: Uuid, ws: WorkspaceS
 }
 
 #[derive(Serialize)]
-struct BranchDone {
-    message: String,
-    session: Session,
+pub(super) struct BranchDone {
+    pub message: String,
+    pub session: Session,
 }
 
 /// `POST /api/sessions/{id}/merge`: commits what the agent left uncommitted (as the person), merges the
 /// chat's branch into the project's base branch (a fast-forward or a merge commit; refused on conflicts),
 /// then removes its worktree if nothing would be lost. A chat whose task waits in review is that task's
 /// work, so merging it accepts the task too (done, its story and issues follow).
-async fn merge(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<BranchDone>> {
+pub(super) async fn merge(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<BranchDone>> {
     // Who may, which machine, between turns: checked before the worker is asked anything.
     branch_target(&s, &actor, id).await?;
     let task: Option<Uuid> = sqlx::query_scalar("SELECT id FROM tasks WHERE session_id = $1 AND status = 'review' ORDER BY updated_at DESC LIMIT 1")
@@ -1996,7 +1997,7 @@ pub async fn merge_chat(s: &AppState, actor: &Actor, id: Uuid) -> ApiResult<Stri
 
 /// `POST /api/sessions/{id}/pull-request`: pushes the chat's branch to the project's GitHub repository and
 /// opens a pull request with `gh` on its worker. Only for agents with git access.
-async fn pull_request(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<BranchDone>> {
+pub(super) async fn pull_request(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<Json<BranchDone>> {
     let (session, worker, ws) = branch_target(&s, &actor, id).await?;
     let (git_access, label): (bool, String) = sqlx::query_as("SELECT git_access, COALESCE(NULLIF(display_name, ''), name) FROM agents WHERE id = $1")
         .bind(session.agent_id)

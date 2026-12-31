@@ -361,7 +361,7 @@ pub(super) async fn update(
     Ok(Json(fetch_for(&s.db, &actor, id, Role::Viewer).await?))
 }
 
-async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     let t = fetch_for(&s.db, &actor, id, Role::Editor).await?;
     let n = sqlx::query("DELETE FROM tasks WHERE id = $1")
         .bind(id)

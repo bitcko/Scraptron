@@ -1,4 +1,4 @@
-import { ArrowLeft, Bell, Bot, ChartColumn, Contact, Inbox, LayoutDashboard, Palette, Plug, Server, ShieldCheck, UserRound, Users } from 'lucide-react'
+import { ArrowLeft, Bell, Bot, ChartColumn, Contact, Inbox, KeyRound, LayoutDashboard, Palette, Plug, Server, ShieldCheck, UserRound, Users } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { useTranslations } from 'use-intl'
 import { useAuthStatus, useMe } from '@/features/auth/use-auth'
@@ -20,6 +20,7 @@ const GROUPS: { key: string; pages: Page[] }[] = [
   { key: 'company', pages: [
     { to: routes.overview, key: 'overview', icon: <LayoutDashboard size={16} /> },
     { to: routes.agents, key: 'agents', icon: <Bot size={16} /> },
+    { to: routes.permissions, key: 'permissions', icon: <KeyRound size={16} /> },
     { to: routes.teams, key: 'teams', icon: <Users size={16} /> },
     { to: routes.tools, key: 'tools', icon: <Plug size={16} /> },
     { to: routes.usage, key: 'usage', icon: <ChartColumn size={16} />, demo: true },

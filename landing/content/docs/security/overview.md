@@ -25,6 +25,7 @@ See [signing in safely](/docs/security/sign-in) to turn on two-factor sign-in, a
 
 - Permission modes come from a fixed list. New agents may edit files in their own worktree (Accept edits), because nobody is there to approve each change; running other commands and starting apps still needs Auto, and skipping all permission checks is never offered.
 - Each chat's tools get their own token that acts only as that chat's person, only during its turns.
+- You decide per agent what it may do, in [Settings → Permissions](/docs/guides/permissions). Agents can ask for more, never take it: approving needs you, signed in to the browser.
 - Claude Code agents may read, never change, their project's workspace and, for a project in a folder on your machine, that folder. Its `.env`, `.env.*`, `*.pem` and `*.key` files stay closed to them.
 - On macOS, agents run in a system sandbox that keeps them away from the server's secrets, other chats' tokens and Docker. On Linux and Windows there is no such guard: run the worker as a user of its own.
 - Programs in an iOS Simulator run outside that sandbox. So on macOS agents can't use simulators from their own shell, or install apps on them, until the machine's owner turns that on. See [let agents run your app](/docs/guides/run-your-app).

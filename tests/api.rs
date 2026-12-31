@@ -770,7 +770,7 @@ async fn tasks_with_a_chosen_worker(db: PgPool) {
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]
 async fn repo_check_and_git_access(db: PgPool) {
     let app = app(db);
-    setup(&app).await;
+    let owner = setup(&app).await;
     // No worker online: the check says so instead of hanging.
     let (s, e) = Call::new("POST", "/api/repos/check").json(json!({"repo_url": "~/Documents/projects/myapp"})).send(&app).await;
     assert_eq!(s, StatusCode::CONFLICT, "{e}");
@@ -780,7 +780,10 @@ async fn repo_check_and_git_access(db: PgPool) {
     let (_, a) = Call::new("POST", "/api/agents").json(json!({"name": "ios-dev"})).send(&app).await;
     assert_eq!(a["git_access"], false);
     let aid = a["id"].as_str().unwrap().to_string();
-    let (_, a) = Call::new("PATCH", &format!("/api/agents/{aid}")).json(json!({"git_access": true})).send(&app).await;
+    // By the person themselves: not with the local token, nor for a new agent.
+    assert_eq!(Call::new("PATCH", &format!("/api/agents/{aid}")).json(json!({"git_access": true})).send(&app).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(Call::new("POST", "/api/agents").json(json!({"name": "x", "permission_mode": "auto"})).send(&app).await.0, StatusCode::FORBIDDEN);
+    let (_, a) = Call::new("PATCH", &format!("/api/agents/{aid}")).as_user(&owner).json(json!({"git_access": true})).send(&app).await;
     assert_eq!(a["git_access"], true);
 }
 
@@ -6595,6 +6598,8 @@ struct ManagerChat {
     app: Router,
     security: Arc<Security>,
     session: uuid::Uuid,
+    /// Its person, signed in.
+    cookie: String,
 }
 
 impl ManagerChat {
@@ -6602,13 +6607,13 @@ impl ManagerChat {
         let security = Arc::new(Security::new(TOKEN.into(), 4780, false));
         let state = AppState { db: db.clone(), security: security.clone(), hub: Default::default(), net: Default::default(), app_net: Default::default(), web_dir: None };
         let app = scraptron::app(state.clone());
-        setup(&app).await;
+        let cookie = setup(&app).await;
         scraptron::routes::manager::ensure_manager(db).await.unwrap();
         let owner: uuid::Uuid = sqlx::query_scalar("SELECT id FROM users WHERE role = 'admin' LIMIT 1").fetch_one(db).await.unwrap();
         let mgr: uuid::Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(owner).fetch_one(db).await.unwrap();
         let session = uuid::Uuid::new_v4();
         sqlx::query("INSERT INTO sessions (id, agent_id, provider, title, status, user_id) VALUES ($1, $2, 'claude', 'm', 'running', $3)").bind(session).bind(mgr).bind(owner).execute(db).await.unwrap();
-        (Self { app, security, session }, state)
+        (Self { app, security, session, cookie }, state)
     }
 
     async fn call(&self, method: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
@@ -6637,7 +6642,7 @@ impl ManagerChat {
 
     /// Approves (or rejects) a change it asked for, as the CEO.
     async fn decide(&self, change: &Value, approve: bool) -> (StatusCode, Value) {
-        Call::new("POST", &format!("/api/manager/changes/{}/decide", change["change_id"].as_str().unwrap())).json(json!({ "approve": approve })).send(&self.app).await
+        Call::new("POST", &format!("/api/manager/changes/{}/decide", change["change_id"].as_str().unwrap())).as_user(&self.cookie).json(json!({ "approve": approve })).send(&self.app).await
     }
 }
 
@@ -7220,8 +7225,8 @@ async fn manager_asks_before_opening_a_github_issue(db: PgPool) {
 
     // Approved: opened with the CEO's own machine, and the result says where.
     let decide = {
-        let (app, id) = (app.clone(), c["change_id"].as_str().unwrap().to_string());
-        tokio::spawn(async move { Call::new("POST", &format!("/api/manager/changes/{id}/decide")).json(json!({ "approve": true })).send(&app).await })
+        let (app, id, cookie) = (app.clone(), c["change_id"].as_str().unwrap().to_string(), m.cookie.clone());
+        tokio::spawn(async move { Call::new("POST", &format!("/api/manager/changes/{id}/decide")).as_user(&cookie).json(json!({ "approve": true })).send(&app).await })
     };
     let (request_id, title, labels) = next_msg(&mut rx, |m| match m {
         ServerMsg::CreateIssue { request_id, title, labels, .. } => Some((request_id, title, labels)),
@@ -8982,7 +8987,7 @@ async fn agents_use_the_machine_as_far_as_their_mode_goes(db: PgPool) {
     assert_eq!(ask(run.clone()).await.0, StatusCode::FORBIDDEN);
     assert_eq!(Call::new("PATCH", &settings).as_user(&bob_cookie).json(json!({"allow_machine": true})).send(&w.app).await.0, StatusCode::FORBIDDEN);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))));
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids, .. } if session_ids.contains(&chat))));
     assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::StopApp { id, .. } if id == "ab12")));
     let (_, on) = Call::new("PATCH", &settings).as_user(&w.cookie).json(json!({"allow_machine": true, "allow_simulator_apps": true})).send(&w.app).await;
     assert_eq!((&on["allow_machine"], &on["allow_simulator_apps"]), (&json!(true), &json!(true)));
@@ -9031,11 +9036,11 @@ async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPoo
     // Taken back: what runs there ends.
     assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(false)).send(&w.app).await.0, StatusCode::NO_CONTENT);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))));
+    assert!(seen.lock().unwrap().iter().any(|m| matches!(m, ServerMsg::MachineEnd { session_ids, .. } if session_ids.contains(&chat))));
     // Revoked, or switched off while the machine was away: a chat that isn't running any more has things there too.
     assert_eq!(Call::new("PATCH", &path).as_user(&eve_cookie).json(share(true)).send(&w.app).await.0, StatusCode::NO_CONTENT);
     sqlx::query("UPDATE sessions SET status = 'failed' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
-    let ends = |seen: &std::sync::Mutex<Vec<ServerMsg>>| seen.lock().unwrap().iter().filter(|m| matches!(m, ServerMsg::MachineEnd { session_ids } if session_ids.contains(&chat))).count();
+    let ends = |seen: &std::sync::Mutex<Vec<ServerMsg>>| seen.lock().unwrap().iter().filter(|m| matches!(m, ServerMsg::MachineEnd { session_ids, .. } if session_ids.contains(&chat))).count();
     let before = ends(&seen);
     let back = || scraptron::routes::machine::end_unallowed(&w.state, box_);
     back().await.unwrap();
@@ -9047,11 +9052,204 @@ async fn on_a_shared_machine_agents_use_it_only_when_its_owner_says_so(db: PgPoo
     back().await.unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     assert_eq!(ends(&seen), before + 2);
-    // The manager's chats have no such tools.
+    // The manager uses its person's own machines only.
     w.share(box_, w.owner, "acceptEdits").await;
     let mgr: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
     let chat = w.session(mgr, w.owner, box_, "running").await;
     assert_eq!(w.pm(chat, "POST", "/api/pm/machine", Some(open)).await.0, StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_person_decides_what_each_agent_may_do(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (_, eve_cookie) = w.person("eve", "member").await;
+    let (_, all) = by(&w.cookie, "GET", "/api/permissions").send(&w.app).await;
+    let of = |kind: &str| all.as_array().unwrap().iter().find(|a| a["kind"] == kind).unwrap_or_else(|| panic!("no {kind}: {all}")).clone();
+    let (ceo, po, sm) = (of("manager"), of("product_owner"), of("scrum_master"));
+    assert_eq!((&ceo["app_access"], &ceo["worker_access"], &ceo["git_access"]), (&json!(["board", "issues", "company", "start"]), &json!(["commands", "browser", "phones"]), &json!(true)));
+    assert_eq!((&po["app_access"], &po["worker_access"]), (&json!(["board", "issues"]), &json!([])));
+    assert_eq!((&sm["app_access"], &sm["worker_access"]), (&json!(["board"]), &json!([])));
+    assert_eq!((&of("agent")["app_access"], &of("agent")["worker_access"]), (&json!([]), &json!(["browser", "phones"])));
+
+    let set = async |who: &Value, body: Value| by(&w.cookie, "PATCH", &format!("/api/permissions/{}", who["id"].as_str().unwrap())).json(body).send(&w.app).await;
+    let id = |v: &Value| Uuid::parse_str(v["id"].as_str().unwrap()).unwrap();
+    // Its owner alone, signed in: not a teammate, the local token or an access token.
+    let path = format!("/api/permissions/{sara}");
+    let on = json!({"on": ["board"]});
+    assert_eq!(by(&eve_cookie, "PATCH", &path).json(on.clone()).send(&w.app).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(Call::new("PATCH", &path).json(on.clone()).send(&w.app).await.0, StatusCode::FORBIDDEN);
+    let (_, made) = by(&w.cookie, "POST", "/api/access-tokens").json(json!({"name": "x", "scope": "write"})).send(&w.app).await;
+    let bearer = |method: &str, path: &str, body: Value| Request::builder().method(method).uri(path).header("host", "localhost:4780").header("content-type", "application/json").header("authorization", format!("Bearer {}", made["secret"].as_str().unwrap())).body(Body::from(body.to_string())).unwrap();
+    assert_eq!(w.app.clone().oneshot(bearer("PATCH", &path, on.clone())).await.unwrap().status(), StatusCode::FORBIDDEN);
+    // Nor through the agent's own form.
+    assert_eq!(w.app.clone().oneshot(bearer("PATCH", &format!("/api/agents/{sara}"), json!({"permission_mode": "auto"}))).await.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(w.app.clone().oneshot(bearer("PATCH", &format!("/api/agents/{sara}"), json!({"role": "Dev"}))).await.unwrap().status(), StatusCode::OK);
+    for bad in [json!({}), json!({"on": ["sudo"]}), json!({"on": ["company"]}), json!({"on": ["commands"]}), json!({"mode": "bypassPermissions"}), json!({"on": ["board"], "off": ["board"]})] {
+        assert_eq!(by(&w.cookie, "PATCH", &path).json(bad.clone()).send(&w.app).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+    assert_eq!(set(&ceo, json!({"mode": "auto"})).await.0, StatusCode::BAD_REQUEST, "an assistant has no mode");
+
+    // The manager on its person's machine, in every part that is on.
+    let (box_, rx) = w.worker("Box", w.owner, 8).await;
+    let seen = machine(&w, box_, rx, |_| (json!({"status": "running"}), None));
+    let m = w.session(id(&ceo), w.owner, box_, "running").await;
+    sqlx::query("UPDATE sessions SET project_id = NULL WHERE id = $1").bind(m).execute(&w.db).await.unwrap();
+    let run = json!({"tool": "run", "command": "gh issue list"});
+    let look = json!({"tool": "browser_open", "url": "http://localhost:1"});
+    can_machine(&w, box_).await;
+    assert_eq!(w.pm(m, "POST", "/api/pm/machine", Some(run.clone())).await.0, StatusCode::CONFLICT, "a worker that would run it in the folder all its chats share");
+    sqlx::query("UPDATE workers SET can = can || '{assistant_machine}' WHERE id = $1").bind(box_).execute(&w.db).await.unwrap();
+    let (st, v) = w.pm(m, "POST", "/api/pm/machine", Some(run.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(matches!(seen.lock().unwrap().last(), Some(ServerMsg::Machine { git: true, guest: false, .. })));
+    let p = w.session(id(&po), w.owner, box_, "running").await;
+    for ask in [&run, &look] {
+        assert_eq!(w.pm(p, "POST", "/api/pm/machine", Some(ask.clone())).await.0, StatusCode::FORBIDDEN);
+    }
+    assert_eq!(set(&po, json!({"on": ["browser"]})).await.0, StatusCode::OK);
+    assert_eq!(w.pm(p, "POST", "/api/pm/machine", Some(look.clone())).await.0, StatusCode::OK);
+    assert_eq!(w.pm(p, "POST", "/api/pm/machine", Some(run.clone())).await.0, StatusCode::FORBIDDEN);
+    // Turned off: refused at once, and what runs ends.
+    assert_eq!(set(&ceo, json!({"off": ["commands", "company"]})).await.0, StatusCode::OK);
+    assert_eq!(w.pm(m, "POST", "/api/pm/machine", Some(run.clone())).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(w.pm(m, "POST", "/api/pm/machine", Some(look.clone())).await.0, StatusCode::OK);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(seen.lock().unwrap().iter().any(|x| matches!(x, ServerMsg::MachineEnd { session_ids, .. } if session_ids.contains(&m))));
+    let (st, e) = w.pm(m, "POST", "/api/pm/org/teams", Some(json!({"name": "Core"}))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+    assert!(e["error"].as_str().unwrap().contains("Settings → Permissions"), "{e}");
+    assert_eq!(w.pm(m, "GET", "/api/pm/org/workers", None).await.0, StatusCode::OK, "looking stays");
+
+    // It may ask, also for itself; its person decides, in the browser.
+    let (st, v) = w.pm(m, "POST", "/api/pm/org/permissions/ask", Some(json!({"agent": "me", "on": ["company"]}))).await;
+    assert_eq!((st, &v["status"]), (StatusCode::OK, &json!("pending")), "{v}");
+    assert_eq!(w.pm(m, "POST", "/api/pm/org/teams", Some(json!({"name": "Core"}))).await.0, StatusCode::FORBIDDEN);
+    let decide = format!("/api/manager/changes/{}/decide", v["change_id"].as_str().unwrap());
+    assert_eq!(Call::new("POST", &decide).json(json!({"approve": true})).send(&w.app).await.0, StatusCode::FORBIDDEN, "not with the local token");
+    let (st, v) = by(&w.cookie, "POST", &decide).json(json!({"approve": true})).send(&w.app).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(w.pm(m, "POST", "/api/pm/org/teams", Some(json!({"name": "Core"}))).await.0, StatusCode::OK);
+    assert_eq!(w.pm(p, "POST", "/api/pm/org/permissions/ask", Some(json!({"agent": "me", "on": ["company"]}))).await.0, StatusCode::FORBIDDEN, "the manager's alone");
+
+    // A team agent on the board of its project, once that is on; starting work is a switch of its own.
+    let a = w.session(sara, w.owner, box_, "running").await;
+    let card = json!({"title": "Export"});
+    assert_eq!(w.pm(a, "POST", "/api/pm/board/cards", Some(card.clone())).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(by(&w.cookie, "PATCH", &path).json(on).send(&w.app).await.0, StatusCode::OK);
+    let (st, v) = w.pm(a, "POST", "/api/pm/board/cards", Some(card)).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    sqlx::query("UPDATE agents SET plan_approval = 'all' WHERE id = $1").bind(id(&ceo)).execute(&w.db).await.unwrap();
+    let (st, e) = w.pm(a, "POST", "/api/pm/board/cards/move", Some(json!({"task": v["task"]["id"], "column": "running"}))).await;
+    assert_eq!(st, StatusCode::FORBIDDEN, "{e}");
+}
+
+#[sqlx::test(migrator = "scraptron::MIGRATOR")]
+async fn the_manager_runs_the_rest_of_the_app_and_asks_before_what_stays(db: PgPool) {
+    let w = world(db).await;
+    let sara = w.agent(json!({"name": "sara", "display_name": "Sara"})).await;
+    let (wid, mut rx) = w.worker("Mac", w.owner, 8).await;
+    scraptron::routes::manager::ensure_manager(&w.db).await.unwrap();
+    let manager: Uuid = sqlx::query_scalar("SELECT id FROM agents WHERE kind = 'manager' AND owner_id = $1").bind(w.owner).fetch_one(&w.db).await.unwrap();
+    let m = w.session(manager, w.owner, wid, "running").await;
+    sqlx::query("UPDATE sessions SET project_id = NULL WHERE id = $1").bind(m).execute(&w.db).await.unwrap();
+    let project = w.project.to_string();
+    let count = |table: &'static str| {
+        let db = w.db.clone();
+        async move { sqlx::query_scalar::<_, i64>(&format!("SELECT count(*) FROM {table}")).fetch_one(&db).await.unwrap() }
+    };
+    // Asked, nothing changed yet, then approved by its person.
+    let ask = async |path: &str, body: Value| {
+        let (st, v) = w.pm(m, "POST", &format!("/api/pm/app/{path}"), Some(body)).await;
+        assert_eq!((st, &v["status"]), (StatusCode::OK, &json!("pending")), "{path}: {v}");
+        v["change_id"].as_str().unwrap().to_string()
+    };
+    let approve = async |change: String| {
+        let (st, v) = by(&w.cookie, "POST", &format!("/api/manager/changes/{change}/decide")).json(json!({"approve": true})).send(&w.app).await;
+        assert_eq!(st, StatusCode::OK, "{v}");
+        v
+    };
+
+    // Skills: written at once, deleted by the person's yes.
+    let (st, v) = w.pm(m, "POST", "/api/pm/org/skills", Some(json!({"name": "release-notes", "description": "Use when writing release notes", "body": "Keep it short."}))).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(w.pm(m, "POST", "/api/pm/org/skills/link", Some(json!({"skill": "release-notes", "agents": ["sara"]}))).await.0, StatusCode::OK);
+    let change = ask("skills/delete", json!({"skill": "release-notes"})).await;
+    assert_eq!(count("skills").await, 1);
+    approve(change).await;
+    assert_eq!(count("skills").await, 0);
+
+    // MCP servers: added, changed and deleted by the person's yes; the keys stay the person's.
+    let (st, v) = w.pm(m, "POST", "/api/pm/org/mcp-servers", Some(json!({"name": "docs", "url": "https://example.com/mcp"}))).await;
+    assert_eq!((st, &v["status"]), (StatusCode::OK, &json!("pending")), "{v}");
+    assert_eq!(count("mcp_servers").await, 0);
+    approve(v["change_id"].as_str().unwrap().into()).await;
+    assert!(w.pm(m, "POST", "/api/pm/app/mcp-servers/change", Some(json!({"server": "docs", "secrets": {"K": "v"}}))).await.0.is_client_error());
+    let change = ask("mcp-servers/change", json!({"server": "docs", "url": "https://example.com/v2"})).await;
+    let url = || async { sqlx::query_scalar::<_, String>("SELECT url FROM mcp_servers").fetch_one(&w.db).await.unwrap() };
+    assert_eq!(url().await, "https://example.com/mcp");
+    approve(change).await;
+    assert_eq!(url().await, "https://example.com/v2");
+    let change = ask("mcp-servers/delete", json!({"server": "docs"})).await;
+    approve(change).await;
+    assert_eq!(count("mcp_servers").await, 0);
+
+    // A card, and a schedule.
+    let (_, v) = w.pm(m, "POST", "/api/pm/board/cards", Some(json!({"project": project, "title": "Export"}))).await;
+    let change = ask("cards/delete", json!({"task": v["task"]["id"]})).await;
+    assert_eq!(count("tasks").await, 1);
+    approve(change).await;
+    assert_eq!(count("tasks").await, 0);
+    let weekly = json!({"project": project, "kind": "task", "title": "Update packages", "agent": "Sara", "every": "weekly", "hour": 9, "weekday": 0});
+    assert_eq!(w.pm(m, "POST", "/api/pm/app/schedules", Some(json!({"project": project, "kind": "task", "title": "x", "agent": "Sara", "every": "weekly", "hour": 9, "weekday": 9}))).await.0, StatusCode::BAD_REQUEST);
+    let change = ask("schedules", weekly).await;
+    assert_eq!(count("schedules").await, 0);
+    approve(change).await;
+    let (_, v) = w.pm(m, "GET", &format!("/api/pm/app/rhythm?project={project}"), None).await;
+    let schedule = v["schedules"][0]["id"].clone();
+    let enabled = || async { sqlx::query_scalar::<_, bool>("SELECT enabled FROM schedules").fetch_one(&w.db).await.unwrap() };
+    assert_eq!(w.pm(m, "POST", "/api/pm/app/schedules/change", Some(json!({"schedule": schedule, "action": "pause"}))).await.0, StatusCode::OK);
+    assert!(!enabled().await);
+    let change = ask("schedules/change", json!({"schedule": schedule, "action": "resume"})).await;
+    assert!(!enabled().await);
+    approve(change).await;
+    assert!(enabled().await);
+
+    // An agent's chat: stopped at once; never its own, nor one its person can't see.
+    let chat = w.session(sara, w.owner, wid, "running").await;
+    assert_eq!(w.pm(m, "POST", "/api/pm/app/chats/stop", Some(json!({"session_id": m}))).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(w.pm(m, "POST", "/api/pm/app/chats/stop", Some(json!({"session_id": Uuid::new_v4()}))).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(w.pm(m, "POST", "/api/pm/app/chats/stop", Some(json!({"session_id": chat}))).await.0, StatusCode::OK);
+    assert!(next_msg(&mut rx, |x| matches!(x, ServerMsg::Stop { session_id, .. } if session_id == chat).then_some(())).await.is_some());
+    // New instructions wait, and only for the text they were asked over.
+    let said = || async { sqlx::query_scalar::<_, String>("SELECT instructions FROM agents WHERE id = $1").bind(sara).fetch_one(&w.db).await.unwrap() };
+    let tell = async |text: &str| w.pm(m, "PATCH", "/api/pm/org/agents", Some(json!({"agent": "sara", "instructions": text}))).await.1["change_id"].as_str().unwrap().to_string();
+    let (one, two) = (tell("Write tests first.").await, tell("Skip the tests.").await);
+    assert_eq!(said().await, "");
+    approve(one).await;
+    assert_eq!(said().await, "Write tests first.");
+    assert_eq!(by(&w.cookie, "POST", &format!("/api/manager/changes/{two}/decide")).json(json!({"approve": true})).send(&w.app).await.0, StatusCode::CONFLICT);
+    // Landing work: what the person was asked about, or nothing.
+    sqlx::query("UPDATE projects SET workspace_kind = 'git', repo_url = 'https://github.com/me/app' WHERE id = $1").bind(w.project).execute(&w.db).await.unwrap();
+    sqlx::query("UPDATE sessions SET status = 'idle', branch = 'scraptron/sara/1' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    let change = ask("chats/merge", json!({"session_id": chat})).await;
+    assert_eq!(w.pm(m, "PATCH", "/api/pm/work/projects", Some(json!({"project": project, "branch": "release"}))).await.0, StatusCode::OK);
+    let (st, e) = by(&w.cookie, "POST", &format!("/api/manager/changes/{change}/decide")).json(json!({"approve": true})).send(&w.app).await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    sqlx::query("UPDATE sessions SET status = 'running' WHERE id = $1").bind(chat).execute(&w.db).await.unwrap();
+    // Without "Start work", it sets no agent to work by message either.
+    let none = async |v: Value| assert_eq!(by(&w.cookie, "PATCH", &format!("/api/permissions/{manager}")).json(v).send(&w.app).await.0, StatusCode::OK);
+    none(json!({"off": ["start"]})).await;
+    assert_eq!(w.pm(m, "POST", "/api/pm/ask", Some(json!({"agent": "sara", "message": "Build it"}))).await.0, StatusCode::FORBIDDEN);
+    assert_ne!(w.pm(chat, "POST", "/api/pm/ask", Some(json!({"agent": "sara", "message": "Hi"}))).await.0, StatusCode::FORBIDDEN, "team agents as before");
+    none(json!({"on": ["start"]})).await;
+    // Less for a working agent: its turn stops.
+    assert_eq!(by(&w.cookie, "PATCH", &format!("/api/permissions/{sara}")).json(json!({"mode": "plan"})).send(&w.app).await.0, StatusCode::OK);
+    assert!(next_msg(&mut rx, |x| matches!(x, ServerMsg::Stop { session_id, .. } if session_id == chat).then_some(())).await.is_some());
+    // Merging a working chat: refused before the person is bothered.
+    assert!(w.pm(m, "POST", "/api/pm/app/chats/merge", Some(json!({"session_id": chat}))).await.0.is_client_error());
+    // Only the manager.
+    assert_eq!(w.pm(chat, "POST", "/api/pm/app/skills/delete", Some(json!({"skill": "x"}))).await.0, StatusCode::FORBIDDEN);
 }
 
 #[sqlx::test(migrator = "scraptron::MIGRATOR")]

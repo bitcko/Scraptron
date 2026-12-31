@@ -223,7 +223,7 @@ async fn update(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
     Ok(Json(fetch(&s.db, &actor, id).await?))
 }
 
-async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
+pub(super) async fn remove(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>) -> ApiResult<StatusCode> {
     let n = sqlx::query("DELETE FROM skills WHERE id = $1 AND owner_id = $2").bind(id).bind(actor.id).execute(&s.db).await?.rows_affected();
     if n == 0 {
         return Err(AppError::not_found("Skill"));

@@ -25,6 +25,8 @@
 | `issues.rs` | GitHub issues: `/projects/{id}/issues` (GET: a worker lists them, `ServerMsg::ListIssues`; POST: opens one) and `/projects/{id}/issues/import` (as they are, or to the Product Owner). |
 | `accounts.rs` | More than one account per tool on a worker (`/workers/{id}/accounts`, `/accounts/*`), and which one a project uses. |
 | `pm_board.rs` | The board and GitHub issues for the CEO Manager, the Product Owner and the Scrum Master (`/pm/board/*`) |
+| `permissions.rs` | What each agent may do in the app and on machines: the Permissions page, and `gate`, which every `/pm` call passes. A new `/pm` route that changes something goes into `needed`. |
+| `pm_app.rs` | The rest of the app for the CEO Manager (`/pm/app/*`): skills, MCP servers, cards, chats, sprints, schedules. What deletes, merges, publishes or repeats waits as a `manager_changes` row. |
 | `manager_org.rs`, `manager_work.rs`, `manager_watch.rs` | The CEO Manager's other tools: teams, agents and what is linked to them (`/pm/org/*`, and `/manager/changes`, what waits for the CEO), projects, plans and tasks (`/pm/work/*`), seeing results (`/pm/watch/*`). |
 | `backups.rs`, `health.rs` | For admins: daily backups (`/backups`), recent errors (`/admin/health`); `/health` for a monitor. |
 | `contact.rs`, `demo_requests.rs` | The website's contact form (`/contact`), and demo accounts made from it (`/users/demo-requests`). |

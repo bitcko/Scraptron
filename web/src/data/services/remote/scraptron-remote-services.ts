@@ -67,6 +67,8 @@ export class AgentRemoteService {
   create = (b: AgentInput) => this.http.request('POST', '/agents', b)
   update = (id: string, b: AgentInput) => this.http.request('PATCH', `/agents/${id}`, b)
   remove = (id: string) => this.http.request('DELETE', `/agents/${id}`)
+  permissions = () => this.http.request('GET', '/permissions')
+  setPermissions = (id: string, b: object) => this.http.request('PATCH', `/permissions/${id}`, b)
   importAgents = (workerId: string, tool: string) => this.http.request('POST', '/agents/import', { worker_id: workerId, tool })
 }
 

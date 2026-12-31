@@ -10,6 +10,7 @@ export const GUIDE_DOCS = {
   teams: 'get-started/what-is-scraptron',
   agents: 'get-started/first-project',
   agent: 'guides/chat',
+  permissions: 'guides/permissions',
   tasks: 'guides/board',
   ceo: 'guides/ceo-manager',
   office: 'guides/office',

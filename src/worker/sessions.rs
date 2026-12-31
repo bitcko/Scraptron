@@ -735,7 +735,7 @@ impl Sessions {
                         Err(e) => tracing::warn!("skills not available for {id}: {e}"),
                     }
                     extra.extend(["--allowedTools".into(), "mcp__scraptron__update_plan".into(), "mcp__scraptron__ask_user".into(), "mcp__scraptron__list_teammates".into(), "mcp__scraptron__ask_agent".into(), "mcp__scraptron__remember".into(), "mcp__scraptron__recall".into(), "mcp__scraptron__forget".into(), "mcp__scraptron__review_task".into(), "mcp__scraptron__list_attachments".into(), "mcp__scraptron__read_attachment".into()]);
-                    extra.extend(crate::mcp::MACHINE_TOOLS.iter().map(|t| format!("mcp__scraptron__{t}")));
+                    extra.extend(crate::mcp::MACHINE_TOOLS.iter().chain(crate::mcp::BOARD_TOOLS).map(|t| format!("mcp__scraptron__{t}")));
                     own = Some(cfg);
                     if agent.git_access {
                         extra.extend(GIT_TOOLS.iter().map(|t| t.to_string()));

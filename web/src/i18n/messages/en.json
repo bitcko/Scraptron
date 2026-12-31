@@ -383,6 +383,7 @@
     "projects": "Projects",
     "teams": "Teams",
     "agents": "Agents",
+    "permissions": "Permissions",
     "tools": "Tools",
     "tasks": "Tasks",
     "ceo": "CEO Manager",
@@ -1143,12 +1144,19 @@
     "hirePerson": "Name",
     "hireRole": "Role",
     "hireWhen": "When to use it",
+    "hireInstructions": "Instructions",
+    "instructionsNow": "Instructions now",
+    "instructionsNew": "New instructions",
     "approveChange": "Approve",
     "rejectChange": "Reject",
     "changeApproved": "Done",
     "changeRejected": "Change rejected. Nothing was changed.",
     "changesHistory": "Earlier changes",
     "mcpServerNote": "Approving lets this program run on your machines for the agents you give it to. Add its keys in Settings → Tools afterwards.",
+    "permissionsNote": "Counts at once, also in chats that run. You can change it back in Settings → Permissions.",
+    "pullRequestNote": "Approving pushes the branch and opens it on GitHub with your own sign-in, so it shows as yours.",
+    "deleteNote": "This can't be undone.",
+    "scheduleBrief": "What the agent is told each time",
     "archiveNote": "Its chats, tasks and history stay. It leaves the manager's list and takes no new plans until you set it back to active.",
     "repoNote": "The manager checked that the repository is there. New chats on this project start in it; chats already running keep their folder.",
     "issueLabels": "Labels",
@@ -2177,6 +2185,16 @@
           "Edit changes its tool, model, permissions and instructions. In open chats a new model or permissions count from the next message; a new tool or new instructions are for new chats."
         ]
       },
+      "permissions": {
+        "title": "Permissions",
+        "tip": "What each agent may do in Scraptron and on your machines, all in one place.",
+        "steps": [
+          "Turn a switch on or off. It counts at once; an agent whose mode or git you lower stops its turn.",
+          "The CEO Manager starts with everything on, the Product Owner with the board and GitHub issues, the Scrum Master with the board.",
+          "Your team agents run commands by their permission mode: Auto may, the others may not.",
+          "The CEO Manager can ask you to change a permission. You decide in its chat; it can never change one itself."
+        ]
+      },
       "tasks": {
         "title": "Tasks",
         "tip": "Every task on one board, from backlog to done.",
@@ -2338,6 +2356,42 @@
     "machines": "Machines",
     "appearance": "Appearance",
     "appearanceSub": "How Scraptron looks in this browser."
+  },
+  "Permissions": {
+    "title": "Permissions",
+    "sub": "What each agent may do in Scraptron and on your machines.",
+    "agent": "Agent",
+    "app": "In Scraptron",
+    "worker": "On your machines",
+    "search": "Search agents",
+    "searchPlaceholder": "Search by name or role",
+    "saved": "Saved for {name}",
+    "of": "{what}, {name}",
+    "modeOf": "Permission mode, {name}",
+    "ceoOnly": "Only the CEO Manager can have this",
+    "none": "No agents yet",
+    "noneBody": "Your agents show here with what each may do.",
+    "limits": "No agent can change its own permissions, your account, passwords, tokens or who your machines are shared with. The CEO Manager, the Product Owner and the Scrum Master use only your own machines, never one shared with you. What a machine's owner turned off on the Workers page stays off.",
+    "names": {
+      "board": "Board",
+      "issues": "GitHub issues",
+      "company": "Company",
+      "start": "Start work",
+      "commands": "Commands",
+      "browser": "Browser",
+      "phones": "Phones",
+      "git": "Git and GitHub"
+    },
+    "hints": {
+      "board": "Adds, changes and moves cards.",
+      "issues": "Lists, imports and writes the issues of a project’s repository.",
+      "company": "Changes projects, teams, agents, skills and MCP servers. Hiring, deleting and new servers still ask you.",
+      "start": "Starts cards, hands tasks over, retries and stops them. Your plan approval setting still holds.",
+      "commands": "Runs programs and works with files. A team agent does this by its permission mode.",
+      "browser": "Opens and uses web pages in a browser of its own, signed out everywhere.",
+      "phones": "Starts iOS Simulators and Android emulators.",
+      "git": "Commits, pushes and uses GitHub with your sign-in. The three assistants need Commands for it too."
+    }
   },
   "ProjectChats": {
     "search": "Search this project's chats",

@@ -24,12 +24,12 @@ Every project has a Kanban board, on its page's **Board** tab. Moving a card doe
 
 ## Let an assistant do it
 
-Ask the CEO Manager, or a project's Product Owner or Scrum Master, to "move Dark mode to the top of To do" or "label the login cards bug". They add, edit, move and reorder cards.
+Ask the CEO Manager, or a project's Product Owner or Scrum Master, to "move Dark mode to the top of To do" or "label the login cards bug". They add, edit, move and reorder cards. Any other agent can too, on its chat's project, once you turn on **Board** for it in [Settings → Permissions](/docs/guides/permissions).
 
 Some things stay yours:
 
 - **Approving** proposed cards and **accepting** finished ones (Review → Done).
-- **Starting work**, while **Plan approval** in the CEO Manager's settings waits for you. With another choice there, they can start cards too.
+- **Starting work**, while **Plan approval** in the CEO Manager's settings waits for you. With another choice there, those with **Start work** on (the CEO Manager, unless you change it) can start cards too.
 - What an agent was told: a queued or running card keeps its title, description and agent.
 
 ## Stories and subtasks

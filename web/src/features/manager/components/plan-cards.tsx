@@ -140,7 +140,7 @@ export function PlanSummary({ plan, searching }: { plan: Plan; searching: boolea
 /** What a hire would bring: the new agent's role and when to use it. */
 function hireDetails(c: ManagerChange) {
   if (c.kind !== 'create_agent') return null
-  const a = (c.payload.agent ?? {}) as { role?: string; description?: string; display_name?: string; provider?: string | null }
+  const a = (c.payload.agent ?? {}) as { role?: string; description?: string; display_name?: string; provider?: string | null; instructions?: string | null }
   return a
 }
 
@@ -150,10 +150,15 @@ function issueDetails(c: ManagerChange) {
   return (c.payload.issue ?? {}) as { title?: string; body?: string; labels?: string[] }
 }
 
+/** Changes that can't be taken back. */
+const DELETES: readonly string[] = ['delete_skill', 'delete_mcp_server', 'delete_card', 'delete_schedule']
+
 export function PendingChange({ change, busy, onDecide }: { change: ManagerChange; busy: boolean; onDecide: (approve: boolean) => void }) {
   const t = useTranslations('Manager')
   const hire = hireDetails(change)
   const issue = issueDetails(change)
+  // The brief an agent gets each time: read before it is let loose.
+  const schedule = change.kind === 'create_schedule' || change.kind === 'resume_schedule' ? ((change.payload.schedule ?? {}) as { description?: string }) : null
   return (
     <Card className="border-amber-500/40 p-4">
       <div className="flex items-start gap-2">
@@ -168,8 +173,19 @@ export function PendingChange({ change, busy, onDecide }: { change: ManagerChang
           {hire.display_name && <div><dt className="inline font-medium">{t('hirePerson')}: </dt><dd className="inline text-muted">{hire.display_name}</dd></div>}
           {hire.role && <div><dt className="inline font-medium">{t('hireRole')}: </dt><dd className="inline text-muted">{hire.role}</dd></div>}
           {hire.description && <div><dt className="inline font-medium">{t('hireWhen')}: </dt><dd className="inline text-muted">{hire.description}</dd></div>}
+          {hire.instructions && <div><dt className="font-medium">{t('hireInstructions')}</dt><dd className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 px-3 py-2 text-muted">{hire.instructions}</dd></div>}
         </dl>
       )}
+      {change.kind === 'change_permissions' && <p className="mt-2 text-[12.5px] text-muted">{t('permissionsNote')}</p>}
+      {change.kind === 'open_pull_request' && <p className="mt-2 text-[12.5px] text-muted">{t('pullRequestNote')}</p>}
+      {DELETES.includes(change.kind) && <p className="mt-2 text-[12.5px] text-muted">{t('deleteNote')}</p>}
+      {schedule?.description && <p aria-label={t('scheduleBrief')} className="mt-2 max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 px-3 py-2 text-[12.5px] text-muted">{schedule.description}</p>}
+      {change.kind === 'change_instructions' && (['old', 'instructions'] as const).map((k) => (
+        <div key={k} className="mt-2 text-[12.5px]">
+          <p className="font-medium">{t(k === 'old' ? 'instructionsNow' : 'instructionsNew')}</p>
+          <p className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-md bg-surface-2 px-3 py-2 text-muted">{String(change.payload[k] || '–')}</p>
+        </div>
+      ))}
       {change.kind === 'create_mcp_server' && <p className="mt-2 text-[12.5px] text-muted">{t('mcpServerNote')}</p>}
       {change.kind === 'archive_project' && <p className="mt-2 text-[12.5px] text-muted">{t('archiveNote')}</p>}
       {change.kind === 'update_project' && <p className="mt-2 text-[12.5px] text-muted">{t('repoNote')}</p>}

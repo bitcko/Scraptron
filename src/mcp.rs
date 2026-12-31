@@ -110,6 +110,61 @@ fn board_tools(any_project: bool, issues: bool) -> Vec<Value> {
     t
 }
 
+/// The names in `board_tools`.
+pub const BOARD_TOOLS: &[&str] = &["add_card", "update_card", "move_card", "list_issues", "import_issues"];
+
+/// The permission a tool needs (`routes/permissions.rs`), for the tools a chat may be without.
+fn permission(tool: &str) -> Option<(&'static str, &'static str)> {
+    Some(match tool {
+        "add_card" | "update_card" | "move_card" => ("app", "board"),
+        "list_issues" | "import_issues" | "create_issue" => ("app", "issues"),
+        "run" | "list_running" | "read_output" | "stop_running" => ("worker", "commands"),
+        t if t.starts_with("browser_") => ("worker", "browser"),
+        t if t.starts_with("phone_") => ("worker", "phones"),
+        _ => return None,
+    })
+}
+
+/// The tools this chat's agent may use, as far as the server says now; it checks each call as well. A team
+/// agent's commands go by its permission mode, so `run` is always offered to it.
+fn permitted(cfg: &McpConfig, list: Value) -> Value {
+    let access = if cfg.token.is_empty() { Value::Null } else { pm_request(cfg, "GET", "/access", None).unwrap_or(Value::Null) };
+    allowed(list, &access, cfg.agent)
+}
+
+/// `permitted`, once the server answered (`null`: it didn't, so the board is left out for a team agent).
+fn allowed(list: Value, access: &Value, agent: bool) -> Value {
+    let keeps = |name: &str| match permission(name) {
+        None => true,
+        Some((_, "commands")) if agent => true,
+        Some((side, what)) => match access[side].as_array() {
+            Some(has) => has.iter().any(|h| h == what),
+            None => !agent || side == "worker",
+        },
+    };
+    Value::Array(list.as_array().into_iter().flatten().filter(|t| keeps(t["name"].as_str().unwrap_or(""))).cloned().collect())
+}
+
+/// An assistant's tools, with those for its machine.
+fn with_machine(mut list: Value) -> Value {
+    list.as_array_mut().unwrap().extend(machine_tools().as_array().unwrap().iter().cloned());
+    list
+}
+
+/// A machine tool's call, as the server takes it (`protocol::MachineAsk`).
+fn machine_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, String>> {
+    if !MACHINE_TOOLS.contains(&name) {
+        return None;
+    }
+    if cfg.token.is_empty() {
+        return Some(Err("This isn't available in this session.".into()));
+    }
+    let mut ask = serde_json::Map::from_iter([("tool".to_string(), json!(name))]);
+    // Some tools send every field, with null for what they leave out.
+    ask.extend(args.as_object().into_iter().flatten().filter(|(k, v)| *k != "tool" && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
+    Some(pm_request(cfg, "POST", "/machine", Some(Value::Object(ask))))
+}
+
 /// A call to one of the `board_tools`; `None` when it is another tool. The server checks each field.
 fn board_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
@@ -235,7 +290,7 @@ fn sm_tools() -> Value {
 }
 
 fn sm_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
-    if let Some(r) = board_call(cfg, name, args) {
+    if let Some(r) = board_call(cfg, name, args).or_else(|| machine_call(cfg, name, args)) {
         return r;
     }
     match name {
@@ -322,7 +377,7 @@ fn po_tools() -> Value {
 }
 
 fn po_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
-    if let Some(r) = board_call(cfg, name, args) {
+    if let Some(r) = board_call(cfg, name, args).or_else(|| machine_call(cfg, name, args)) {
         return r;
     }
     match name {
@@ -519,6 +574,9 @@ fn team_tools() -> Value {
 }
 
 fn agent_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
+    if let Some(r) = board_call(cfg, name, args).or_else(|| machine_call(cfg, name, args)) {
+        return r;
+    }
     match name {
         "update_plan" => {
             need_list(name, args, "todos", "content")?;
@@ -537,15 +595,6 @@ fn agent_call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String
         "ask_agent" => {
             need_text(name, args, &["agent", "message"])?;
             pm_request(cfg, "POST", "/ask", Some(json!({ "agent": args["agent"], "message": args["message"] })))
-        }
-        name if MACHINE_TOOLS.contains(&name) => {
-            if cfg.token.is_empty() {
-                return Err("This isn't available in this session.".into());
-            }
-            let mut ask = serde_json::Map::from_iter([("tool".to_string(), json!(name))]);
-            // Some tools send every field, with null for what they leave out.
-            ask.extend(args.as_object().into_iter().flatten().filter(|(k, v)| *k != "tool" && !v.is_null()).map(|(k, v)| (k.clone(), v.clone())));
-            pm_request(cfg, "POST", "/machine", Some(Value::Object(ask)))
         }
         other => Err(format!("unknown tool {other}")),
     }
@@ -767,6 +816,7 @@ fn org_tools() -> Value {
                     "person_name": { "type": "string", "description": "A person's name for it, e.g. Omar (optional)." },
                     "provider": { "type": "string", "description": "The tool it runs on: claude, codex or gemini (optional; Claude Code if left out)." },
                     "model": { "type": "string", "description": "Model name for that tool (optional; the tool's default if left out)." },
+                    "instructions": { "type": "string", "description": "How it works: what it is told in every chat (optional)." },
                     "teams": { "type": "array", "items": { "type": "string" }, "description": "Team names to put it on (optional)." }
                 },
                 "required": ["name", "role", "when_to_use"],
@@ -784,7 +834,8 @@ fn org_tools() -> Value {
                     "when_to_use": { "type": "string" },
                     "person_name": { "type": "string" },
                     "provider": { "type": "string", "description": "claude, codex or gemini." },
-                    "model": { "type": "string" }
+                    "model": { "type": "string" },
+                    "instructions": { "type": "string", "description": "New instructions, replacing the old ones: in a call of their own, and they wait for the CEO's approval." }
                 },
                 "required": ["agent"],
                 "additionalProperties": false
@@ -825,6 +876,26 @@ fn org_tools() -> Value {
                     "project": { "type": "string" }
                 },
                 "required": ["agents"],
+                "additionalProperties": false
+            }
+        },
+        {
+            "name": "get_permissions",
+            "description": "What each of the CEO's agents may do, you, the Product Owner and the Scrum Master included: in the app (board, issues, company, start), on machines (commands, browser, phones), git and GitHub, and a team agent's permission mode.",
+            "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+        },
+        {
+            "name": "change_permissions",
+            "description": "Ask the CEO to change what an agent may do. It always waits for their approval in this chat, whatever the plan approval setting is; nothing changes before that.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "agent": { "type": "string", "description": "Agent name or person name, or \"CEO Manager\", \"Product Owner\", \"Scrum Master\"." },
+                    "on": { "type": "array", "items": { "type": "string", "enum": ["board", "issues", "company", "start", "commands", "browser", "phones", "git"] }, "description": "To turn on. company is for the CEO Manager only; commands for the three assistants only (a team agent's go by mode)." },
+                    "off": { "type": "array", "items": { "type": "string", "enum": ["board", "issues", "company", "start", "commands", "browser", "phones", "git"] }, "description": "To turn off." },
+                    "mode": { "type": "string", "enum": ["manual", "plan", "acceptEdits", "auto"], "description": "A team agent's permission mode; auto also runs commands." }
+                },
+                "required": ["agent"],
                 "additionalProperties": false
             }
         },
@@ -955,7 +1026,7 @@ fn org_tools() -> Value {
 
 /// The manager's tools for projects, plans and tasks (`/api/pm/work/*`).
 fn work_tools() -> Value {
-    json!([
+    let mut all = json!([
         {
             "name": "update_project",
             "description": "Change a project's name, description, branch, status (active, paused, done) or repository. A new repository is checked first, then waits for the CEO's approval; the other fields change right away. Also attaches a repository to a project that has none. Returns the project.",
@@ -1130,8 +1201,36 @@ fn work_tools() -> Value {
                 "additionalProperties": false
             }
         }
-    ])
+    ]);
+    all.as_array_mut().unwrap().extend(app_tools());
+    all
 }
+
+/// The rest of the app for the manager (`routes/pm_app.rs`).
+fn app_tools() -> Vec<Value> {
+    let text = |d: &str| json!({ "type": "string", "description": d });
+    let tool = |name: &str, description: &str, properties: Value, required: Value| json!({ "name": name, "description": description, "inputSchema": { "type": "object", "properties": properties, "required": required, "additionalProperties": false } });
+    let chat = || json!({ "session_id": text("The agent's chat, from get_plan or get_tasks.") });
+    vec![
+        tool("delete_skill", "Ask the CEO to delete one of their skills. Waits for their approval.", json!({ "skill": text("Its name (list_skills).") }), json!(["skill"])),
+        tool("update_mcp_server", "Ask the CEO to change one of their MCP servers. Waits for their approval. Keys never pass through here.", json!({
+            "server": text("Its name (list_mcp_servers)."), "name": text("New name."), "transport": { "type": "string", "enum": ["stdio", "http"] },
+            "command": text("The program (stdio)."), "args": { "type": "array", "items": { "type": "string" } }, "url": text("The address (http)."), "notes": text("What it is for.") }), json!(["server"])),
+        tool("delete_mcp_server", "Ask the CEO to delete one of their MCP servers, with its keys. Waits for their approval.", json!({ "server": text("Its name (list_mcp_servers).") }), json!(["server"])),
+        tool("delete_card", "Ask the CEO to delete a card from the board for good. Waits for their approval. To only drop work, use cancel_task or move_card to rejected.", json!({ "task": text("The card's id or title."), "project": text("Its project, when the title is on several.") }), json!(["task"])),
+        tool("stop_chat", "Stop an agent's turn now, with what it runs. The chat and its work stay; a message goes on with it.", chat(), json!(["session_id"])),
+        tool("merge_chat", "Ask the CEO to merge a chat's branch into the project's branch (and accept its task, when that is in review). Waits for their approval.", chat(), json!(["session_id"])),
+        tool("open_pull_request", "Ask the CEO to push a chat's branch and open a pull request on GitHub. Waits for their approval; the chat's agent needs git access.", chat(), json!(["session_id"])),
+        tool("get_rhythm", "A project's sprints (running, proposed, past) and its schedules (work that repeats, stand-ups).", json!({ "project": text("Project name or id.") }), json!(["project"])),
+        tool("close_sprint", "Ask the CEO to close a project's running sprint. Waits for their approval.", json!({ "project": text("Project name or id.") }), json!(["project"])),
+        tool("add_schedule", "Ask the CEO for work that repeats: a task an agent gets each time, or a stand-up. Waits for their approval.", json!({
+            "project": text("Project name or id."), "kind": { "type": "string", "enum": ["task", "standup"] }, "title": text("What it is."), "description": text("The brief the agent gets each time."),
+            "agent": text("Who does it (needed for a task)."), "every": { "type": "string", "enum": ["daily", "weekdays", "weekly"] },
+            "hour": { "type": "integer", "description": "0 to 23, in the server's time zone." }, "weekday": { "type": "integer", "description": "For weekly: 0 is Monday, 6 is Sunday." } }), json!(["project", "kind", "title", "every", "hour"])),
+        tool("change_schedule", "Pause a schedule at once, or ask the CEO to resume or delete it.", json!({ "schedule": text("Its id (get_rhythm)."), "action": { "type": "string", "enum": ["pause", "resume", "delete"] } }), json!(["schedule", "action"])),
+    ]
+}
+
 
 /// The manager's tools for seeing what agents made and where things stand (`/api/pm/watch/*`).
 fn watch_tools() -> Value {
@@ -1295,9 +1394,9 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
         "update_team" => need_text(name, args, &["team"]).and_then(|_| pm_request(cfg, "PATCH", "/org/teams", Some(pick(&["team", "name", "description"])))),
         "delete_team" => need_text(name, args, &["team"]).and_then(|_| pm_request(cfg, "POST", "/org/teams/delete", Some(pick(&["team", "force"])))),
         "create_agent" => need_text(name, args, &["name", "role", "when_to_use"])
-            .and_then(|_| pm_request(cfg, "POST", "/org/agents", Some(pick(&["name", "role", "when_to_use", "person_name", "provider", "model", "teams"])))),
+            .and_then(|_| pm_request(cfg, "POST", "/org/agents", Some(pick(&["name", "role", "when_to_use", "person_name", "provider", "model", "instructions", "teams"])))),
         "update_agent" => need_text(name, args, &["agent"])
-            .and_then(|_| pm_request(cfg, "PATCH", "/org/agents", Some(pick(&["agent", "role", "when_to_use", "person_name", "provider", "model"])))),
+            .and_then(|_| pm_request(cfg, "PATCH", "/org/agents", Some(pick(&["agent", "role", "when_to_use", "person_name", "provider", "model", "instructions"])))),
         "delete_agent" => need_text(name, args, &["agent"]).and_then(|_| pm_request(cfg, "POST", "/org/agents/delete", Some(pick(&["agent"])))),
         "assign_agents" | "unassign_agents" => {
             if !args["agents"].is_array() {
@@ -1306,6 +1405,8 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
             let path = if name == "assign_agents" { "/org/assign" } else { "/org/unassign" };
             pm_request(cfg, "POST", path, Some(pick(&["agents", "team", "project"])))
         }
+        "get_permissions" => pm_request(cfg, "GET", "/org/permissions", None),
+        "change_permissions" => need_text(name, args, &["agent"]).and_then(|_| pm_request(cfg, "POST", "/org/permissions/ask", Some(pick(&["agent", "on", "off", "mode"])))),
         "list_workers" => pm_request(cfg, "GET", "/org/workers", None),
         "list_skills" => pm_request(cfg, "GET", "/org/skills", None),
         "create_skill" => need_text(name, args, &["name", "description", "body"]).and_then(|_| pm_request(cfg, "POST", "/org/skills", Some(pick(&["name", "description", "body", "files"])))),
@@ -1320,6 +1421,20 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
             let path = if name == "link_mcp_server" { "/org/mcp-servers/link" } else { "/org/mcp-servers/unlink" };
             need_text(name, args, &["server"]).and_then(|_| pm_request(cfg, "POST", path, Some(pick(&["server", "agents", "teams", "projects"]))))
         }
+        "delete_skill" => need_text(name, args, &["skill"]).and_then(|_| pm_request(cfg, "POST", "/app/skills/delete", Some(pick(&["skill"])))),
+        "update_mcp_server" => need_text(name, args, &["server"]).and_then(|_| pm_request(cfg, "POST", "/app/mcp-servers/change", Some(pick(&["server", "name", "transport", "command", "args", "url", "notes"])))),
+        "delete_mcp_server" => need_text(name, args, &["server"]).and_then(|_| pm_request(cfg, "POST", "/app/mcp-servers/delete", Some(pick(&["server"])))),
+        "delete_card" => need_text(name, args, &["task"]).and_then(|_| pm_request(cfg, "POST", "/app/cards/delete", Some(pick(&["task", "project"])))),
+        "stop_chat" => need_text(name, args, &["session_id"]).and_then(|_| pm_request(cfg, "POST", "/app/chats/stop", Some(pick(&["session_id"])))),
+        "merge_chat" => need_text(name, args, &["session_id"]).and_then(|_| pm_request(cfg, "POST", "/app/chats/merge", Some(pick(&["session_id"])))),
+        "open_pull_request" => need_text(name, args, &["session_id"]).and_then(|_| pm_request(cfg, "POST", "/app/chats/pull-request", Some(pick(&["session_id"])))),
+        "get_rhythm" => need_text(name, args, &["project"]).and_then(|_| {
+            let p: String = args["project"].as_str().unwrap_or("").bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+            pm_request(cfg, "GET", &format!("/app/rhythm?project={p}"), None)
+        }),
+        "close_sprint" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", "/app/sprints/close", Some(pick(&["project"])))),
+        "add_schedule" => need_text(name, args, &["project", "kind", "title", "every"]).and_then(|_| pm_request(cfg, "POST", "/app/schedules", Some(pick(&["project", "kind", "title", "description", "agent", "every", "hour", "weekday"])))),
+        "change_schedule" => need_text(name, args, &["schedule", "action"]).and_then(|_| pm_request(cfg, "POST", "/app/schedules/change", Some(pick(&["schedule", "action"])))),
         "update_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "PATCH", "/work/projects", Some(pick(&["project", "name", "description", "branch", "repo", "status"])))),
         "archive_project" => need_text(name, args, &["project"]).and_then(|_| pm_request(cfg, "POST", "/work/projects/archive", Some(pick(&["project"])))),
         "create_issue" => need_text(name, args, &["project", "title"]).and_then(|_| pm_request(cfg, "POST", "/work/issues", Some(pick(&["project", "title", "body", "labels"])))),
@@ -1376,7 +1491,7 @@ fn org_call(cfg: &McpConfig, name: &str, args: &Value) -> Option<Result<Value, S
 }
 
 fn call(cfg: &McpConfig, name: &str, args: &Value) -> Result<Value, String> {
-    if let Some(r) = org_call(cfg, name, args).or_else(|| board_call(cfg, name, args)) {
+    if let Some(r) = org_call(cfg, name, args).or_else(|| board_call(cfg, name, args)).or_else(|| machine_call(cfg, name, args)) {
         return r;
     }
     let base = cfg.server.trim_end_matches('/');
@@ -1476,15 +1591,25 @@ pub fn answer(cfg: &McpConfig, req: &Value) -> Option<Value> {
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "scraptron", "version": env!("CARGO_PKG_VERSION") }
         })),
-        "tools/list" => Ok(json!({ "tools": if cfg.person { crate::person_mcp::tools() } else if cfg.scrum_master { with_ask_user(with_attachments(sm_tools())) } else if cfg.product_owner { with_ask_user(with_attachments(po_tools())) } else if cfg.agent {
+        "tools/list" => Ok(json!({ "tools": if cfg.person {
+            crate::person_mcp::tools()
+        } else if cfg.agent {
             let mut t = agent_tools();
             if !cfg.token.is_empty() {
                 t.as_array_mut().unwrap().extend(team_tools().as_array().unwrap().iter().cloned());
                 t.as_array_mut().unwrap().extend(machine_tools().as_array().unwrap().iter().cloned());
-                t = with_attachments(t);
+                t.as_array_mut().unwrap().extend(board_tools(false, true));
+                t = permitted(cfg, with_attachments(t));
             }
             t
-        } else { with_ask_user(with_attachments(tools())) } })),
+        } else {
+            // The board tools an assistant is made without can be turned on for it.
+            let mut t = if cfg.scrum_master { sm_tools() } else if cfg.product_owner { po_tools() } else { tools() };
+            if cfg.scrum_master {
+                t.as_array_mut().unwrap().extend(board_tools(false, true).into_iter().filter(|x| matches!(x["name"].as_str(), Some("list_issues" | "import_issues"))));
+            }
+            permitted(cfg, with_ask_user(with_attachments(with_machine(t))))
+        } })),
         "tools/call" => {
             let name = req["params"]["name"].as_str().unwrap_or("");
             let args = req["params"].get("arguments").cloned().unwrap_or(json!({}));
@@ -1531,6 +1656,21 @@ mod tool_lists {
     }
 
     /// Each machine tool has a name the lists know and is one the server understands; pictures go as pictures.
+    #[test]
+    fn a_chat_is_offered_what_its_agent_may_do() {
+        let all = with_machine(tools());
+        let some = names(allowed(all.clone(), &json!({ "app": ["board"], "worker": ["browser"] }), false));
+        for (tool, there) in [("move_card", true), ("list_issues", false), ("create_issue", false), ("browser_open", true), ("run", false), ("phone_tap", false), ("propose_plan", true)] {
+            assert_eq!(some.contains(&tool.to_string()), there, "{tool}");
+        }
+        let mut team = machine_tools();
+        team.as_array_mut().unwrap().extend(board_tools(false, true));
+        assert_eq!(names(allowed(team.clone(), &json!({ "app": [], "worker": ["browser"] }), true)).iter().filter(|n| n.starts_with("phone_") || BOARD_TOOLS.contains(&n.as_str())).count(), 0);
+        assert!(names(allowed(team.clone(), &json!({ "app": [], "worker": [] }), true)).contains(&"run".to_string()), "by its permission mode");
+        assert_eq!(names(allowed(team, &Value::Null, true)), MACHINE_TOOLS, "an older server");
+        assert_eq!(board_tools(true, true).iter().map(|t| t["name"].as_str().unwrap()).collect::<Vec<_>>(), BOARD_TOOLS);
+    }
+
     #[test]
     fn machine_tools_are_what_the_server_takes() {
         assert_eq!(names(machine_tools()), MACHINE_TOOLS);
@@ -1584,7 +1724,8 @@ mod tool_lists {
             "create_team", "update_team", "delete_team", "create_agent", "update_agent", "delete_agent", "assign_agents", "unassign_agents", "list_workers",
             "list_skills", "create_skill", "update_skill", "link_skill", "unlink_skill", "list_mcp_servers", "create_mcp_server", "link_mcp_server", "unlink_mcp_server",
             "update_project", "archive_project", "add_to_project", "remove_from_project", "list_plans", "create_task", "create_issue", "reassign_task", "cancel_task", "retry_task",
-            "request_changes", "add_to_plan", "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo",
+            "request_changes", "add_to_plan", "get_session_artifacts", "read_session_file", "get_repo_status", "get_usage", "notify_ceo", "get_permissions", "change_permissions", "delete_skill", "update_mcp_server", "delete_mcp_server", "delete_card",
+            "stop_chat", "merge_chat", "open_pull_request", "get_rhythm", "close_sprint", "add_schedule", "change_schedule",
         ];
         for t in org {
             assert!(manager.contains(&t.to_string()), "manager lacks {t}");

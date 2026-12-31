@@ -1,6 +1,20 @@
 # Handoff: Scraptron
 
-## Latest (2026-12-31): the assistants change the board and import issues
+## Latest (2026-12-31): permissions per agent, and a CEO Manager that can use all of it
+
+Branch `feat/agent-permissions` (on top of `feat/assistants-board-and-issues`). Migration `0066_agent_permissions.sql`; the worker changed; no new dependency.
+
+- **Settings → Permissions** (`features/permissions/`, `routes/permissions.rs`): a switch per agent for the board, issues, the company, starting work, commands, a browser, phones and git. The CEO Manager starts with all, the Product Owner with board and issues, the Scrum Master with the board. Team agents keep what they had.
+- **The CEO Manager uses its person's machines** through the machine tools every agent has, in a folder per chat; never a shared machine. Workers must be updated for it.
+- **The rest of the app** (`routes/pm_app.rs`): skills, MCP servers, cards, chats, sprints and schedules. What deletes, merges, publishes or repeats waits for the person.
+- **Limits the owner asked for:** the manager may ask for a permission change, never make one; accounts, passwords, tokens and sharing have no tool. The local token and access tokens can no longer raise an agent's mode or git access.
+- **Known:** with Commands and Git on, the manager can use `gh` as the person without a card. It is told to act only on their exact ask; the docs say when to turn it off.
+- **From the review:** every approval needs the person signed in to the browser, no token; new instructions for an agent wait for them; a merge or pull request is refused when the chat or the branch moved on since it was asked; without Start work the manager can't message agents either; a team agent on a shared machine starts nothing; a deleted assistant chat's folder goes with it.
+- **Changed:** the Product Owner and the Scrum Master no longer start a card by moving it to Running until **Start work** is on for them.
+- **Checked live** on a throwaway server (macOS, Claude Code): a real CEO Manager ran commands in its own folder, couldn't read the server's token, wrote and gave a skill, and its requests for git, an MCP server, new instructions and a deletion waited. The page in dark at 1440 px and light at 390 px. Tests: `the_person_decides_what_each_agent_may_do`, `the_manager_runs_the_rest_of_the_app_and_asks_before_what_stays`, `permissions.test.tsx`.
+- **Not checked live:** the manager's browser and phones, `gh` against a real repository, the manager on Codex and Gemini CLI, Linux and Windows (no guard there around commands).
+
+## 2026-12-31: the assistants change the board and import issues
 
 Branch `feat/assistants-board-and-issues` (on top of `fix/dialogs-close-and-library`). No migration, no worker change.
 

@@ -71,6 +71,6 @@ The browser starts signed out: it isn't your own Chrome.
 - On Antigravity CLI, a server that needs a key stays behind, because the key would have to be written into the chat's folder. The agent is told which ones are missing.
 - An agent can read its own server settings, so give it only keys you would give it anyway.
 
-The CEO Manager can write skills and give skills or servers to agents for you. A new MCP server it asks for waits for your approval.
+Ask the CEO Manager for a skill or an MCP server and it sets it up: it writes the skill and gives it to who needs it. Adding, changing or deleting an MCP server, and deleting a skill, wait for your approval. You add a server's keys yourself.
 
 To keep an agent's work on its own machine, give it a [local model](/docs/guides/local-models). To use Scraptron's own tools from your Claude Code, Codex, Cursor or another app, see [use Scraptron from your own apps](/docs/guides/your-apps).

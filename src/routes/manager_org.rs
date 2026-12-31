@@ -293,6 +293,9 @@ struct NewAgent {
     provider: Option<String>,
     #[serde(default)]
     model: Option<String>,
+    /// How it works: what it is told in every chat.
+    #[serde(default)]
+    instructions: Option<String>,
     #[serde(default)]
     teams: Vec<String>,
 }
@@ -315,7 +318,7 @@ async fn create_agent(State(s): State<AppState>, Extension(pm): Extension<PmSess
         "name": name, "role": role, "description": when,
         "display_name": b.person_name.as_deref().map(str::trim).unwrap_or(""),
         "provider": provider_text(&b.provider)?, "model": b.model.as_deref().map(str::trim).filter(|m| !m.is_empty()),
-        "team_ids": team_ids,
+        "instructions": b.instructions, "team_ids": team_ids,
     });
     let parsed: AgentInput = serde_json::from_value(input.clone()).map_err(|e| AppError::bad(e.to_string()))?;
     agents::check_input(&parsed)?;
@@ -337,6 +340,8 @@ struct AgentChange {
     provider: Option<String>,
     #[serde(default)]
     model: Option<String>,
+    #[serde(default)]
+    instructions: Option<String>,
 }
 
 /// An agent the person may change (their own), by name, person name or id.
@@ -352,10 +357,19 @@ async fn own_agent(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, 
 async fn update_agent(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<AgentChange>) -> ApiResult<Json<Value>> {
     let actor = pm_actor(&s, pm).await?;
     let f = &b;
-    if f.role.is_none() && f.when_to_use.is_none() && f.person_name.is_none() && f.provider.is_none() && f.model.is_none() {
-        return Err(AppError::bad("Give at least one of role, when_to_use, person_name, provider or model to change."));
+    if f.role.is_none() && f.when_to_use.is_none() && f.person_name.is_none() && f.provider.is_none() && f.model.is_none() && f.instructions.is_none() {
+        return Err(AppError::bad("Give at least one of role, when_to_use, person_name, provider, model or instructions to change."));
     }
-    let (id, _) = own_agent(&s, &actor, &b.agent).await?;
+    let (id, name) = own_agent(&s, &actor, &b.agent).await?;
+    // What an agent is told in every chat: the person reads it first, and the old text is kept with the change.
+    if let Some(text) = &f.instructions {
+        if f.role.is_some() || f.when_to_use.is_some() || f.person_name.is_some() || f.provider.is_some() || f.model.is_some() {
+            return Err(AppError::bad("New instructions wait for approval, the other fields don't. Send the instructions in a call of their own."));
+        }
+        let text = crate::validate::text("Instructions", text, 50_000)?;
+        let old: String = sqlx::query_scalar("SELECT instructions FROM agents WHERE id = $1").bind(id).fetch_one(&s.db).await?;
+        return propose(&s, &actor, pm.0, "change_instructions", format!("New instructions for the agent {name}"), json!({ "agent_id": id, "instructions": text, "old": old })).await;
+    }
     if let Some(w) = &f.when_to_use {
         check_when_to_use(w)?;
     }
@@ -574,8 +588,19 @@ struct SkillChange {
     body: Option<String>,
 }
 
+/// One of the person's own MCP servers, by name or id.
+pub(super) async fn own_server(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+    match mcp_servers::named_server(&s.db, actor, text).await? {
+        Some(k) => Ok(k),
+        None => {
+            let names: Vec<String> = mcp_servers::summaries(&s.db, actor).await?.iter().filter_map(|k| k["name"].as_str().map(String::from)).collect();
+            Err(AppError::bad(unknown("MCP server", text.trim(), &names)))
+        }
+    }
+}
+
 /// One of the person's own skills, by name or id.
-async fn own_skill(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
+pub(super) async fn own_skill(s: &AppState, actor: &Actor, text: &str) -> ApiResult<(Uuid, String)> {
     match skills::named_skill(&s.db, actor, text).await? {
         Some(k) => Ok(k),
         None => {
@@ -836,7 +861,7 @@ struct Decision {
 
 /// The CEO approves (it is applied now, after checking again) or rejects a change; the manager hears which.
 /// When it can no longer be applied, it stays waiting and the answer says why.
-async fn decide(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, Json(d): Json<Decision>) -> ApiResult<Json<Change>> {
+async fn decide(State(s): State<AppState>, actor: Actor, token: Option<Extension<crate::auth::WithToken>>, Path(id): Path<Uuid>, Json(d): Json<Decision>) -> ApiResult<Json<Change>> {
     // Held until it is decided: a second approval at the same moment waits, then finds it decided.
     let mut lock = s.db.begin().await?;
     let row: Option<(String, Value, String, Option<Uuid>, String)> = sqlx::query_as("SELECT kind, payload, status, pm_session_id, summary FROM manager_changes WHERE id = $1 AND user_id = $2 FOR UPDATE")
@@ -847,6 +872,10 @@ async fn decide(State(s): State<AppState>, actor: Actor, Path(id): Path<Uuid>, J
     let (kind, payload, status, pm_session, summary) = row.ok_or_else(|| AppError::not_found("Change"))?;
     if status != "pending" {
         return Err(AppError::Conflict("This change was already decided.".into()));
+    }
+    // Every yes is the person's own: a token could be in the hands of what the yes would let loose.
+    if d.approve {
+        super::permissions::in_person(token)?;
     }
     let (status, result) = if d.approve { ("approved", apply(&s, &actor, &kind, &payload).await?) } else { ("rejected", String::new()) };
     sqlx::query("UPDATE manager_changes SET status = $2, result = $3, decided_at = now() WHERE id = $1").bind(id).bind(status).bind(&result).execute(&mut *lock).await?;
@@ -914,6 +943,21 @@ async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<
             mcp_servers::create_server(s, actor, mcp_servers::Input { secrets: None, ..input }).await?;
             Ok(format!("The MCP server {name} was added. It has no keys yet: add any it needs on the MCP servers page, then give it to agents with link_mcp_server."))
         }
+        "change_instructions" => {
+            let id = id_of("agent_id")?;
+            let now = agents::editable(&s.db, actor, id).await?;
+            if p["old"].as_str() != Some(now.instructions.as_str()) {
+                return Err(AppError::Conflict("Its instructions changed since this was asked. Reject this, and ask the manager again.".into()));
+            }
+            let input: AgentInput = serde_json::from_value(json!({ "instructions": p["instructions"] })).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
+            agents::update_agent(s, actor, id, &input).await?;
+            Ok(format!("{} has its new instructions, for new chats.", now.name))
+        }
+        "change_permissions" => {
+            let c: super::permissions::Change = serde_json::from_value(p["change"].clone()).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
+            super::permissions::apply(s, actor, id_of("agent_id")?, &c).await?;
+            Ok("It counts from now on, for chats that run too.".into())
+        }
         "archive_project" => super::manager_work::apply_archive(s, actor, id_of("project_id")?).await,
         "create_issue" => {
             let issue: super::issues::NewIssue = serde_json::from_value(p["issue"].clone()).map_err(|_| AppError::bad("This change is damaged; reject it."))?;
@@ -926,7 +970,7 @@ async fn apply(s: &AppState, actor: &Actor, kind: &str, p: &Value) -> ApiResult<
             }
             super::manager_work::apply_repo(s, actor, id_of("project_id")?, repo, branch).await
         }
-        _ => Err(AppError::bad("This change is damaged; reject it.")),
+        _ => super::pm_app::apply(s, actor, kind, p).await?.ok_or_else(|| AppError::bad("This change is damaged; reject it.")),
     }
 }
 

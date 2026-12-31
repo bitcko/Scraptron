@@ -1,6 +1,7 @@
 //! The board and a project's GitHub issues for the three assistants (`scraptron mcp` → `/api/pm/board/*`):
 //! the CEO Manager on every project its person may change, the Product Owner and the Scrum Master on the
-//! project of their chat.
+//! project of their chat. A team agent may too, on its chat's project, when its owner turned that on
+//! (`permissions`, which decides about each call before it gets here).
 //!
 //! They go through the same functions as the board and the import dialog (`tasks::move_card`,
 //! `tasks::update`, `issues::list_for`, …), as the chat's person, so roles and column limits hold. Three
@@ -40,6 +41,8 @@ struct Caller {
     actor: Actor,
     kind: String,
     project: Option<Uuid>,
+    /// Its owner lets it start work.
+    may_start: bool,
 }
 
 async fn caller(s: &AppState, pm: PmSession) -> ApiResult<Caller> {
@@ -49,9 +52,25 @@ async fn caller(s: &AppState, pm: PmSession) -> ApiResult<Caller> {
         "manager" => (super::manager::pm_actor(s, pm).await?, None),
         "product_owner" => super::product_owner::caller(s, pm).await.map(|(_, a, p)| (a, Some(p)))?,
         "scrum_master" => super::scrum::caller(s, pm).await.map(|(_, a, p)| (a, Some(p)))?,
-        _ => return Err(AppError::Forbidden("Only the CEO Manager, the Product Owner and the Scrum Master change the board.".into())),
+        _ => {
+            let project = sess.project_id.ok_or_else(|| AppError::bad("This chat has no project."))?;
+            let user = sess.user_id.ok_or_else(|| AppError::Forbidden("This conversation has no owner.".into()))?;
+            let actor = crate::auth::actor_by_id(&s.db, user).await?.ok_or_else(|| AppError::Forbidden("Its owner's account is gone.".into()))?;
+            if access::project_role(&s.db, &actor, project).await? < Some(Role::Editor) {
+                return Err(AppError::Forbidden(format!("{} can't change this project, so you can't change its board.", actor.name)));
+            }
+            (actor, Some(project))
+        }
     };
-    Ok(Caller { actor, kind, project })
+    let mut may_start = super::permissions::of_agent(&s.db, sess.agent_id).await?.app("start");
+    // On a machine someone shared, a team agent starts nothing: the work could land on its person's own.
+    if may_start && kind == "agent" {
+        may_start = match sess.worker_id {
+            Some(w) => matches!(access::run_access(&s.db, &actor, w).await?, Some(access::WorkerAccess::Owner)),
+            None => false,
+        };
+    }
+    Ok(Caller { actor, kind, project, may_start })
 }
 
 impl Caller {
@@ -103,6 +122,14 @@ impl Caller {
     }
 }
 
+/// A card the CEO Manager names, for asking its person about it: who asks, its id, title and project.
+pub(super) async fn card_of_manager(s: &AppState, pm: PmSession, text: &str, project: Option<&str>) -> ApiResult<(Actor, Uuid, String, String)> {
+    super::manager::pm_actor(s, pm).await?;
+    let c = caller(s, pm).await?;
+    let card = c.card(s, text, project).await?;
+    Ok((c.actor, card.id, card.title, card.project))
+}
+
 #[derive(sqlx::FromRow)]
 struct Card {
     id: Uuid,
@@ -151,6 +178,7 @@ async fn move_card(State(s): State<AppState>, Extension(pm): Extension<PmSession
     if card.status != to {
         match (card.status.as_str(), to) {
             ("proposed", _) => return Err(AppError::Conflict(format!("\"{}\" waits for the person's approval. Only they decide on it.", card.title))),
+            (_, "queued" | "running") if !c.may_start && card.status != "proposed" => return Err(super::permissions::refused("start")),
             ("review", "running") => {}
             ("review", _) => return Err(AppError::Conflict(format!("\"{}\" is in review: the person accepts it. You can send it back to running with a comment that says what to fix.", card.title))),
             (_, "review") => return Err(AppError::bad("A card reaches Review when its agent finishes. Move it to running to have it done.")),
@@ -284,14 +312,6 @@ struct IssuesIn {
     search: String,
 }
 
-/// The Scrum Master plans what is on the board; issues come in through the other two.
-fn may_use_issues(c: &Caller) -> ApiResult<()> {
-    if c.kind == "scrum_master" {
-        return Err(AppError::Forbidden("The CEO Manager and the Product Owner bring issues in. Ask the person to use one of them.".into()));
-    }
-    Ok(())
-}
-
 /// Whether an issue has every word of `search`, in its title or text.
 fn has_words(i: &Issue, search: &str) -> bool {
     let text = format!("{} {}", i.title, i.body).to_lowercase();
@@ -301,7 +321,6 @@ fn has_words(i: &Issue, search: &str) -> bool {
 /// `list_issues`: the repository's issues, filtered as in the import dialog, and by words.
 async fn list_issues(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Query(q): Query<IssuesIn>) -> ApiResult<Json<Value>> {
     let c = caller(&s, pm).await?;
-    may_use_issues(&c)?;
     let project = c.project(&s, q.project.as_deref()).await?;
     let filter = IssueFilter { state: q.state, label: q.label, milestone: q.milestone, assignee: q.assignee };
     let (repo, all) = issues::list_for(&s, &c.actor, project, filter).await?;
@@ -336,7 +355,6 @@ struct ImportIn {
 /// assistant.
 async fn import_issues(State(s): State<AppState>, Extension(pm): Extension<PmSession>, Json(b): Json<ImportIn>) -> ApiResult<Json<Value>> {
     let c = caller(&s, pm).await?;
-    may_use_issues(&c)?;
     let mode = b.mode.unwrap_or_else(|| "as_is".into());
     if c.kind == "product_owner" && mode == "refine" {
         return Err(AppError::bad("You are the Product Owner: read them with list_issues and call propose_stories, with each story's `issues`."));
